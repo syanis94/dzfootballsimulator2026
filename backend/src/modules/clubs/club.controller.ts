@@ -1,0 +1,32 @@
+import type { Request, Response } from 'express';
+
+import { prisma } from '../../database/prisma.js';
+import { requireAuthContext } from '../../http/auth-context.js';
+import { createCompetitionRepository } from '../competitions/competition.repository.js';
+import { CompetitionService } from '../competitions/competition.service.js';
+import { createSquadRepository } from '../squad/squad.repository.js';
+import { SquadService } from '../squad/squad.service.js';
+import { createClubRepository } from './club.repository.js';
+import { createClubSchema } from './club.schemas.js';
+import { ClubService } from './club.service.js';
+
+const clubService = new ClubService(createClubRepository(prisma));
+const competitionService = new CompetitionService(createCompetitionRepository(prisma));
+const squadService = new SquadService(createSquadRepository(prisma));
+
+export async function getMyClub(request: Request, response: Response) {
+  const auth = requireAuthContext(request);
+  const club = await clubService.getMyClub(auth.userId);
+
+  response.json({ club });
+}
+
+export async function createMyClub(request: Request, response: Response) {
+  const auth = requireAuthContext(request);
+  await clubService.createMyClub(auth.userId, createClubSchema.parse(request.body));
+  await competitionService.getMySeason(auth.userId);
+  await squadService.ensureMySquad(auth.userId);
+  const club = await clubService.getMyClub(auth.userId);
+
+  response.status(201).json({ club });
+}

@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+web-build/
+
+# Expo and generated app files
+.expo/
+mobile/.expo/
+mobile/expo-env.d.ts
+mobile/ios/
+mobile/android/
+mobile/app-example/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Logs and temporary files
+*.log
+*.tsbuildinfo
+
+# Separate local repositories/backups
+system_prompts_leaks/
+mobile/.git.local-backup/

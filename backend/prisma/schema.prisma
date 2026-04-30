@@ -1,0 +1,490 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserType {
+  REGISTERED
+  GUEST
+}
+
+enum OtpPurpose {
+  REGISTER
+  LOGIN
+}
+
+enum PlayerPosition {
+  GK
+  RB
+  CB
+  LB
+  RWB
+  LWB
+  DM
+  CM
+  AM
+  RM
+  LM
+  RW
+  LW
+  ST
+}
+
+enum PreferredFoot {
+  LEFT
+  RIGHT
+  BOTH
+}
+
+enum PlayerPersonality {
+  PROFESSIONAL
+  LEADER
+  AMBITIOUS
+  SENSITIVE
+  REBEL
+  STAR
+  PROMISING
+}
+
+enum PlayerStatus {
+  AVAILABLE
+  INJURED
+  SUSPENDED
+  TIRED
+  RESERVE
+}
+
+enum ClubKind {
+  HUMAN
+  BOT
+}
+
+enum DivisionLevel {
+  D1
+  D2
+  REGIONAL
+}
+
+enum FixtureStatus {
+  SCHEDULED
+  PLAYED
+  POSTPONED
+}
+
+enum MatchStatus {
+  SCHEDULED
+  LIVE
+  FINISHED
+}
+
+enum TacticFormation {
+  FOUR_FOUR_TWO
+  FOUR_THREE_THREE
+  FOUR_TWO_THREE_ONE
+  THREE_FIVE_TWO
+  FIVE_THREE_TWO
+}
+
+enum TacticalMentality {
+  DEFENSIVE
+  BALANCED
+  ATTACKING
+}
+
+enum TacticalPressing {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TacticalTempo {
+  SLOW
+  NORMAL
+  FAST
+}
+
+enum TacticalWidth {
+  NARROW
+  BALANCED
+  WIDE
+}
+
+enum DefensiveLine {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum PassingStyle {
+  SHORT
+  MIXED
+  DIRECT
+}
+
+enum MarkingInstruction {
+  ZONAL
+  NORMAL
+  TIGHT
+}
+
+enum PlayerPressingInstruction {
+  CONSERVE
+  NORMAL
+  INTENSE
+}
+
+enum RunsInstruction {
+  NO
+  BALANCED
+  YES
+}
+
+enum PassingRiskInstruction {
+  SAFE
+  BALANCED
+  RISKY
+}
+
+enum ShootingInstruction {
+  RARE
+  NORMAL
+  FREQUENT
+}
+
+enum SupportInstruction {
+  DEFEND
+  BALANCED
+  ATTACK
+}
+
+model User {
+  id            String    @id @default(cuid())
+  managerName   String
+  email         String?   @unique
+  passwordHash  String?
+  type          UserType  @default(REGISTERED)
+  emailVerified Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  otpCodes      OtpCode[]
+  club          Club?
+
+  @@index([type])
+}
+
+model Club {
+  id           String     @id @default(cuid())
+  ownerId      String?    @unique
+  owner        User?      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  kind         ClubKind   @default(HUMAN)
+  divisionId   String?
+  division     Division?  @relation(fields: [divisionId], references: [id], onDelete: SetNull)
+  name         String
+  stadiumName  String
+  ultrasName   String
+  wilaya       String
+  city         String
+  crestId      String
+  homeKitId    String
+  awayKitId    String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  players      Player[]
+  tactics      Tactic[]
+  playerRoles  ClubPlayerRoles?
+  homeFixtures Fixture[]  @relation("FixtureHomeClub")
+  awayFixtures Fixture[]  @relation("FixtureAwayClub")
+  standings    Standing[]
+
+  @@index([wilaya])
+  @@index([divisionId])
+}
+
+model Wilaya {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String   @unique
+  cities    City[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model City {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  wilayaId  String
+  wilaya    Wilaya   @relation(fields: [wilayaId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([wilayaId, name])
+  @@index([wilayaId])
+}
+
+model Season {
+  id        String     @id @default(cuid())
+  code      String     @unique
+  name      String
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean    @default(false)
+  divisions Division[]
+  fixtures  Fixture[]
+  matches   Match[]
+  standings Standing[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([isActive])
+}
+
+model Division {
+  id              String           @id @default(cuid())
+  code            String           @unique
+  name            String
+  level           DivisionLevel
+  currentMatchday Int              @default(1)
+  seasonId        String
+  season          Season           @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  clubs           Club[]
+  botClubProfiles BotClubProfile[]
+  fixtures        Fixture[]
+  matches         Match[]
+  standings       Standing[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([seasonId, level])
+}
+
+model BotClubProfile {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  name        String
+  stadiumName String
+  ultrasName  String
+  wilaya      String
+  city        String
+  divisionId  String?
+  division    Division? @relation(fields: [divisionId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([divisionId])
+}
+
+model Player {
+  id            String            @id @default(cuid())
+  clubId        String?
+  club          Club?             @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  displayName   String
+  jerseyNumber  Int?
+  age           Int
+  position      PlayerPosition
+  preferredFoot PreferredFoot
+  personality   PlayerPersonality
+  status        PlayerStatus      @default(AVAILABLE)
+  potential     Int               @default(60)
+  morale        Int               @default(70)
+  fatigue       Int               @default(10)
+  finishing     Int               @default(50)
+  crossing      Int               @default(50)
+  dribbling     Int               @default(50)
+  heading       Int               @default(50)
+  pace          Int               @default(50)
+  passing       Int               @default(50)
+  strength      Int               @default(50)
+  agility       Int               @default(50)
+  stamina       Int               @default(50)
+  vision        Int               @default(50)
+  decisions     Int               @default(50)
+  workRate      Int               @default(50)
+  leadership    Int               @default(50)
+  reflexes      Int               @default(50)
+  handling      Int               @default(50)
+  positioning   Int               @default(50)
+  setPieces     Int               @default(50)
+  tackling      Int               @default(50)
+  technique     Int               @default(50)
+  contract      PlayerContract?
+  tacticSlots   TacticSlot[]
+  instructions  TacticPlayerInstruction[]
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([clubId, position])
+  @@unique([clubId, jerseyNumber])
+}
+
+model ClubPlayerRoles {
+  id                   String   @id @default(cuid())
+  clubId               String   @unique
+  club                 Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  captainId            String?
+  longFreeKickTakerId  String?
+  shortFreeKickTakerId String?
+  leftCornerTakerId    String?
+  rightCornerTakerId   String?
+  penaltyTakerId       String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model Tactic {
+  id            String              @id @default(cuid())
+  clubId        String
+  club          Club                @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  formation     TacticFormation     @default(FOUR_THREE_THREE)
+  mentality     TacticalMentality   @default(BALANCED)
+  pressing      TacticalPressing    @default(HIGH)
+  tempo         TacticalTempo       @default(NORMAL)
+  width         TacticalWidth       @default(WIDE)
+  defensiveLine DefensiveLine       @default(MEDIUM)
+  passingStyle  PassingStyle        @default(SHORT)
+  slots         TacticSlot[]
+  instructions  TacticPlayerInstruction[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@unique([clubId])
+  @@index([formation])
+}
+
+model TacticSlot {
+  id        String         @id @default(cuid())
+  tacticId  String
+  tactic    Tactic         @relation(fields: [tacticId], references: [id], onDelete: Cascade)
+  playerId  String?
+  player    Player?        @relation(fields: [playerId], references: [id], onDelete: SetNull)
+  slotKey   String
+  position  PlayerPosition
+  x         Int
+  y         Int
+  sortOrder Int
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([tacticId, slotKey])
+  @@unique([tacticId, playerId])
+  @@index([playerId])
+}
+
+model TacticPlayerInstruction {
+  id        String                    @id @default(cuid())
+  tacticId  String
+  tactic    Tactic                    @relation(fields: [tacticId], references: [id], onDelete: Cascade)
+  playerId  String
+  player    Player                    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  marking   MarkingInstruction        @default(NORMAL)
+  pressing  PlayerPressingInstruction @default(NORMAL)
+  runs      RunsInstruction           @default(BALANCED)
+  passes    PassingRiskInstruction    @default(BALANCED)
+  shooting  ShootingInstruction       @default(NORMAL)
+  support   SupportInstruction        @default(BALANCED)
+  createdAt DateTime                  @default(now())
+  updatedAt DateTime                  @updatedAt
+
+  @@unique([tacticId, playerId])
+  @@index([playerId])
+}
+
+model PlayerContract {
+  id                 String   @id @default(cuid())
+  playerId           String   @unique
+  player             Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  salaryMinor        Int
+  valueMinor         Int
+  releaseClauseMinor Int?
+  expiresAt          DateTime
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Fixture {
+  id          String        @id @default(cuid())
+  divisionId  String
+  division    Division      @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+  seasonId    String
+  season      Season        @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  matchday    Int
+  homeClubId  String
+  homeClub    Club          @relation("FixtureHomeClub", fields: [homeClubId], references: [id], onDelete: Cascade)
+  awayClubId  String
+  awayClub    Club          @relation("FixtureAwayClub", fields: [awayClubId], references: [id], onDelete: Cascade)
+  status      FixtureStatus @default(SCHEDULED)
+  scheduledAt DateTime?
+  match       Match?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([divisionId, matchday, homeClubId, awayClubId])
+  @@index([divisionId, matchday])
+  @@index([seasonId])
+  @@index([homeClubId])
+  @@index([awayClubId])
+}
+
+model Match {
+  id         String      @id @default(cuid())
+  fixtureId  String      @unique
+  fixture    Fixture     @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  divisionId String
+  division   Division    @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+  seasonId   String
+  season     Season      @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  status     MatchStatus @default(SCHEDULED)
+  homeScore  Int?
+  awayScore  Int?
+  playedAt   DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([divisionId, status])
+  @@index([seasonId])
+}
+
+model Standing {
+  id             String   @id @default(cuid())
+  divisionId     String
+  division       Division @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+  seasonId       String
+  season         Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  clubId         String
+  club           Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  played         Int      @default(0)
+  won            Int      @default(0)
+  drawn          Int      @default(0)
+  lost           Int      @default(0)
+  goalsFor       Int      @default(0)
+  goalsAgainst   Int      @default(0)
+  goalDifference Int      @default(0)
+  points         Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([divisionId, clubId])
+  @@index([seasonId])
+  @@index([clubId])
+}
+
+model OtpCode {
+  id         String     @id @default(cuid())
+  email      String
+  purpose    OtpPurpose
+  codeHash   String
+  attempts   Int        @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+  userId     String?
+  user       User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, purpose, consumedAt])
+  @@index([expiresAt])
+  @@index([userId])
+}

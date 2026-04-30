@@ -1,0 +1,129 @@
+export type SquadClubKind = 'HUMAN' | 'BOT';
+
+export type SquadPlayerPosition =
+  | 'GK'
+  | 'RB'
+  | 'CB'
+  | 'LB'
+  | 'RWB'
+  | 'LWB'
+  | 'DM'
+  | 'CM'
+  | 'AM'
+  | 'RM'
+  | 'LM'
+  | 'RW'
+  | 'LW'
+  | 'ST';
+
+export type SquadPlayerStatus = 'AVAILABLE' | 'INJURED' | 'SUSPENDED' | 'TIRED' | 'RESERVE';
+
+export type SquadPreferredFoot = 'LEFT' | 'RIGHT' | 'BOTH';
+
+export type SquadPlayerPersonality =
+  | 'PROFESSIONAL'
+  | 'LEADER'
+  | 'AMBITIOUS'
+  | 'SENSITIVE'
+  | 'REBEL'
+  | 'STAR'
+  | 'PROMISING';
+
+export type PlayerAttributes = {
+  agility: number;
+  crossing: number;
+  decisions: number;
+  dribbling: number;
+  finishing: number;
+  handling: number;
+  heading: number;
+  leadership: number;
+  pace: number;
+  passing: number;
+  positioning: number;
+  reflexes: number;
+  setPieces: number;
+  stamina: number;
+  strength: number;
+  tackling: number;
+  technique: number;
+  vision: number;
+  workRate: number;
+};
+
+export type SquadContractRecord = {
+  expiresAt: Date;
+  releaseClauseMinor: number | null;
+  salaryMinor: number;
+  valueMinor: number;
+};
+
+export type ClubPlayerRoles = {
+  captainId: string | null;
+  clubId: string;
+  leftCornerTakerId: string | null;
+  longFreeKickTakerId: string | null;
+  penaltyTakerId: string | null;
+  rightCornerTakerId: string | null;
+  shortFreeKickTakerId: string | null;
+};
+
+export type UpdatePlayerProfileInput = {
+  displayName: string;
+  jerseyNumber: number;
+};
+
+export type UpdateClubPlayerRolesInput = Partial<Omit<ClubPlayerRoles, 'clubId'>>;
+
+export type SquadPlayerRecord = {
+  age: number;
+  attributes: PlayerAttributes;
+  clubId: string;
+  clubName: string;
+  contract: SquadContractRecord | null;
+  displayName: string;
+  fatigue: number;
+  id: string;
+  jerseyNumber: number | null;
+  morale: number;
+  personality: SquadPlayerPersonality;
+  position: SquadPlayerPosition;
+  potential: number;
+  preferredFoot: SquadPreferredFoot;
+  status: SquadPlayerStatus;
+};
+
+export type GeneratedSquadPlayer = Omit<SquadPlayerRecord, 'clubId' | 'clubName' | 'id' | 'jerseyNumber'> & {
+  contract: SquadContractRecord;
+};
+
+export type SquadPlayer = SquadPlayerRecord & {
+  overall: number;
+};
+
+export type MySquad = {
+  players: SquadPlayer[];
+  teamOverall: number;
+};
+
+export type SquadRepository = {
+  ensureSquadsForManager: (userId: string) => Promise<void>;
+  findPlayerOwnedByManager: (
+    userId: string,
+    playerId: string,
+  ) => Promise<SquadPlayerRecord | null>;
+  findSquadByManager: (userId: string) => Promise<SquadPlayerRecord[]>;
+  updatePlayerStatus: (
+    playerId: string,
+    status: SquadPlayerStatus,
+  ) => Promise<SquadPlayerRecord>;
+  updatePlayerProfile: (
+    player: SquadPlayerRecord,
+    input: UpdatePlayerProfileInput,
+  ) => Promise<SquadPlayerRecord>;
+  findRolesByClubId: (clubId: string) => Promise<ClubPlayerRoles | null>;
+  upsertRoles: (
+    clubId: string,
+    input: UpdateClubPlayerRolesInput,
+  ) => Promise<ClubPlayerRoles>;
+};

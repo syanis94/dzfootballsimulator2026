@@ -1,0 +1,171 @@
+import type { PrismaClient } from '@prisma/client';
+
+import type {
+  AuthOtpRepository,
+  AuthUser,
+  AuthUserRepository,
+  OtpChallenge,
+} from './auth.types.js';
+
+export function createAuthUserRepository(prisma: PrismaClient): AuthUserRepository {
+  return {
+    async createGuestUser(input) {
+      const user = await prisma.user.create({
+        data: {
+          emailVerified: true,
+          managerName: input.managerName,
+          type: 'GUEST',
+        },
+      });
+      return mapUser(user);
+    },
+    async createRegisteredUser(input) {
+      const user = await prisma.user.create({
+        data: {
+          email: input.email,
+          emailVerified: false,
+          managerName: input.managerName,
+          passwordHash: input.passwordHash,
+          type: 'REGISTERED',
+        },
+      });
+      return mapUser(user);
+    },
+    async findRegisteredUserByEmail(email) {
+      const user = await prisma.user.findFirst({
+        where: {
+          email,
+          type: 'REGISTERED',
+        },
+      });
+      return user ? mapUser(user) : null;
+    },
+    async findUserById(userId) {
+      const user = await prisma.user.findUnique({
+        where: {
+          id: userId,
+        },
+      });
+      return user ? mapUser(user) : null;
+    },
+    async markEmailVerified(userId) {
+      const user = await prisma.user.update({
+        data: {
+          emailVerified: true,
+        },
+        where: {
+          id: userId,
+        },
+      });
+      return mapUser(user);
+    },
+    async updateRegisteredUserCredentials(email, input) {
+      const user = await prisma.user.update({
+        data: {
+          emailVerified: false,
+          managerName: input.managerName,
+          passwordHash: input.passwordHash,
+        },
+        where: {
+          email,
+        },
+      });
+      return mapUser(user);
+    },
+  };
+}
+
+export function createAuthOtpRepository(prisma: PrismaClient): AuthOtpRepository {
+  return {
+    async consumeOtpChallenge(id) {
+      await prisma.otpCode.update({
+        data: {
+          consumedAt: new Date(),
+        },
+        where: {
+          id,
+        },
+      });
+    },
+    async createOtpChallenge(input) {
+      const challenge = await prisma.otpCode.create({
+        data: {
+          codeHash: input.codeHash,
+          email: input.email,
+          expiresAt: input.expiresAt,
+          purpose: input.purpose,
+          userId: input.userId,
+        },
+      });
+      return mapOtp(challenge);
+    },
+    async findActiveOtpChallenge(input) {
+      const challenge = await prisma.otpCode.findFirst({
+        orderBy: {
+          createdAt: 'desc',
+        },
+        where: {
+          consumedAt: null,
+          email: input.email,
+          id: input.challengeId,
+          purpose: input.purpose,
+        },
+      });
+      return challenge ? mapOtp(challenge) : null;
+    },
+    async incrementOtpAttempts(id) {
+      await prisma.otpCode.update({
+        data: {
+          attempts: {
+            increment: 1,
+          },
+        },
+        where: {
+          id,
+        },
+      });
+    },
+  };
+}
+
+function mapUser(user: {
+  createdAt: Date;
+  email: string | null;
+  emailVerified: boolean;
+  id: string;
+  managerName: string;
+  passwordHash: string | null;
+  type: 'REGISTERED' | 'GUEST';
+}): AuthUser {
+  return {
+    createdAt: user.createdAt,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    id: user.id,
+    managerName: user.managerName,
+    passwordHash: user.passwordHash,
+    type: user.type,
+  };
+}
+
+function mapOtp(otp: {
+  attempts: number;
+  codeHash: string;
+  consumedAt: Date | null;
+  email: string;
+  expiresAt: Date;
+  id: string;
+  purpose: 'REGISTER' | 'LOGIN';
+  userId: string | null;
+}): OtpChallenge {
+  return {
+    attempts: otp.attempts,
+    codeHash: otp.codeHash,
+    consumedAt: otp.consumedAt,
+    email: otp.email,
+    expiresAt: otp.expiresAt,
+    id: otp.id,
+    purpose: otp.purpose,
+    userId: otp.userId,
+  };
+}
