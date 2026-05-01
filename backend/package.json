@@ -8,6 +8,7 @@
     "start": "node dist/src/server.js",
     "build": "tsc -p tsconfig.json",
     "db:seed": "prisma db seed",
+    "db:reset-world": "tsx prisma/reset-world.ts",
     "db:seed:players": "tsx prisma/seed-player-pool.ts",
     "db:refresh:player-names": "tsx prisma/refresh-player-names.ts",
     "typecheck": "tsc --noEmit",
@@ -31,6 +32,7 @@
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.1",
     "nodemailer": "^8.0.7",
+    "socket.io": "^4.8.3",
     "zod": "^4.3.6"
   },
   "devDependencies": {

@@ -9,6 +9,7 @@ export type AuthUser = {
   passwordHash: string | null;
   type: UserType;
   emailVerified: boolean;
+  wilaya: string | null;
 };
 
 export type OtpChallenge = {
@@ -29,6 +30,7 @@ export type PublicAuthUser = {
   email: string | null;
   type: UserType;
   emailVerified: boolean;
+  wilaya: string | null;
 };
 
 export type AuthUserRepository = {

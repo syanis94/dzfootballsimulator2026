@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { ScrollView } from 'react-native';
 
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 import { continueAsGuest } from '@/features/auth/api/auth-api';
@@ -38,6 +39,7 @@ describe('GuestScreen', () => {
         id: 'guest-1',
         managerName: 'Manager DZ',
         type: 'GUEST',
+        wilaya: null,
       },
     });
   });
@@ -49,6 +51,14 @@ describe('GuestScreen', () => {
     expect(screen.getByLabelText('Nom du manager invité')).toBeTruthy();
     expect(screen.getByText(/lier ce profil à un email/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Entrer en invité' })).toBeTruthy();
+  });
+
+  it('uses the current auth visual theme instead of the old pitch layout', () => {
+    const view = render(<GuestScreen />);
+
+    expect(screen.getByTestId('guest-background')).toBeTruthy();
+    expect(screen.getByTestId('guest-fixed-layout')).toBeTruthy();
+    expect(view.UNSAFE_queryByType(ScrollView)).toBeNull();
   });
 
   it('resumes the previous guest session instead of creating a new guest', async () => {

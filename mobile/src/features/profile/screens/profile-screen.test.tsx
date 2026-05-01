@@ -63,6 +63,7 @@ describe('ProfileScreen', () => {
         id: 'user-1',
         managerName: 'Manager DZ',
         type: 'REGISTERED',
+        wilaya: 'Bejaia',
       },
     });
     jest.mocked(getMyClub).mockResolvedValue({
@@ -73,6 +74,7 @@ describe('ProfileScreen', () => {
         homeKitId: 'home-01',
         id: 'club-1',
         name: 'Bejaia FC',
+        needsInterview: false,
         stadiumName: 'Stade de Bejaia',
         ultrasName: 'Ultras Bejaia',
         wilaya: 'Bejaia',
@@ -135,6 +137,7 @@ describe('ProfileScreen', () => {
         id: 'guest-1',
         managerName: 'Invité DZ',
         type: 'GUEST',
+        wilaya: null,
       },
     });
 

@@ -30,4 +30,10 @@ describe('authTokenStorage', () => {
     expect(secureStorage.removeItem).toHaveBeenCalledWith('football-simulator-dz-token');
     expect(secureStorage.removeItem).not.toHaveBeenCalledWith('football-simulator-dz-guest-token');
   });
+
+  it('can forget a stale resumable guest token', async () => {
+    await authTokenStorage.removeGuest();
+
+    expect(secureStorage.removeItem).toHaveBeenCalledWith('football-simulator-dz-guest-token');
+  });
 });

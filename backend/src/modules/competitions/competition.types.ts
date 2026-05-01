@@ -1,6 +1,6 @@
 export type GeneratedFixture = {
-  awayClubId: string;
-  homeClubId: string;
+  awayClubId: string | null;
+  homeClubId: string | null;
   matchday: number;
 };
 
@@ -10,27 +10,77 @@ export type CompetitionClub = {
   name: string;
 };
 
+export type MySeasonLineupPlayer = {
+  displayName: string;
+  id: string;
+  jerseyNumber: number | null;
+  overall: number;
+  position: string;
+};
+
+export type MySeasonTeamStats = {
+  fouls: number;
+  injuries: number;
+  possession: number;
+  redCards: number;
+  shots: number;
+  shotsOnTarget: number;
+  xG: number;
+  yellowCards: number;
+};
+
+export type MySeasonScheduledMatch = {
+  awayClubId: string;
+  awayClubName: string;
+  awayManagerName: string | null;
+  awayScore: number | null;
+  awayStarters: MySeasonLineupPlayer[];
+  awayTeamOverall: number;
+  homeClubId: string;
+  homeClubName: string;
+  homeManagerName: string | null;
+  homeScore: number | null;
+  homeStarters: MySeasonLineupPlayer[];
+  homeTeamOverall: number;
+  id: string;
+  isCurrentUserMatch: boolean;
+  matchday: number;
+  playedAt: string | null;
+  scheduledAt: string | null;
+  stats: {
+    away: MySeasonTeamStats;
+    home: MySeasonTeamStats;
+  } | null;
+  status: 'PLAYED' | 'SCHEDULED';
+  substitutions: Array<{
+    clubId: string | null;
+    minute: number;
+    playerInName: string;
+    playerOutName: string;
+  }>;
+  summaryEvents: Array<{
+    clubId: string | null;
+    description: string;
+    minute: number;
+    type: string;
+  }>;
+};
+
 export type MySeason = {
   currentMatchday: number;
   division: {
     clubCount: number;
     code: string;
     id: string;
-    level: 'D1' | 'D2' | 'REGIONAL';
+    level: 'D1' | 'D2' | 'NATIONAL1' | 'NATIONAL2' | 'NATIONAL3' | 'REGIONAL' | 'SECTOR' | 'WILAYA';
     name: string;
+    regionName: string | null;
+    sector: 'EST' | 'NORD' | 'OUEST' | 'SUD' | null;
+    wilayaName: string | null;
   };
-  nextMatch: {
-    awayClubName: string;
-    homeClubName: string;
-    id: string;
-    matchday: number;
-  } | null;
-  scheduledMatches: Array<{
-    awayClubName: string;
-    homeClubName: string;
-    id: string;
-    matchday: number;
-  }>;
+  nextMatch: MySeasonScheduledMatch | null;
+  recentForm: Array<'D' | 'N' | 'V'>;
+  scheduledMatches: MySeasonScheduledMatch[];
   season: {
     code: string;
     id: string;
@@ -47,6 +97,9 @@ export type MySeason = {
     played: number;
     points: number;
     position: number;
+    isCurrentUserClub: boolean;
+    isPromotionZone: boolean;
+    isRelegationZone: boolean;
     won: number;
   }>;
 };

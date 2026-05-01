@@ -1,9 +1,104 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
-import { generateDoubleRoundRobinFixtures, REQUIRED_CLUB_COUNT } from './schedule-generator.js';
-import type { CompetitionRepository, MySeason } from './competition.types.js';
+import { mapPlayerAttributes } from '../squad/player-attributes.js';
+import { calculatePlayerOverall } from '../squad/player-overall.js';
+import { generateDoubleRoundRobinFixtures, getScheduledAtForFixture, REQUIRED_CLUB_COUNT } from './schedule-generator.js';
+import type { CompetitionRepository, MySeason, MySeasonScheduledMatch, MySeasonTeamStats } from './competition.types.js';
 
 type TransactionClient = Prisma.TransactionClient;
+
+const calendarFixtureInclude = {
+  awayClub: {
+    include: {
+      owner: true,
+      players: true,
+      tactics: {
+        include: {
+          slots: {
+            include: {
+              player: true,
+            },
+            orderBy: {
+              sortOrder: 'asc',
+            },
+          },
+        },
+        take: 1,
+      },
+    },
+  },
+  homeClub: {
+    include: {
+      owner: true,
+      players: true,
+      tactics: {
+        include: {
+          slots: {
+            include: {
+              player: true,
+            },
+            orderBy: {
+              sortOrder: 'asc',
+            },
+          },
+        },
+        take: 1,
+      },
+    },
+  },
+  match: {
+    include: {
+      events: {
+        orderBy: [
+          {
+            minute: 'asc',
+          },
+          {
+            createdAt: 'asc',
+          },
+        ],
+      },
+    },
+  },
+} satisfies Prisma.FixtureInclude;
+
+type CalendarFixture = Prisma.FixtureGetPayload<{ include: typeof calendarFixtureInclude }>;
+type CalendarClub = NonNullable<CalendarFixture['homeClub']>;
+type CalendarPlayer = CalendarClub['players'][number];
+
+type FixtureClubPair = {
+  awayClubId: string | null;
+  homeClubId: string | null;
+};
+
+export function fixturesMatchClubSet(fixtures: readonly FixtureClubPair[], clubIds: readonly string[]) {
+  const expectedClubIds = new Set(clubIds);
+  const expectedFixtureCount = clubIds.length * (clubIds.length - 1);
+
+  if (expectedClubIds.size !== clubIds.length || fixtures.length !== expectedFixtureCount) {
+    return false;
+  }
+
+  const directedPairs = new Set<string>();
+
+  for (const fixture of fixtures) {
+    if (!fixture.homeClubId || !fixture.awayClubId || fixture.homeClubId === fixture.awayClubId) {
+      return false;
+    }
+
+    if (!expectedClubIds.has(fixture.homeClubId) || !expectedClubIds.has(fixture.awayClubId)) {
+      return false;
+    }
+
+    const pairKey = `${fixture.homeClubId}->${fixture.awayClubId}`;
+    if (directedPairs.has(pairKey)) {
+      return false;
+    }
+    directedPairs.add(pairKey);
+  }
+
+  return directedPairs.size === expectedFixtureCount;
+}
 
 export function createCompetitionRepository(prisma: PrismaClient): CompetitionRepository {
   return {
@@ -66,6 +161,16 @@ async function ensureDivisionForHumanClub(
     }
   }
 
+  const humanWilaya = currentClub?.wilaya
+    ? await tx.wilaya.findUnique({
+        include: {
+          region: true,
+        },
+        where: {
+          name: currentClub.wilaya,
+        },
+      })
+    : null;
   const candidateDivisions = await tx.division.findMany({
     include: {
       _count: {
@@ -79,6 +184,12 @@ async function ensureDivisionForHumanClub(
     },
     where: {
       seasonId,
+      ...(humanWilaya
+        ? {
+            level: 'WILAYA',
+            wilayaId: humanWilaya.id,
+          }
+        : {}),
     },
   });
   const reusableDivision = candidateDivisions.find(
@@ -90,9 +201,14 @@ async function ensureDivisionForHumanClub(
     (await tx.division.create({
       data: {
         code: `dz-d1-${Date.now()}-${humanClubId.slice(0, 6)}`,
-        level: 'D1',
-        name: 'Division DZ 1',
+        groupNumber: 1,
+        level: humanWilaya ? 'WILAYA' : 'D1',
+        maxClubs: REQUIRED_CLUB_COUNT,
+        name: humanWilaya ? `Ligue Wilaya ${humanWilaya.name} — Groupe 1` : 'Division DZ 1',
+        regionId: humanWilaya?.regionId ?? null,
         seasonId,
+        sector: humanWilaya?.sector ?? null,
+        wilayaId: humanWilaya?.id ?? null,
       },
     }));
 
@@ -126,13 +242,41 @@ async function ensureDivisionHasRequiredClubs(
     const humanClub = existingClubs.find((club) => club.id === humanClubId);
     const otherClubs = existingClubs.filter((club) => club.id !== humanClubId);
     const playableClubs = humanClub ? [humanClub, ...otherClubs] : otherClubs;
+    const selectedClubs = playableClubs.slice(0, REQUIRED_CLUB_COUNT);
+    const selectedClubIds = new Set(selectedClubs.map((club) => club.id));
+    const overflowClubIds = existingClubs
+      .filter((club) => !selectedClubIds.has(club.id) && club.kind === 'BOT')
+      .map((club) => club.id);
 
-    return playableClubs.slice(0, REQUIRED_CLUB_COUNT);
+    if (overflowClubIds.length > 0) {
+      await tx.club.updateMany({
+        data: {
+          divisionId: null,
+        },
+        where: {
+          id: {
+            in: overflowClubIds,
+          },
+        },
+      });
+    }
+
+    return selectedClubs;
   }
 
   const botProfiles = await tx.botClubProfile.findMany({
     orderBy: {
       slug: 'asc',
+    },
+    where: {
+      OR: [
+        {
+          divisionId,
+        },
+        {
+          divisionId: null,
+        },
+      ],
     },
   });
   const existingNames = new Set(existingClubs.map((club) => club.name));
@@ -153,11 +297,15 @@ async function ensureDivisionHasRequiredClubs(
       divisionId,
       homeKitId: 'home-01',
       kind: 'BOT',
+      managerName: profile.managerName,
       name: profile.name,
       ownerId: null,
+      regionId: profile.regionId,
+      sector: profile.sector,
       stadiumName: profile.stadiumName,
       ultrasName: profile.ultrasName,
       wilaya: profile.wilaya,
+      wilayaId: profile.wilayaId,
     })),
     skipDuplicates: true,
   });
@@ -179,29 +327,46 @@ async function ensureFixtures(
   seasonId: string,
   clubIds: string[],
 ) {
-  const existingFixtureCount = await tx.fixture.count({
-    where: {
-      divisionId,
-    },
-  });
-  const expectedFixtureCount = clubIds.length * (clubIds.length - 1);
-  const lastFixture = await tx.fixture.findFirst({
-    orderBy: {
-      matchday: 'desc',
-    },
+  const existingFixtures = await tx.fixture.findMany({
     select: {
+      awayClubId: true,
+      homeClubId: true,
+      match: {
+        select: {
+          id: true,
+        },
+      },
       matchday: true,
+      status: true,
     },
     where: {
       divisionId,
     },
   });
+  const existingFixtureCount = existingFixtures.length;
+  const expectedFixtureCount = clubIds.length * (clubIds.length - 1);
+  const lastMatchday = existingFixtures.reduce(
+    (highestMatchday, fixture) => Math.max(highestMatchday, fixture.matchday),
+    0,
+  );
 
-  if (existingFixtureCount === expectedFixtureCount && lastFixture?.matchday === (clubIds.length - 1) * 2) {
+  if (
+    existingFixtureCount === expectedFixtureCount &&
+    lastMatchday === (clubIds.length - 1) * 2 &&
+    fixturesMatchClubSet(existingFixtures, clubIds)
+  ) {
+    await ensureFixtureKickoffTimes(tx, divisionId);
     return;
   }
 
   if (existingFixtureCount > 0) {
+    const hasStartedFixtures = existingFixtures.some(
+      (fixture) => fixture.status !== 'SCHEDULED' || fixture.match,
+    );
+    if (hasStartedFixtures) {
+      throw new Error('Division calendar cannot be regenerated after matches have started.');
+    }
+
     await tx.fixture.deleteMany({
       where: {
         divisionId,
@@ -211,16 +376,66 @@ async function ensureFixtures(
 
   const generatedFixtures = generateDoubleRoundRobinFixtures(clubIds);
 
+  const slotIndexesByMatchday = new Map<number, number>();
+
   await tx.fixture.createMany({
-    data: generatedFixtures.map((fixture) => ({
+    data: generatedFixtures.map((fixture) => {
+      const slotIndex = slotIndexesByMatchday.get(fixture.matchday) ?? 0;
+      slotIndexesByMatchday.set(fixture.matchday, slotIndex + 1);
+
+      return {
       awayClubId: fixture.awayClubId,
       divisionId,
       homeClubId: fixture.homeClubId,
       matchday: fixture.matchday,
+      scheduledAt: getScheduledAtForFixture(fixture.matchday, slotIndex),
       seasonId,
       status: 'SCHEDULED',
-    })),
+      };
+    }),
   });
+}
+
+async function ensureFixtureKickoffTimes(tx: TransactionClient, divisionId: string) {
+  const fixtures = await tx.fixture.findMany({
+    orderBy: [
+      {
+        matchday: 'asc',
+      },
+      {
+        createdAt: 'asc',
+      },
+    ],
+    select: {
+      id: true,
+      matchday: true,
+      scheduledAt: true,
+      status: true,
+    },
+    where: {
+      divisionId,
+    },
+  });
+  const slotIndexesByMatchday = new Map<number, number>();
+
+  for (const fixture of fixtures) {
+    const slotIndex = slotIndexesByMatchday.get(fixture.matchday) ?? 0;
+    slotIndexesByMatchday.set(fixture.matchday, slotIndex + 1);
+    const scheduledAt = getScheduledAtForFixture(fixture.matchday, slotIndex);
+
+    if (fixture.status !== 'SCHEDULED' || fixture.scheduledAt?.getTime() === scheduledAt.getTime()) {
+      continue;
+    }
+
+    await tx.fixture.update({
+      data: {
+        scheduledAt,
+      },
+      where: {
+        id: fixture.id,
+      },
+    });
+  }
 }
 
 async function ensureStandings(
@@ -276,6 +491,8 @@ async function readMySeason(
           clubs: true,
         },
       },
+      region: true,
+      wilaya: true,
     },
     where: {
       id: divisionId,
@@ -313,14 +530,14 @@ async function readMySeason(
       divisionId,
     },
   });
-  const scheduledFixtures = await tx.fixture.findMany({
-    include: {
-      awayClub: true,
-      homeClub: true,
-    },
+  const calendarFixtures = await tx.fixture.findMany({
+    include: calendarFixtureInclude,
     orderBy: [
       {
         matchday: 'asc',
+      },
+      {
+        scheduledAt: 'asc',
       },
       {
         createdAt: 'asc',
@@ -328,27 +545,21 @@ async function readMySeason(
     ],
     where: {
       divisionId,
-      matchday: {
-        gte: division.currentMatchday,
-      },
-      OR: [
-        {
-          homeClubId: humanClubId,
-        },
-        {
-          awayClubId: humanClubId,
-        },
-      ],
-      status: 'SCHEDULED',
+      seasonId,
     },
   });
-  const nextFixture = scheduledFixtures[0] ?? null;
-  const scheduledMatches = scheduledFixtures.map((fixture) => ({
-    awayClubName: fixture.awayClub.name,
-    homeClubName: fixture.homeClub.name,
-    id: fixture.id,
-    matchday: fixture.matchday,
-  }));
+  const playableFixtures = calendarFixtures.filter(
+    (fixture) => fixture.homeClub && fixture.awayClub,
+  );
+  const managerFixtures = playableFixtures.filter(
+    (fixture) => fixture.homeClubId === humanClubId || fixture.awayClubId === humanClubId,
+  );
+  const recentForm = await readRecentForm(tx, divisionId, humanClubId);
+  const nextFixture =
+    managerFixtures.find(
+      (fixture) => fixture.status === 'SCHEDULED' && fixture.matchday >= division.currentMatchday,
+    ) ?? managerFixtures.find((fixture) => fixture.status === 'SCHEDULED') ?? null;
+  const scheduledMatches = playableFixtures.map((fixture) => mapSeasonMatch(fixture, humanClubId));
 
   return {
     currentMatchday: division.currentMatchday,
@@ -358,33 +569,240 @@ async function readMySeason(
       id: division.id,
       level: division.level,
       name: division.name,
+      regionName: division.region?.name ?? null,
+      sector: division.sector,
+      wilayaName: division.wilaya?.name ?? null,
     },
-    nextMatch: nextFixture
-      ? {
-          awayClubName: nextFixture.awayClub.name,
-          homeClubName: nextFixture.homeClub.name,
-          id: nextFixture.id,
-          matchday: nextFixture.matchday,
-        }
-      : null,
+    nextMatch: nextFixture ? mapSeasonMatch(nextFixture, humanClubId) : null,
+    recentForm,
     scheduledMatches,
     season: {
       code: season.code,
       id: season.id,
       name: season.name,
     },
-    standings: standings.map((standing, index) => ({
-      clubId: standing.clubId,
-      clubName: standing.club.name,
-      drawn: standing.drawn,
-      goalDifference: standing.goalDifference,
-      goalsAgainst: standing.goalsAgainst,
-      goalsFor: standing.goalsFor,
-      lost: standing.lost,
-      played: standing.played,
-      points: standing.points,
-      position: index + 1,
-      won: standing.won,
-    })),
+    standings: standings.map((standing, index) =>
+      mapStandingRow(standing, index, division.level, standings.length, humanClubId),
+    ),
+  };
+}
+
+async function readRecentForm(
+  tx: TransactionClient,
+  divisionId: string,
+  humanClubId: string,
+): Promise<Array<'D' | 'N' | 'V'>> {
+  const fixtures = await tx.fixture.findMany({
+    include: {
+      match: true,
+    },
+    orderBy: [
+      {
+        matchday: 'desc',
+      },
+      {
+        updatedAt: 'desc',
+      },
+    ],
+    take: 5,
+    where: {
+      divisionId,
+      status: 'PLAYED',
+      OR: [
+        {
+          homeClubId: humanClubId,
+        },
+        {
+          awayClubId: humanClubId,
+        },
+      ],
+    },
+  });
+
+  return fixtures.flatMap((fixture) => {
+    if (!fixture.match) {
+      return [];
+    }
+    const match = fixture.match;
+    const isHome = fixture.homeClubId === humanClubId;
+    const goalsFor = isHome ? match.homeScore : match.awayScore;
+    const goalsAgainst = isHome ? match.awayScore : match.homeScore;
+    if (goalsFor === null || goalsAgainst === null) {
+      return [];
+    }
+
+    if (goalsFor > goalsAgainst) return ['V'];
+    if (goalsFor === goalsAgainst) return ['N'];
+    return ['D'];
+  });
+}
+
+function mapSeasonMatch(fixture: CalendarFixture, humanClubId: string): MySeasonScheduledMatch {
+  if (!fixture.homeClub || !fixture.homeClubId || !fixture.awayClub || !fixture.awayClubId) {
+    throw new Error('Cannot map an incomplete fixture in season calendar.');
+  }
+
+  const homeStarters = buildLineup(fixture.homeClub);
+  const awayStarters = buildLineup(fixture.awayClub);
+  const status = fixture.status === 'PLAYED' || fixture.match?.status === 'FINISHED' ? 'PLAYED' : 'SCHEDULED';
+
+  return {
+    awayClubId: fixture.awayClubId,
+    awayClubName: fixture.awayClub.name,
+    awayManagerName: getManagerName(fixture.awayClub),
+    awayScore: fixture.match?.awayScore ?? null,
+    awayStarters,
+    awayTeamOverall: calculateLineupOverall(awayStarters, fixture.awayClub.squadStrength),
+    homeClubId: fixture.homeClubId,
+    homeClubName: fixture.homeClub.name,
+    homeManagerName: getManagerName(fixture.homeClub),
+    homeScore: fixture.match?.homeScore ?? null,
+    homeStarters,
+    homeTeamOverall: calculateLineupOverall(homeStarters, fixture.homeClub.squadStrength),
+    id: fixture.id,
+    isCurrentUserMatch: fixture.homeClubId === humanClubId || fixture.awayClubId === humanClubId,
+    matchday: fixture.matchday,
+    playedAt: fixture.match?.playedAt?.toISOString() ?? null,
+    scheduledAt: fixture.scheduledAt?.toISOString() ?? null,
+    stats: readMatchStats(fixture.match?.stats ?? null),
+    status,
+    substitutions: [],
+    summaryEvents: fixture.match?.events.map((event) => ({
+      clubId: event.clubId,
+      description: event.description,
+      minute: event.minute,
+      type: event.type,
+    })) ?? [],
+  };
+}
+
+function getManagerName(club: CalendarClub) {
+  if (club.owner?.managerName) {
+    return club.owner.managerName;
+  }
+  if (club.kind === 'BOT') {
+    return club.managerName;
+  }
+  return null;
+}
+
+function buildLineup(club: CalendarClub) {
+  const tacticPlayers = club.tactics[0]?.slots.flatMap((slotItem) => (slotItem.player ? [slotItem.player] : [])) ?? [];
+  const fallbackPlayers = club.players
+    .slice()
+    .sort((left, right) => (left.jerseyNumber ?? 99) - (right.jerseyNumber ?? 99));
+  const selectedPlayers = [];
+  const selectedIds = new Set<string>();
+
+  for (const player of [...tacticPlayers, ...fallbackPlayers]) {
+    if (selectedIds.has(player.id)) {
+      continue;
+    }
+
+    selectedPlayers.push(player);
+    selectedIds.add(player.id);
+
+    if (selectedPlayers.length === 11) {
+      break;
+    }
+  }
+
+  return selectedPlayers.map((player) => {
+    const overall = calculatePlayerOverall(player.position, mapPlayerAttributes(player));
+
+    return {
+      displayName: player.displayName,
+      id: player.id,
+      jerseyNumber: player.jerseyNumber,
+      overall,
+      position: player.position,
+    };
+  });
+}
+
+function calculateLineupOverall(lineup: MySeasonScheduledMatch['homeStarters'], fallbackOverall: number) {
+  if (lineup.length === 0) {
+    return fallbackOverall;
+  }
+
+  const total = lineup.reduce((sum, player) => sum + player.overall, 0);
+  return Math.round(total / lineup.length);
+}
+
+function readMatchStats(value: Prisma.JsonValue | null): MySeasonScheduledMatch['stats'] {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const home = readTeamStats(value.home);
+  const away = readTeamStats(value.away);
+
+  return home && away ? { away, home } : null;
+}
+
+function readTeamStats(value: unknown): MySeasonTeamStats | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  return {
+    fouls: readNumber(value.fouls),
+    injuries: readNumber(value.injuries),
+    possession: readNumber(value.possession),
+    redCards: readNumber(value.redCards),
+    shots: readNumber(value.shots),
+    shotsOnTarget: readNumber(value.shotsOnTarget),
+    xG: readNumber(value.xG),
+    yellowCards: readNumber(value.yellowCards),
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function mapStandingRow(
+  standing: {
+    club: {
+      name: string;
+    };
+    clubId: string;
+    drawn: number;
+    goalDifference: number;
+    goalsAgainst: number;
+    goalsFor: number;
+    lost: number;
+    played: number;
+    points: number;
+    won: number;
+  },
+  index: number,
+  level: 'D1' | 'D2' | 'NATIONAL1' | 'NATIONAL2' | 'NATIONAL3' | 'REGIONAL' | 'SECTOR' | 'WILAYA',
+  totalRows: number,
+  humanClubId: string,
+) {
+  const position = index + 1;
+  const hasPromotion = level !== 'NATIONAL1' && level !== 'D1';
+  const hasRelegation = level !== 'WILAYA';
+
+  return {
+    clubId: standing.clubId,
+    clubName: standing.club.name,
+    drawn: standing.drawn,
+    goalDifference: standing.goalDifference,
+    goalsAgainst: standing.goalsAgainst,
+    goalsFor: standing.goalsFor,
+    isCurrentUserClub: standing.clubId === humanClubId,
+    isPromotionZone: hasPromotion && position <= 3,
+    isRelegationZone: hasRelegation && position > Math.max(0, totalRows - 3),
+    lost: standing.lost,
+    played: standing.played,
+    points: standing.points,
+    position,
+    won: standing.won,
   };
 }

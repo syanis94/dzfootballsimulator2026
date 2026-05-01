@@ -5,7 +5,7 @@ import { buildFootballCoreSeed } from '../src/modules/football-data/seed-plan.js
 
 async function main() {
   const seeder = new FootballCoreSeeder(createPrismaFootballCoreSeedRepository(prisma));
-  const result = await seeder.seed(buildFootballCoreSeed('dz-core-v1'));
+  const result = await seeder.seed(buildFootballCoreSeed('dz-core-v2'));
 
   console.info('Football core seed completed', result);
 }

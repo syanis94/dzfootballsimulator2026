@@ -10,8 +10,9 @@ type GameLoadingScreenProps = {
   progress?: number;
 };
 
-export function GameLoadingScreen({ label = 'Chargement...', progress = 68 }: GameLoadingScreenProps) {
-  const clampedProgress = Math.max(8, Math.min(100, progress));
+export function GameLoadingScreen({ label = 'Chargement...', progress }: GameLoadingScreenProps) {
+  const clampedProgress =
+    typeof progress === 'number' ? Math.max(8, Math.min(100, progress)) : null;
 
   return (
     <ImageBackground
@@ -24,7 +25,9 @@ export function GameLoadingScreen({ label = 'Chargement...', progress = 68 }: Ga
         <View style={styles.loadingBlock}>
           <AppText style={styles.loadingText}>{label}</AppText>
           <View testID="game-loading-progress" style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${clampedProgress}%` }]} />
+            {clampedProgress !== null && (
+              <View style={[styles.progressFill, { width: `${clampedProgress}%` }]} />
+            )}
           </View>
         </View>
       </SafeAreaView>

@@ -50,14 +50,14 @@ export class AuthService {
     const existingUser = await this.deps.userRepository.findRegisteredUserByEmail(email);
 
     if (existingUser?.emailVerified) {
-      throw new AppError('Email is already registered.', 409, 'EMAIL_ALREADY_REGISTERED');
+      throw new AppError('Cet email est déjà inscrit.', 409, 'EMAIL_ALREADY_REGISTERED');
     }
 
     const user = existingUser
       ? await this.deps.userRepository.updateRegisteredUserCredentials(email, {
-          managerName: input.managerName.trim(),
-          passwordHash,
-        })
+        managerName: input.managerName.trim(),
+        passwordHash,
+      })
       : await this.deps.userRepository.createRegisteredUser({
           email,
           managerName: input.managerName.trim(),
@@ -101,17 +101,17 @@ export class AuthService {
     });
 
     if (!challenge || challenge.expiresAt <= this.clock()) {
-      throw new AppError('OTP challenge is invalid or expired.', 400, 'OTP_INVALID');
+      throw new AppError('Le code OTP est invalide ou expiré.', 400, 'OTP_INVALID');
     }
 
     if (challenge.attempts >= MAX_OTP_ATTEMPTS) {
-      throw new AppError('OTP challenge has too many attempts.', 429, 'OTP_TOO_MANY_ATTEMPTS');
+      throw new AppError('Trop de tentatives OTP.', 429, 'OTP_TOO_MANY_ATTEMPTS');
     }
 
     const codeMatches = await this.deps.otpHasher.compare(input.code, challenge.codeHash);
     if (!codeMatches) {
       await this.deps.otpRepository.incrementOtpAttempts(challenge.id);
-      throw new AppError('OTP code is invalid.', 400, 'OTP_INVALID');
+      throw new AppError('Le code OTP est invalide.', 400, 'OTP_INVALID');
     }
 
     await this.deps.otpRepository.consumeOtpChallenge(challenge.id);
@@ -134,7 +134,7 @@ export class AuthService {
   async getCurrentUser(userId: string): Promise<PublicAuthUser> {
     const user = await this.deps.userRepository.findUserById(userId);
     if (!user) {
-      throw new AppError('User not found.', 404, 'USER_NOT_FOUND');
+      throw new AppError('Utilisateur introuvable.', 404, 'USER_NOT_FOUND');
     }
 
     return toPublicUser(user);
@@ -142,7 +142,7 @@ export class AuthService {
 
   private async createAndSendOtp(user: AuthUser, purpose: OtpPurpose): Promise<OtpResponse> {
     if (!user.email) {
-      throw new AppError('Registered user email is missing.', 500, 'AUTH_USER_INVALID');
+      throw new AppError("L'email du compte est introuvable.", 500, 'AUTH_USER_INVALID');
     }
 
     const code = this.otpGenerator();
@@ -173,18 +173,18 @@ export class AuthService {
   ): Promise<AuthUser> {
     if (purpose === 'REGISTER') {
       if (!userId) {
-        throw new AppError('OTP challenge is not linked to a user.', 400, 'OTP_INVALID');
+        throw new AppError("Le code OTP n'est pas lié à un utilisateur.", 400, 'OTP_INVALID');
       }
       const verifiedUser = await this.deps.userRepository.markEmailVerified(userId);
       if (!verifiedUser) {
-        throw new AppError('User not found.', 404, 'USER_NOT_FOUND');
+        throw new AppError('Utilisateur introuvable.', 404, 'USER_NOT_FOUND');
       }
       return verifiedUser;
     }
 
     const user = await this.deps.userRepository.findRegisteredUserByEmail(email);
     if (!user) {
-      throw new AppError('User not found.', 404, 'USER_NOT_FOUND');
+      throw new AppError('Utilisateur introuvable.', 404, 'USER_NOT_FOUND');
     }
     return user;
   }
@@ -195,7 +195,7 @@ function generateSixDigitOtp() {
 }
 
 function invalidCredentials() {
-  return new AppError('Invalid email or password.', 401, 'INVALID_CREDENTIALS');
+  return new AppError('Email ou mot de passe invalide.', 401, 'INVALID_CREDENTIALS');
 }
 
 function normalizeEmail(email: string) {
@@ -210,5 +210,6 @@ function toPublicUser(user: AuthUser): PublicAuthUser {
     id: user.id,
     managerName: user.managerName,
     type: user.type,
+    wilaya: user.wilaya,
   };
 }

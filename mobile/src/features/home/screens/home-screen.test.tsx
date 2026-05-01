@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { PropsWithChildren } from 'react';
 import * as ReactNative from 'react-native';
@@ -8,13 +8,17 @@ import { StyleSheet } from 'react-native';
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { getMySeason } from '@/features/competitions/api/competitions-api';
+import { simulateNextMatch } from '@/features/matches/api/matches-api';
+import { getMyDivisionNews, type LeagueNewsArticle } from '@/features/news/api/news-api';
+import { useLeagueNewsSocket } from '@/features/news/api/news-realtime';
 import { getMyTactic } from '@/features/tactics/api/tactics-api';
 import { GAME_TAB_BAR_RESERVED_SPACE } from '@/shared/navigation/tab-bar-metrics';
 
-import { HomeScreen } from './home-screen';
+import { buildHomeCalendarItems, HomeScreen } from './home-screen';
 
 jest.mock('expo-router', () => ({
   router: {
+    push: jest.fn(),
     replace: jest.fn(),
   },
 }));
@@ -33,33 +37,110 @@ jest.mock('@/features/competitions/api/competitions-api', () => ({
   getMySeason: jest.fn(),
 }));
 
+jest.mock('@/features/matches/api/matches-api', () => ({
+  simulateNextMatch: jest.fn(),
+}));
+
+jest.mock('@/features/news/api/news-api', () => ({
+  getMyDivisionNews: jest.fn(),
+}));
+
+jest.mock('@/features/news/api/news-realtime', () => ({
+  useLeagueNewsSocket: jest.fn(),
+}));
+
 jest.mock('@/features/tactics/api/tactics-api', () => ({
   getMyTactic: jest.fn(),
 }));
 
-function TestProviders({ children }: PropsWithChildren) {
-  const queryClient = new QueryClient({
+let testQueryClient: QueryClient | null = null;
+
+function createTestQueryClient() {
+  return new QueryClient({
     defaultOptions: {
+      mutations: {
+        gcTime: 0,
+      },
       queries: {
-        gcTime: Infinity,
+        gcTime: 0,
         retry: false,
       },
     },
   });
-
-  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
-const scheduledMatches = Array.from({ length: 26 }, (_, index) => {
+function TestProviders({ children }: PropsWithChildren) {
+  testQueryClient = createTestQueryClient();
+
+  return <QueryClientProvider client={testQueryClient}>{children}</QueryClientProvider>;
+}
+
+const botManagerNames = [
+  'Abdelkader Belaid',
+  'Adel Benyamina',
+  'Ahmed Bensalah',
+  'Ali Benkhelifa',
+  'Anis Boudjemaa',
+];
+
+const teamScheduledMatches = Array.from({ length: 26 }, (_, index) => {
   const matchday = index + 1;
   const opponent = `Club ${matchday + 1}`;
+  const homeIsUser = matchday % 2 !== 0;
+  const botManagerName = botManagerNames[index % botManagerNames.length];
+  const kickoffSlots = [
+    [11, 0],
+    [12, 30],
+    [14, 0],
+    [15, 30],
+    [17, 0],
+    [18, 30],
+    [20, 0],
+    [21, 30],
+  ] as const;
+  const [hour, minute] = matchday === 30 ? [19, 0] : kickoffSlots[index % kickoffSlots.length];
+
   return {
-    awayClubName: matchday % 2 === 0 ? 'DZ United' : opponent,
-    homeClubName: matchday % 2 === 0 ? opponent : 'DZ United',
+    awayClubId: homeIsUser ? `club-${matchday + 1}` : 'club-1',
+    awayClubName: homeIsUser ? opponent : 'DZ United',
+    awayManagerName: homeIsUser ? botManagerName : 'Manager DZ',
+    awayScore: null,
+    awayStarters: [],
+    awayTeamOverall: 62,
+    homeClubId: homeIsUser ? 'club-1' : `club-${matchday + 1}`,
+    homeClubName: homeIsUser ? 'DZ United' : opponent,
+    homeManagerName: homeIsUser ? 'Manager DZ' : botManagerName,
+    homeScore: null,
+    homeStarters: [],
+    homeTeamOverall: 66,
     id: `fixture-${matchday}`,
+    isCurrentUserMatch: true,
     matchday,
+    playedAt: null,
+    scheduledAt: new Date(Date.UTC(2026, 4, matchday <= 13 ? matchday + 5 : matchday + 8, hour, minute, 0)).toISOString(),
+    stats: null,
+    status: 'SCHEDULED' as const,
+    substitutions: [],
+    summaryEvents: [],
   };
 });
+const scheduledMatches = [
+  ...teamScheduledMatches,
+  {
+    ...teamScheduledMatches[15],
+    awayClubId: 'club-neutral-2',
+    awayClubName: 'Neutral Est',
+    awayManagerName: 'Adel Benyamina',
+    awayTeamOverall: 61,
+    homeClubId: 'club-neutral-1',
+    homeClubName: 'Neutral Ouest',
+    homeManagerName: 'Ahmed Bensalah',
+    homeTeamOverall: 61,
+    id: 'neutral-fixture-16',
+    isCurrentUserMatch: false,
+    matchday: 16,
+  },
+];
 
 const standings = Array.from({ length: 14 }, (_, index) => ({
   clubId: index === 3 ? 'club-1' : `club-${index + 2}`,
@@ -68,12 +149,29 @@ const standings = Array.from({ length: 14 }, (_, index) => ({
   goalDifference: 18 - index,
   goalsAgainst: 10 + index,
   goalsFor: 28 - index,
+  isCurrentUserClub: index === 3,
+  isPromotionZone: index < 3,
+  isRelegationZone: false,
   lost: Math.floor(index / 5),
   played: 9,
   points: 32 - index,
   position: index + 1,
   won: 8 - Math.min(index, 6),
 }));
+
+const newsArticles = Array.from({ length: 11 }, (_, index) => ({
+  body: `Article complet ${index + 1}`,
+  clubId: 'club-1',
+  createdAt: new Date(Date.UTC(2026, 4, 1, 9, 30 - index, 0)).toISOString(),
+  divisionId: 'division-1',
+  id: `article-${index + 1}`,
+  managerName: 'Manager DZ',
+  payload: null,
+  source: 'El Heddaf',
+  summary: `Résumé ${index + 1}`,
+  title: `Actu ${index + 1}`,
+  type: index === 0 ? 'INTERVIEW_MANAGER' : 'PLAYER_MOTM',
+})) satisfies LeagueNewsArticle[];
 
 describe('HomeScreen', () => {
   beforeEach(() => {
@@ -88,12 +186,16 @@ describe('HomeScreen', () => {
       currentMatchday: 1,
       division: {
         clubCount: 14,
-        code: 'dz-d1-2026',
+        code: 'wilaya-16-season-2026-g1',
         id: 'division-1',
-        level: 'D1',
-        name: 'Division DZ 1',
+        level: 'WILAYA',
+        name: 'Ligue Wilaya Alger — Groupe 1',
+        regionName: 'Nord-Centre',
+        sector: 'NORD',
+        wilayaName: 'Alger',
       },
       nextMatch: scheduledMatches[0],
+      recentForm: ['V', 'N', 'D', 'V', 'V'],
       scheduledMatches,
       season: {
         code: 'season-2026',
@@ -124,6 +226,47 @@ describe('HomeScreen', () => {
         slots: [],
       },
     });
+    jest.mocked(simulateNextMatch).mockResolvedValue({
+      events: [],
+      fixtureId: 'fixture-1',
+      matchId: 'match-1',
+      matchday: 1,
+      playerRatings: [],
+      score: {
+        away: 1,
+        home: 2,
+      },
+      stats: {
+        away: {
+          fouls: 12,
+          injuries: 0,
+          possession: 47,
+          redCards: 0,
+          shots: 7,
+          shotsOnTarget: 3,
+          xG: 0.9,
+          yellowCards: 2,
+        },
+        home: {
+          fouls: 9,
+          injuries: 0,
+          possession: 53,
+          redCards: 0,
+          shots: 13,
+          shotsOnTarget: 6,
+          xG: 1.8,
+          yellowCards: 1,
+        },
+      },
+    });
+    jest.mocked(getMyDivisionNews).mockResolvedValue({
+      articles: newsArticles,
+    });
+  });
+
+  afterEach(() => {
+    testQueryClient?.clear();
+    testQueryClient = null;
   });
 
   it('renders the game menu for the created club', async () => {
@@ -135,6 +278,7 @@ describe('HomeScreen', () => {
         homeKitId: 'home-01',
         id: 'club-1',
         name: 'DZ United',
+        needsInterview: false,
         stadiumName: 'Stade DZ',
         ultrasName: 'Ultras DZ',
         wilaya: 'Alger',
@@ -168,27 +312,171 @@ describe('HomeScreen', () => {
     expect(screen.getAllByText('Stade DZ').length).toBeGreaterThan(0);
     expect(screen.getByText('Prochain match')).toBeTruthy();
     expect(screen.getByText('Raccourcis')).toBeTruthy();
-    expect(screen.getByText('Calendrier')).toBeTruthy();
+    expect(screen.getByText('Calendrier équipe')).toBeTruthy();
     expect(screen.getByText('Actualités')).toBeTruthy();
+    expect(await screen.findByText('Actu 1')).toBeTruthy();
+    expect(screen.getByText('Actu 10')).toBeTruthy();
+    expect(screen.queryByText('Actu 11')).toBeNull();
+    expect(screen.getByTestId('home-news-scroll')).toBeTruthy();
+    expect(screen.getByText('3V - 1N - 1D')).toBeTruthy();
     expect(screen.queryByText('Résumé effectif')).toBeNull();
     expect(await screen.findByText('Note XI')).toBeTruthy();
     expect(await screen.findByText('77')).toBeTruthy();
     expect(screen.getByText(/Saison 2026/)).toBeTruthy();
-    expect(screen.getAllByText('Division DZ 1').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Ligue Wilaya Alger — Groupe 1').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Journée/).length).toBeGreaterThan(0);
     expect(screen.getAllByText('DZ United - Club 2').length).toBeGreaterThan(0);
     expect(screen.getByTestId('home-ranking-scroll')).toBeTruthy();
     expect(screen.getByText('Club 14')).toBeTruthy();
     expect(screen.getByTestId('home-calendar-scroll')).toBeTruthy();
     expect(screen.getByText('Jour 1')).toBeTruthy();
+    expect(screen.getByText('6 mai 2026')).toBeTruthy();
+    expect(screen.getByText('10 mai 2026')).toBeTruthy();
+    expect(screen.getAllByText('12:00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('13:30').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Neutral Ouest - Neutral Est')).toBeNull();
     expect(screen.getByText('Jour 14')).toBeTruthy();
-    expect(screen.getByText('Jour 16')).toBeTruthy();
     expect(screen.getByText('Jour 17')).toBeTruthy();
     expect(screen.getByText('Jour 39')).toBeTruthy();
     expect(screen.getByText('Journée 26')).toBeTruthy();
     expect(screen.getAllByText('Vacances')).toHaveLength(13);
     expect(screen.getAllByText('Recrutement ouvert')).toHaveLength(13);
     expect(screen.getAllByText('Programmé').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Simuler prochain match' })).toBeTruthy();
+    await waitFor(() => {
+      expect(useLeagueNewsSocket).toHaveBeenCalledWith('division-1', expect.any(Function));
+    });
+
+    fireEvent.press(screen.getByRole('button', { name: 'Simuler prochain match' }));
+
+    expect(await screen.findByTestId('home-simulation-result')).toBeTruthy();
+    expect(await screen.findByText('Résultat 2 - 1')).toBeTruthy();
+    expect(simulateNextMatch).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(getMyDivisionNews).toHaveBeenCalledTimes(2);
+      expect(getMySeason).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('keeps home calendar breaks unique when a full league calendar is passed', () => {
+    const items = buildHomeCalendarItems([
+      teamScheduledMatches[12],
+      teamScheduledMatches[13],
+      {
+        ...teamScheduledMatches[13],
+        id: 'neutral-duplicate-return-start',
+        isCurrentUserMatch: false,
+      },
+    ]);
+
+    expect(items.filter((item) => item.type === 'break' && item.id.startsWith('mid-season-'))).toHaveLength(3);
+  });
+
+  it('adds realtime league news at the top of the home feed', async () => {
+    let onArticle: ((article: LeagueNewsArticle) => void) | undefined;
+    jest.mocked(useLeagueNewsSocket).mockImplementation((divisionId, callback) => {
+      if (divisionId === 'division-1') {
+        onArticle = callback;
+      }
+    });
+    jest.mocked(getMyClub).mockResolvedValue({
+      club: {
+        awayKitId: 'away-01',
+        city: 'Kouba',
+        crestId: 'crest-01',
+        homeKitId: 'home-01',
+        id: 'club-1',
+        name: 'DZ United',
+        needsInterview: false,
+        stadiumName: 'Stade DZ',
+        ultrasName: 'Ultras DZ',
+        wilaya: 'Alger',
+      },
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Actu 1')).toBeTruthy();
+
+    act(() => {
+      onArticle?.({
+        body: 'Article temps réel',
+        clubId: 'club-1',
+        createdAt: '2026-05-01T10:00:00.000Z',
+        divisionId: 'division-1',
+        id: 'article-live',
+        managerName: 'Journal DZ',
+        payload: null,
+        source: 'El Heddaf',
+        summary: 'Résumé temps réel',
+        title: 'Flash El Heddaf en direct',
+        type: 'PLAYER_MOTM',
+      });
+    });
+
+    expect(await screen.findByText('Flash El Heddaf en direct')).toBeTruthy();
+  });
+
+  it('opens the full article from the news feed', async () => {
+    jest.mocked(getMyClub).mockResolvedValue({
+      club: {
+        awayKitId: 'away-01',
+        city: 'Kouba',
+        crestId: 'crest-01',
+        homeKitId: 'home-01',
+        id: 'club-1',
+        name: 'DZ United',
+        needsInterview: false,
+        stadiumName: 'Stade DZ',
+        ultrasName: 'Ultras DZ',
+        wilaya: 'Alger',
+      },
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir article Actu 1' }));
+
+    expect(await screen.findByTestId('home-article-modal')).toBeTruthy();
+    expect(screen.getByText('Résumé 1')).toBeTruthy();
+    expect(screen.getByText('Article complet 1')).toBeTruthy();
+    expect(screen.getByText('Article El Heddaf')).toBeTruthy();
+  });
+
+  it('opens a complete match sheet from the next match and calendar rows', async () => {
+    jest.mocked(getMyClub).mockResolvedValue({
+      club: {
+        awayKitId: 'away-01',
+        city: 'Kouba',
+        crestId: 'crest-01',
+        homeKitId: 'home-01',
+        id: 'club-1',
+        name: 'DZ United',
+        needsInterview: false,
+        stadiumName: 'Stade DZ',
+        ultrasName: 'Ultras DZ',
+        wilaya: 'Alger',
+      },
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir fiche match DZ United - Club 2' }));
+
+    expect(await screen.findByTestId('home-match-modal')).toBeTruthy();
+    expect(screen.getByText('Fiche de match')).toBeTruthy();
+    expect(screen.getAllByText('DZ United - Club 2').length).toBeGreaterThan(1);
+    expect(screen.getAllByText('Journée 1').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('6 mai 2026').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Stade DZ').length).toBeGreaterThan(0);
+
+    fireEvent.press(screen.getByRole('button', { name: 'Fermer fiche match' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir fiche calendrier Club 3 - DZ United' }));
+
+    expect(await screen.findByTestId('home-match-modal')).toBeTruthy();
+    expect(screen.getAllByText('Club 3 - DZ United').length).toBeGreaterThan(1);
+    expect(screen.getAllByText('Journée 2').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('7 mai 2026').length).toBeGreaterThan(0);
   });
 
   it('keeps the disconnect action accessible from the compact dashboard', async () => {
@@ -200,6 +488,7 @@ describe('HomeScreen', () => {
         homeKitId: 'home-01',
         id: 'club-1',
         name: 'DZ United',
+        needsInterview: false,
         stadiumName: 'Stade DZ',
         ultrasName: 'Ultras DZ',
         wilaya: 'Alger',

@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import {
   Check,
@@ -9,24 +10,29 @@ import {
   Shield,
   Shirt,
 } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { type ReactNode, useMemo, useState } from 'react';
+import { ImageBackground, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/core/network/api-client';
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
-import { createClub, type CreateClubInput } from '@/features/clubs/api/clubs-api';
+import {
+  createClub,
+  getClubSetupCatalog,
+  type ClubSetupWilaya,
+  type CreateClubInput,
+} from '@/features/clubs/api/clubs-api';
 import {
   awayKitOptions,
   crestOptions,
   homeKitOptions,
-  wilayaOptions,
   type ClubChoice,
 } from '@/features/clubs/data/club-options';
 import { AppText } from '@/shared/components/app-text';
 import { useViewportLayout } from '@/shared/layout/orientation-layout';
 
 const TOTAL_STEPS = 5;
+const clubCreateBackground = require('../../../../assets/background.png');
 
 const initialForm: CreateClubInput = {
   awayKitId: '',
@@ -45,10 +51,16 @@ export function ClubCreationScreen() {
   const [form, setForm] = useState<CreateClubInput>(initialForm);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const catalogQuery = useQuery({
+    queryFn: getClubSetupCatalog,
+    queryKey: ['club-setup-catalog'],
+    staleTime: 1000 * 60 * 10,
+  });
+  const wilayas = catalogQuery.data?.wilayas ?? [];
 
   const selectedWilaya = useMemo(
-    () => wilayaOptions.find((wilaya) => wilaya.name === form.wilaya),
-    [form.wilaya],
+    () => wilayas.find((wilaya) => wilaya.name === form.wilaya),
+    [form.wilaya, wilayas],
   );
 
   const updateField = <Key extends keyof CreateClubInput>(
@@ -90,7 +102,7 @@ export function ClubCreationScreen() {
     setErrorMessage(null);
     try {
       await createClub(form);
-      router.replace('/(tabs)');
+      router.replace('/club/interview');
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         await authTokenStorage.remove();
@@ -108,207 +120,280 @@ export function ClubCreationScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <View style={styles.pitchLayer}>
-        <View style={styles.pitchLine} />
-        <View style={styles.pitchCircle} />
-      </View>
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {
-            maxWidth: layout.maxContentWidth,
-            paddingHorizontal: layout.horizontalPadding,
-            paddingVertical: layout.verticalPadding,
-          },
-        ]}>
-        <View style={styles.topBar}>
-          <View style={styles.titleBlock}>
-            <AppText style={styles.kicker}>Étape {step + 1} sur {TOTAL_STEPS}</AppText>
-            <AppText style={styles.title}>Création du club</AppText>
-          </View>
+    <ImageBackground
+      testID="club-create-background"
+      resizeMode="cover"
+      source={clubCreateBackground}
+      style={styles.background}>
+      <View style={styles.backdrop} />
+      <SafeAreaView style={styles.screen}>
+        <View
+          testID="club-create-fixed-layout"
+          style={[
+            styles.content,
+            {
+              maxWidth: layout.prefersTwoColumn ? 940 : layout.maxContentWidth,
+              paddingHorizontal: layout.horizontalPadding,
+              paddingVertical: layout.isLandscape ? 6 : 16,
+            },
+          ]}>
           <Pressable
-            accessibilityRole="button"
             accessibilityLabel="Se déconnecter"
+            accessibilityRole="button"
             onPress={logout}
-            style={({ pressed }) => [styles.logoutButton, pressed && styles.pressed]}>
-            <LogOut color="#FFB4B4" size={20} strokeWidth={2.5} />
+            style={({ pressed }) => [styles.logoutButton, pressed && styles.pressedSoft]}>
+            <LogOut color="#FFB4B4" size={18} strokeWidth={2.4} />
           </Pressable>
-        </View>
 
-        <View style={styles.progressTrack}>
-          {Array.from({ length: TOTAL_STEPS }).map((_, index) => (
-            <View
-              key={index}
-              style={[styles.progressDot, index <= step ? styles.progressDotActive : null]}
-            />
-          ))}
-        </View>
-
-        <View style={[styles.panel, layout.prefersTwoColumn && styles.panelLandscape]}>
-          {step === 0 && (
-            <View style={styles.stepContent}>
-              <SectionHeader
-                icon={<Shield color="#F7D64A" size={24} />}
-                subtitle="Pose l'identité de ton projet avant le premier coup d'envoi."
-                title="Identité"
-              />
-              <Field
-                label="Nom du club"
-                onChangeText={(value) => updateField('name', value)}
-                placeholder="DZ United"
-                value={form.name}
-              />
-              <Field
-                label="Nom du stade"
-                onChangeText={(value) => updateField('stadiumName', value)}
-                placeholder="Stade des Champions"
-                value={form.stadiumName}
-              />
-              <Field
-                label="Nom des ultras"
-                onChangeText={(value) => updateField('ultrasName', value)}
-                placeholder="Ultras El Khadra"
-                value={form.ultrasName}
-              />
-            </View>
-          )}
-
-          {step === 1 && (
-            <View style={styles.stepContent}>
-              <SectionHeader
-                icon={<MapPin color="#F7D64A" size={24} />}
-                subtitle="Choisis la base de ton club en Algérie."
-                title="Wilaya et ville"
-              />
-              <AppText style={styles.choiceLabel}>Wilaya</AppText>
-              <View style={styles.choiceGrid}>
-                {wilayaOptions.map((wilaya) => (
-                  <Chip
-                    key={wilaya.name}
-                    label={wilaya.name}
-                    selected={form.wilaya === wilaya.name}
-                    onPress={() => setForm((current) => ({ ...current, wilaya: wilaya.name, city: '' }))}
-                  />
-                ))}
-              </View>
-
-              <AppText style={styles.choiceLabel}>Ville</AppText>
-              <View style={styles.choiceGrid}>
-                {(selectedWilaya?.cities ?? []).map((city) => (
-                  <Chip
-                    key={city}
-                    label={city}
-                    selected={form.city === city}
-                    onPress={() => updateField('city', city)}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
-
-          {step === 2 && (
-            <View style={styles.stepContent}>
-              <SectionHeader
-                icon={<Flag color="#F7D64A" size={24} />}
-                subtitle="Sélectionne un écusson provisoire. Tu pourras le remplacer plus tard."
-                title="Écusson"
-              />
-              <View style={styles.cardGrid}>
-                {crestOptions.map((crest) => (
-                  <CrestCard
-                    key={crest.id}
-                    choice={crest}
-                    selected={form.crestId === crest.id}
-                    onPress={() => updateField('crestId', crest.id)}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
-
-          {step === 3 && (
-            <View style={styles.stepContent}>
-              <SectionHeader
-                icon={<Shirt color="#F7D64A" size={24} />}
-                subtitle="Choisis les tenues de départ pour domicile et extérieur."
-                title="Maillots"
-              />
-              <AppText style={styles.choiceLabel}>Domicile</AppText>
-              <View style={styles.cardGrid}>
-                {homeKitOptions.map((kit) => (
-                  <KitCard
-                    key={kit.id}
-                    choice={kit}
-                    selected={form.homeKitId === kit.id}
-                    onPress={() => updateField('homeKitId', kit.id)}
-                  />
-                ))}
-              </View>
-
-              <AppText style={styles.choiceLabel}>Extérieur</AppText>
-              <View style={styles.cardGrid}>
-                {awayKitOptions.map((kit) => (
-                  <KitCard
-                    key={kit.id}
-                    choice={kit}
-                    selected={form.awayKitId === kit.id}
-                    onPress={() => updateField('awayKitId', kit.id)}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
-
-          {step === 4 && (
-            <View style={styles.stepContent}>
-              <SectionHeader
-                icon={<Check color="#F7D64A" size={24} />}
-                subtitle="Dernière vérification avant d’entrer dans le menu de jeu."
-                title="Validation"
-              />
-              <SummaryRow label="Club" value={form.name} />
-              <SummaryRow label="Stade" value={form.stadiumName} />
-              <SummaryRow label="Ultras" value={form.ultrasName} />
-              <SummaryRow label="Localisation" value={`${form.city}, ${form.wilaya}`} />
-              <SummaryRow label="Écusson" value={findChoiceName(crestOptions, form.crestId)} />
-              <SummaryRow label="Domicile" value={findChoiceName(homeKitOptions, form.homeKitId)} />
-              <SummaryRow label="Extérieur" value={findChoiceName(awayKitOptions, form.awayKitId)} />
-            </View>
-          )}
-
-          {errorMessage && <AppText style={styles.errorText}>{errorMessage}</AppText>}
-
-          <View style={styles.actions}>
-            {step > 0 && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Étape précédente"
-                onPress={previousStep}
-                style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
-                <ChevronLeft color="#E8FFF0" size={20} strokeWidth={2.5} />
-                <AppText style={styles.secondaryButtonText}>Retour</AppText>
-              </Pressable>
-            )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={step === TOTAL_STEPS - 1 ? 'Valider le club' : 'Étape suivante'}
-              disabled={isSubmitting}
-              onPress={step === TOTAL_STEPS - 1 ? submit : nextStep}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-              <AppText style={styles.primaryButtonText}>
-                {isSubmitting ? 'Création...' : step === TOTAL_STEPS - 1 ? 'Valider le club' : 'Suivant'}
+          <View style={[styles.mainLayout, layout.prefersTwoColumn && styles.mainLayoutLandscape]}>
+            <View style={[styles.header, layout.prefersTwoColumn && styles.headerLandscape]}>
+              <Shield color="#8DFF1A" size={34} strokeWidth={2.4} />
+              <AppText style={styles.kicker}>Nouveau club</AppText>
+              <AppText style={styles.title}>Création du club</AppText>
+              <AppText style={styles.subtitle}>
+                Choisis ton identité, ta wilaya et tes couleurs de départ.
               </AppText>
-              {step === TOTAL_STEPS - 1 ? (
-                <Check color="#062111" size={20} strokeWidth={2.6} />
-              ) : (
-                <ChevronRight color="#062111" size={20} strokeWidth={2.6} />
-              )}
-            </Pressable>
+            </View>
+
+            <View
+              testID="club-create-panel"
+              style={[styles.panel, layout.prefersTwoColumn && styles.panelLandscape]}>
+              <View style={styles.panelHeader}>
+                <AppText style={styles.panelTitle}>Étape {step + 1} sur {TOTAL_STEPS}</AppText>
+                <View style={styles.panelAccent} />
+              </View>
+
+              <View style={styles.progressTrack}>
+                {Array.from({ length: TOTAL_STEPS }).map((_, index) => (
+                  <View
+                    key={index}
+                    style={[styles.progressDot, index <= step ? styles.progressDotActive : null]}
+                  />
+                ))}
+              </View>
+
+              <ScrollView
+                testID="club-create-step-scroll"
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                style={styles.stepScroller}
+                contentContainerStyle={styles.stepScrollerContent}>
+                {step === 0 && (
+                  <View style={styles.stepContent}>
+                    <SectionHeader
+                      icon={<Shield color="#8DFF1A" size={18} />}
+                      subtitle="Pose les bases de ton club avant le premier match."
+                      title="Identité"
+                    />
+                    <Field
+                      label="Nom du club"
+                      onChangeText={(value) => updateField('name', value)}
+                      placeholder="JS Akbou"
+                      value={form.name}
+                    />
+                    <Field
+                      label="Nom du stade"
+                      onChangeText={(value) => updateField('stadiumName', value)}
+                      placeholder="Stade des Champions"
+                      value={form.stadiumName}
+                    />
+                    <Field
+                      label="Nom des ultras"
+                      onChangeText={(value) => updateField('ultrasName', value)}
+                      placeholder="Ultras El Khadra"
+                      value={form.ultrasName}
+                    />
+                  </View>
+                )}
+
+                {step === 1 && (
+                  <View style={styles.stepContent}>
+                    <SectionHeader
+                      icon={<MapPin color="#8DFF1A" size={18} />}
+                      subtitle="Choisis la wilaya puis la ville récupérées depuis la base de jeu."
+                      title="Wilaya et ville"
+                    />
+
+                    <AppText style={styles.choiceLabel}>Wilaya</AppText>
+                    {catalogQuery.isLoading && (
+                      <AppText style={styles.mutedText}>Chargement des wilayas...</AppText>
+                    )}
+                    {catalogQuery.isError && (
+                      <AppText style={styles.errorText}>Impossible de charger les wilayas.</AppText>
+                    )}
+                    {!catalogQuery.isLoading && !catalogQuery.isError && wilayas.length === 0 && (
+                      <AppText style={styles.mutedText}>Aucune wilaya trouvée.</AppText>
+                    )}
+                    {wilayas.length > 0 && (
+                      <ScrollView
+                        testID="club-create-wilaya-scroller"
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        style={styles.horizontalScroller}
+                        contentContainerStyle={styles.horizontalList}>
+                        {wilayas.map((wilaya) => (
+                          <WilayaButton
+                            key={wilaya.code}
+                            selected={form.wilaya === wilaya.name}
+                            wilaya={wilaya}
+                            onPress={() =>
+                              setForm((current) => ({ ...current, wilaya: wilaya.name, city: '' }))
+                            }
+                          />
+                        ))}
+                      </ScrollView>
+                    )}
+
+                    <AppText style={styles.choiceLabel}>Ville</AppText>
+                    {selectedWilaya ? (
+                      <ScrollView
+                        testID="club-create-city-scroller"
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        style={styles.horizontalScroller}
+                        contentContainerStyle={styles.horizontalList}>
+                        {selectedWilaya.cities.map((city) => (
+                          <Chip
+                            key={city}
+                            label={city}
+                            selected={form.city === city}
+                            onPress={() => updateField('city', city)}
+                          />
+                        ))}
+                      </ScrollView>
+                    ) : (
+                      <AppText style={styles.mutedText}>Choisis une wilaya pour voir ses villes.</AppText>
+                    )}
+                  </View>
+                )}
+
+                {step === 2 && (
+                  <View style={styles.stepContent}>
+                    <SectionHeader
+                      icon={<Flag color="#8DFF1A" size={18} />}
+                      subtitle="Sélectionne un écusson provisoire."
+                      title="Écusson"
+                    />
+                    <ScrollView
+                      testID="club-create-crest-scroller"
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.horizontalScroller}
+                      contentContainerStyle={styles.horizontalList}>
+                      {crestOptions.map((crest) => (
+                        <CrestCard
+                          key={crest.id}
+                          choice={crest}
+                          selected={form.crestId === crest.id}
+                          onPress={() => updateField('crestId', crest.id)}
+                        />
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
+
+                {step === 3 && (
+                  <View style={styles.stepContent}>
+                    <SectionHeader
+                      icon={<Shirt color="#8DFF1A" size={18} />}
+                      subtitle="Choisis les tenues domicile et extérieur."
+                      title="Maillots"
+                    />
+                    <AppText style={styles.choiceLabel}>Domicile</AppText>
+                    <ScrollView
+                      testID="club-create-home-kit-scroller"
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.horizontalScroller}
+                      contentContainerStyle={styles.horizontalList}>
+                      {homeKitOptions.map((kit) => (
+                        <KitCard
+                          key={kit.id}
+                          choice={kit}
+                          selected={form.homeKitId === kit.id}
+                          onPress={() => updateField('homeKitId', kit.id)}
+                        />
+                      ))}
+                    </ScrollView>
+
+                    <AppText style={styles.choiceLabel}>Extérieur</AppText>
+                    <ScrollView
+                      testID="club-create-away-kit-scroller"
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.horizontalScroller}
+                      contentContainerStyle={styles.horizontalList}>
+                      {awayKitOptions.map((kit) => (
+                        <KitCard
+                          key={kit.id}
+                          choice={kit}
+                          selected={form.awayKitId === kit.id}
+                          onPress={() => updateField('awayKitId', kit.id)}
+                        />
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
+
+                {step === 4 && (
+                  <View style={styles.stepContent}>
+                    <SectionHeader
+                      icon={<Check color="#8DFF1A" size={18} />}
+                      subtitle="Dernière vérification avant d’entrer dans le jeu."
+                      title="Validation"
+                    />
+                    <View style={styles.optionScrollerContent}>
+                      <SummaryRow label="Club" value={form.name} />
+                      <SummaryRow label="Stade" value={form.stadiumName} />
+                      <SummaryRow label="Ultras" value={form.ultrasName} />
+                      <SummaryRow label="Localisation" value={`${form.city}, ${form.wilaya}`} />
+                      <SummaryRow
+                        label="Division"
+                        value={selectedWilaya?.division?.name ?? 'Ligue Wilaya'}
+                      />
+                      <SummaryRow label="Écusson" value={findChoiceName(crestOptions, form.crestId)} />
+                      <SummaryRow label="Domicile" value={findChoiceName(homeKitOptions, form.homeKitId)} />
+                      <SummaryRow label="Extérieur" value={findChoiceName(awayKitOptions, form.awayKitId)} />
+                    </View>
+                  </View>
+                )}
+
+                {errorMessage && <AppText style={styles.errorText}>{errorMessage}</AppText>}
+              </ScrollView>
+
+              <View testID="club-create-actions" style={styles.actions}>
+                {step > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Étape précédente"
+                    onPress={previousStep}
+                    style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressedSoft]}>
+                    <ChevronLeft color="#E8FFF0" size={19} strokeWidth={2.4} />
+                    <AppText style={styles.secondaryButtonText}>Retour</AppText>
+                  </Pressable>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={step === TOTAL_STEPS - 1 ? 'Valider le club' : 'Étape suivante'}
+                  disabled={isSubmitting}
+                  onPress={step === TOTAL_STEPS - 1 ? submit : nextStep}
+                  style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+                  <AppText style={styles.primaryButtonText}>
+                    {isSubmitting ? 'Création...' : step === TOTAL_STEPS - 1 ? 'Valider le club' : 'Suivant'}
+                  </AppText>
+                  {step === TOTAL_STEPS - 1 ? (
+                    <Check color="#FFFFFF" size={19} strokeWidth={2.5} />
+                  ) : (
+                    <ChevronRight color="#FFFFFF" size={20} strokeWidth={2.7} />
+                  )}
+                </Pressable>
+              </View>
+            </View>
           </View>
         </View>
-      </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </ImageBackground>
   );
 }
 
@@ -317,7 +402,7 @@ function SectionHeader({
   subtitle,
   title,
 }: {
-  icon: React.ReactNode;
+  icon: ReactNode;
   subtitle: string;
   title: string;
 }) {
@@ -346,7 +431,7 @@ function Field({
   return (
     <View style={styles.fieldBlock}>
       <AppText style={styles.choiceLabel}>{label}</AppText>
-      <View style={styles.inputShell}>
+      <View testID={`club-create-field-${label}`} style={styles.inputShell}>
         <TextInput
           accessibilityLabel={label}
           autoCapitalize="words"
@@ -385,6 +470,44 @@ function Chip({
   );
 }
 
+function WilayaButton({
+  onPress,
+  selected,
+  wilaya,
+}: {
+  onPress: () => void;
+  selected: boolean;
+  wilaya: ClubSetupWilaya;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={wilaya.name}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.wilayaButton,
+        selected && styles.wilayaButtonSelected,
+        pressed && styles.pressedSoft,
+      ]}>
+      <View style={styles.wilayaTextBlock}>
+        <AppText
+          numberOfLines={1}
+          style={[styles.wilayaName, selected && styles.wilayaNameSelected]}>
+          {wilaya.name}
+        </AppText>
+        <AppText
+          numberOfLines={2}
+          style={[styles.wilayaDivision, selected && styles.wilayaDivisionSelected]}>
+          {wilaya.division?.name ?? 'Ligue Wilaya'}
+        </AppText>
+      </View>
+      <AppText style={[styles.wilayaCode, selected && styles.wilayaCodeSelected]}>
+        {wilaya.code}
+      </AppText>
+    </Pressable>
+  );
+}
+
 function CrestCard({
   choice,
   onPress,
@@ -407,7 +530,7 @@ function CrestCard({
       <View style={[styles.crestPreview, { backgroundColor: choice.primary, borderColor: choice.accent }]}>
         <Shield color={choice.accent} size={24} strokeWidth={2.4} />
       </View>
-      <AppText style={styles.choiceCardText}>{choice.name}</AppText>
+      <AppText numberOfLines={2} style={styles.choiceCardText}>{choice.name}</AppText>
     </Pressable>
   );
 }
@@ -434,7 +557,7 @@ function KitCard({
       <View style={[styles.kitPreview, { backgroundColor: choice.primary }]}>
         <View style={[styles.kitStripe, { backgroundColor: choice.accent }]} />
       </View>
-      <AppText style={styles.choiceCardText}>{choice.name}</AppText>
+      <AppText numberOfLines={2} style={styles.choiceCardText}>{choice.name}</AppText>
     </Pressable>
   );
 }
@@ -476,110 +599,141 @@ function findChoiceName(choices: ClubChoice[], id: string) {
 
 const styles = StyleSheet.create({
   actions: {
+    flexShrink: 0,
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,10,20,0.32)',
+  },
+  background: {
+    flex: 1,
   },
   cardGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 6,
   },
   choiceCard: {
     alignItems: 'center',
-    backgroundColor: 'rgba(3, 24, 14, 0.78)',
-    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(7,18,31,0.72)',
+    borderColor: 'rgba(88,124,166,0.72)',
     borderRadius: 8,
-    borderWidth: 1,
-    flexBasis: 150,
-    flexGrow: 1,
-    gap: 8,
-    minHeight: 104,
-    padding: 10,
+    borderWidth: 1.5,
+    gap: 5,
+    padding: 7,
+    width: 104,
   },
   choiceCardSelected: {
-    borderColor: '#F7D64A',
-    borderWidth: 2,
+    borderColor: '#8DFF1A',
+    backgroundColor: 'rgba(101,209,58,0.14)',
   },
   choiceCardText: {
-    color: '#FFFFFF',
-    fontSize: 12,
+    color: '#F7FAFF',
+    fontSize: 11,
     fontWeight: '800',
-    lineHeight: 16,
+    lineHeight: 14,
     textAlign: 'center',
   },
   choiceGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
   },
   choiceLabel: {
-    color: '#B6F4C5',
-    fontSize: 12,
+    color: '#F4F8FF',
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
   },
   chip: {
-    borderColor: 'rgba(232,255,240,0.28)',
+    alignItems: 'center',
+    backgroundColor: 'rgba(7,18,31,0.72)',
+    borderColor: 'rgba(88,124,166,0.86)',
     borderRadius: 8,
-    borderWidth: 1,
-    minHeight: 40,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderWidth: 1.5,
+    minHeight: 34,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   chipSelected: {
-    backgroundColor: '#F7D64A',
-    borderColor: '#F7D64A',
+    backgroundColor: '#64C934',
+    borderColor: '#99E36B',
   },
   chipText: {
-    color: '#E8FFF0',
-    fontSize: 13,
+    color: '#EAF3FF',
+    fontSize: 12,
     fontWeight: '800',
   },
   chipTextSelected: {
-    color: '#062111',
+    color: '#FFFFFF',
   },
   content: {
+    alignItems: 'stretch',
     alignSelf: 'center',
-    flexGrow: 1,
-    gap: 18,
-    paddingBottom: 34,
+    flex: 1,
+    gap: 8,
+    justifyContent: 'center',
     width: '100%',
   },
   crestPreview: {
     alignItems: 'center',
     borderRadius: 8,
     borderWidth: 2,
-    height: 54,
+    height: 46,
     justifyContent: 'center',
-    width: 54,
+    width: 46,
   },
   errorText: {
     color: '#FFB4B4',
     fontSize: 12,
+    fontWeight: '700',
     lineHeight: 16,
   },
   fieldBlock: {
-    gap: 7,
+    gap: 4,
+  },
+  header: {
+    alignItems: 'center',
+    flex: 1,
+    gap: 4,
+  },
+  headerLandscape: {
+    alignItems: 'flex-start',
+    maxWidth: 270,
   },
   input: {
-    color: '#FFFFFF',
+    color: '#F8FBFF',
     flex: 1,
-    fontSize: 16,
-    minHeight: 50,
+    fontSize: 13,
+    fontWeight: '700',
+    minHeight: 34,
     paddingVertical: 0,
   },
   inputShell: {
-    backgroundColor: 'rgba(3, 24, 14, 0.78)',
-    borderColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    backgroundColor: 'rgba(7,18,31,0.72)',
+    borderColor: 'rgba(88,124,166,0.9)',
     borderRadius: 8,
-    borderWidth: 1,
-    minHeight: 54,
-    paddingHorizontal: 14,
+    borderWidth: 1.5,
+    flexDirection: 'row',
+    minHeight: 36,
+    paddingHorizontal: 10,
+  },
+  horizontalList: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingRight: 4,
+  },
+  horizontalScroller: {
+    flexGrow: 0,
   },
   kicker: {
-    color: '#F7D64A',
-    fontSize: 12,
+    color: '#8DFF1A',
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
@@ -588,10 +742,10 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.38)',
     borderRadius: 8,
     borderWidth: 1,
-    height: 54,
+    height: 46,
     justifyContent: 'center',
     overflow: 'hidden',
-    width: 54,
+    width: 46,
   },
   kitStripe: {
     height: 14,
@@ -599,83 +753,109 @@ const styles = StyleSheet.create({
   },
   logoutButton: {
     alignItems: 'center',
+    backgroundColor: 'rgba(6,18,30,0.74)',
     borderColor: 'rgba(255,180,180,0.36)',
     borderRadius: 8,
     borderWidth: 1,
-    height: 44,
+    height: 36,
     justifyContent: 'center',
-    width: 44,
+    width: 36,
+  },
+  mainLayout: {
+    flexShrink: 1,
+    gap: 10,
+  },
+  mainLayoutLandscape: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 14,
+  },
+  mutedText: {
+    color: 'rgba(232,244,255,0.72)',
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  optionScrollerContent: {
+    gap: 8,
   },
   panel: {
-    backgroundColor: 'rgba(6, 33, 17, 0.92)',
-    borderColor: 'rgba(220, 255, 230, 0.18)',
+    backgroundColor: 'rgba(6,18,30,0.9)',
+    borderColor: 'rgba(118,159,205,0.48)',
     borderRadius: 8,
-    borderWidth: 1,
-    gap: 16,
-    padding: 16,
+    borderWidth: 1.5,
+    flexShrink: 1,
+    gap: 8,
+    maxHeight: '100%',
+    padding: 10,
+  },
+  panelAccent: {
+    backgroundColor: '#65D13A',
+    borderRadius: 999,
+    height: 2,
+    width: 56,
+  },
+  panelHeader: {
+    alignItems: 'center',
+    gap: 4,
   },
   panelLandscape: {
-    alignSelf: 'center',
-    width: '100%',
+    flex: 1,
+    maxWidth: 440,
+    minWidth: 320,
   },
-  pitchCircle: {
-    alignSelf: 'center',
-    borderColor: 'rgba(255,255,255,0.12)',
-    borderRadius: 999,
-    borderWidth: 2,
-    height: 138,
-    position: 'absolute',
-    top: '42%',
-    width: 138,
-  },
-  pitchLayer: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#061E12',
-    pointerEvents: 'none',
-  },
-  pitchLine: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    height: 2,
-    position: 'absolute',
-    top: '50%',
-    width: '100%',
+  panelTitle: {
+    color: '#F7FAFF',
+    fontSize: 17,
+    fontWeight: '900',
+    lineHeight: 21,
+    textAlign: 'center',
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.82,
     transform: [{ scale: 0.99 }],
+  },
+  pressedSoft: {
+    opacity: 0.72,
   },
   primaryButton: {
     alignItems: 'center',
-    backgroundColor: '#F7D64A',
+    backgroundColor: '#64C934',
+    borderColor: '#99E36B',
     borderRadius: 8,
+    borderWidth: 1,
     flex: 1,
     flexDirection: 'row',
     gap: 8,
     justifyContent: 'center',
-    minHeight: 52,
+    minHeight: 40,
+    shadowColor: '#58CF30',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.34,
+    shadowRadius: 10,
   },
   primaryButtonText: {
-    color: '#062111',
-    fontSize: 15,
+    color: '#FFFFFF',
+    fontSize: 13,
     fontWeight: '900',
     letterSpacing: 0,
+    lineHeight: 18,
     textTransform: 'uppercase',
   },
   progressDot: {
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(232,244,255,0.18)',
     borderRadius: 999,
     flex: 1,
-    height: 6,
+    height: 4,
   },
   progressDotActive: {
-    backgroundColor: '#F7D64A',
+    backgroundColor: '#65D13A',
   },
   progressTrack: {
     flexDirection: 'row',
     gap: 6,
   },
-  safeArea: {
-    backgroundColor: '#061E12',
+  screen: {
     flex: 1,
   },
   secondaryButton: {
@@ -684,14 +864,14 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
     justifyContent: 'center',
-    minHeight: 52,
-    paddingHorizontal: 14,
+    minHeight: 40,
+    paddingHorizontal: 10,
   },
   secondaryButtonText: {
     color: '#E8FFF0',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
@@ -699,39 +879,48 @@ const styles = StyleSheet.create({
   sectionHeader: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 12,
+    gap: 9,
   },
   sectionIcon: {
     alignItems: 'center',
-    backgroundColor: 'rgba(247, 214, 74, 0.12)',
-    borderColor: 'rgba(247, 214, 74, 0.3)',
+    backgroundColor: 'rgba(101,209,58,0.13)',
+    borderColor: 'rgba(141,255,26,0.38)',
     borderRadius: 8,
     borderWidth: 1,
-    height: 46,
+    height: 34,
     justifyContent: 'center',
-    width: 46,
+    width: 34,
   },
   sectionSubtitle: {
-    color: '#D6F6DE',
-    fontSize: 13,
-    lineHeight: 18,
+    color: 'rgba(232,244,255,0.78)',
+    fontSize: 11,
+    fontWeight: '700',
+    lineHeight: 15,
   },
   sectionText: {
     flex: 1,
     gap: 3,
   },
   sectionTitle: {
-    color: '#FFFFFF',
-    fontSize: 20,
+    color: '#F7FAFF',
+    fontSize: 16,
     fontWeight: '900',
-    lineHeight: 25,
+    lineHeight: 20,
   },
   stepContent: {
-    gap: 14,
+    gap: 8,
+  },
+  stepScroller: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  stepScrollerContent: {
+    gap: 8,
+    paddingBottom: 2,
   },
   summaryLabel: {
-    color: '#8EF5AA',
-    fontSize: 12,
+    color: '#8DFF1A',
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
@@ -739,27 +928,77 @@ const styles = StyleSheet.create({
   summaryRow: {
     borderColor: 'rgba(255,255,255,0.12)',
     borderTopWidth: 1,
-    gap: 4,
-    paddingTop: 10,
+    gap: 3,
+    paddingTop: 8,
   },
   summaryValue: {
-    color: '#FFFFFF',
-    fontSize: 15,
+    color: '#F7FAFF',
+    fontSize: 13,
     fontWeight: '800',
+    lineHeight: 18,
   },
   title: {
     color: '#FFFFFF',
-    fontSize: 31,
+    fontSize: 22,
     fontWeight: '900',
-    lineHeight: 36,
+    lineHeight: 26,
+    textAlign: 'center',
   },
-  titleBlock: {
-    flex: 1,
-    gap: 4,
+  subtitle: {
+    color: '#D6F6DE',
+    fontSize: 12,
+    lineHeight: 16,
+    maxWidth: 250,
+    textAlign: 'center',
   },
-  topBar: {
+  wilayaButton: {
     alignItems: 'center',
-    flexDirection: 'row',
-    gap: 14,
+    backgroundColor: 'rgba(7,18,31,0.72)',
+    borderColor: 'rgba(88,124,166,0.86)',
+    borderRadius: 8,
+    borderWidth: 1.5,
+    gap: 4,
+    justifyContent: 'center',
+    minHeight: 54,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    width: 156,
+  },
+  wilayaButtonSelected: {
+    backgroundColor: 'rgba(101,209,58,0.16)',
+    borderColor: '#99E36B',
+  },
+  wilayaCode: {
+    color: 'rgba(232,244,255,0.58)',
+    fontSize: 11,
+    fontWeight: '900',
+    lineHeight: 13,
+  },
+  wilayaCodeSelected: {
+    color: '#8DFF1A',
+  },
+  wilayaDivision: {
+    color: 'rgba(232,244,255,0.68)',
+    fontSize: 10,
+    fontWeight: '700',
+    lineHeight: 12,
+    textAlign: 'center',
+  },
+  wilayaDivisionSelected: {
+    color: 'rgba(244,255,238,0.86)',
+  },
+  wilayaName: {
+    color: '#F7FAFF',
+    fontSize: 13,
+    fontWeight: '900',
+    lineHeight: 15,
+    textAlign: 'center',
+  },
+  wilayaNameSelected: {
+    color: '#FFFFFF',
+  },
+  wilayaTextBlock: {
+    alignItems: 'center',
+    gap: 2,
   },
 });

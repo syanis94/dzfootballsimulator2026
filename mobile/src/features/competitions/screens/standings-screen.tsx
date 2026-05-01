@@ -8,17 +8,24 @@ import {
   Square,
   Star,
   Trophy,
+  Users,
+  X,
   type LucideIcon,
 } from 'lucide-react-native';
 import {
   ActivityIndicator,
   ImageBackground,
+  Modal,
+  Pressable,
+  ScrollView,
   StyleSheet,
   View,
+  type LayoutChangeEvent,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
@@ -29,7 +36,16 @@ const stadiumBackground = require('../../../../assets/backgroundnologo.png');
 const lastUpdatedLabel = "Aujourd'hui, 09:30";
 
 type Standing = MySeason['standings'][number];
+type ScheduledMatch = MySeason['scheduledMatches'][number];
+type SpotlightPlayer = ScheduledMatch['homeStarters'][number] & { clubId: string };
 type StatTone = 'green' | 'yellow' | 'red';
+type StandingsTabKey = 'assists' | 'cards' | 'goals' | 'matches' | 'ratings' | 'table';
+type TimelineEvent = {
+  clubId: string | null;
+  description: string;
+  minute: number;
+  type: string;
+};
 
 type LeaderRow = {
   clubName: string;
@@ -39,167 +55,66 @@ type LeaderRow = {
 
 type LeaderCard = {
   icon: LucideIcon;
+  key: Exclude<StandingsTabKey, 'matches' | 'table'> | 'motm';
   rows: LeaderRow[];
   title: string;
   tone: StatTone;
   valueHeader: string;
 };
 
-const fallbackStandings: Standing[] = [
-  {
-    clubId: 'fallback-1',
-    clubName: 'Alger United',
-    drawn: 4,
-    goalDifference: 15,
-    goalsAgainst: 13,
-    goalsFor: 28,
-    lost: 2,
-    played: 18,
-    points: 40,
-    position: 1,
-    won: 12,
-  },
-  {
-    clubId: 'fallback-2',
-    clubName: 'JS Kabylie',
-    drawn: 4,
-    goalDifference: 16,
-    goalsAgainst: 14,
-    goalsFor: 30,
-    lost: 3,
-    played: 18,
-    points: 37,
-    position: 2,
-    won: 11,
-  },
-  {
-    clubId: 'fallback-3',
-    clubName: 'CR Belouizdad',
-    drawn: 4,
-    goalDifference: 11,
-    goalsAgainst: 15,
-    goalsFor: 26,
-    lost: 4,
-    played: 18,
-    points: 34,
-    position: 3,
-    won: 10,
-  },
-  {
-    clubId: 'fallback-4',
-    clubName: 'Bejaia FC',
-    drawn: 5,
-    goalDifference: 6,
-    goalsAgainst: 16,
-    goalsFor: 22,
-    lost: 4,
-    played: 18,
-    points: 32,
-    position: 4,
-    won: 9,
-  },
-  {
-    clubId: 'fallback-5',
-    clubName: 'ES Setif',
-    drawn: 5,
-    goalDifference: 4,
-    goalsAgainst: 16,
-    goalsFor: 20,
-    lost: 5,
-    played: 18,
-    points: 29,
-    position: 5,
-    won: 8,
-  },
-  {
-    clubId: 'fallback-6',
-    clubName: 'MC Oran',
-    drawn: 4,
-    goalDifference: 2,
-    goalsAgainst: 17,
-    goalsFor: 19,
-    lost: 6,
-    played: 18,
-    points: 28,
-    position: 6,
-    won: 8,
-  },
-  {
-    clubId: 'fallback-7',
-    clubName: 'USM Alger',
-    drawn: 5,
-    goalDifference: 1,
-    goalsAgainst: 16,
-    goalsFor: 17,
-    lost: 6,
-    played: 18,
-    points: 26,
-    position: 7,
-    won: 7,
-  },
-  {
-    clubId: 'fallback-8',
-    clubName: 'CS Constantine',
-    drawn: 5,
-    goalDifference: -4,
-    goalsAgainst: 20,
-    goalsFor: 16,
-    lost: 7,
-    played: 18,
-    points: 23,
-    position: 8,
-    won: 6,
-  },
-  {
-    clubId: 'fallback-9',
-    clubName: 'JSM Bejaia',
-    drawn: 4,
-    goalDifference: -8,
-    goalsAgainst: 22,
-    goalsFor: 14,
-    lost: 9,
-    played: 18,
-    points: 19,
-    position: 9,
-    won: 5,
-  },
-  {
-    clubId: 'fallback-10',
-    clubName: 'OA Chlef',
-    drawn: 4,
-    goalDifference: -10,
-    goalsAgainst: 23,
-    goalsFor: 13,
-    lost: 10,
-    played: 18,
-    points: 16,
-    position: 10,
-    won: 4,
-  },
+const standingsTabs: { key: StandingsTabKey; label: string }[] = [
+  { key: 'table', label: 'Classement' },
+  { key: 'goals', label: 'Meilleurs buteurs' },
+  { key: 'assists', label: 'Meilleurs passeurs' },
+  { key: 'cards', label: 'Cartons' },
+  { key: 'ratings', label: 'Notes' },
+  { key: 'matches', label: 'Rencontres' },
 ];
 
-const playerNames = [
-  'H. Benyahia',
-  'A. Mahious',
-  'Y. Belaili',
-  'M. Bouchouareb',
-  'A. Boutiche',
-  'R. Boudebouz',
-  'Z. Draoui',
-  'H. Abdelli',
-  'A. Kendouci',
-  'M. Benkhemassa',
-  'K. Boualia',
-  'M. Bayazid',
-  'A. Lamara',
-  'Y. Salhi',
-  'I. Chaal',
-  'R. Berkane',
-  'L. Titraoui',
-  'M. Salhi',
-  'H. Chetti',
-  'A. Meziane',
+const fallbackClubNames = [
+  'USM Alger',
+  'CR Belouizdad',
+  'MC Alger',
+  'JS Kabylie',
+  'ES Sétif',
+  'CS Constantine',
+  'MC Oran',
+  'USM Khenchela',
+  'ASO Chlef',
+  'Paradou AC',
+  'NC Magra',
+  'US Biskra',
+  'JSM Béjaïa',
+  'MO Béjaïa',
+  'WA Tlemcen',
 ];
+
+const fallbackStandings = withFallbackFlags(
+  fallbackClubNames.map((clubName, index) => ({
+    clubId: `fallback-${index + 1}`,
+    clubName,
+    drawn: 0,
+    goalDifference: 0,
+    goalsAgainst: 0,
+    goalsFor: 0,
+    lost: 0,
+    played: 0,
+    points: 0,
+    position: index + 1,
+    won: 0,
+  })),
+);
+
+function withFallbackFlags(
+  rows: Omit<Standing, 'isCurrentUserClub' | 'isPromotionZone' | 'isRelegationZone'>[],
+): Standing[] {
+  return rows.map((row, index) => ({
+    ...row,
+    isCurrentUserClub: row.clubName === 'Bejaia FC',
+    isPromotionZone: index < 3,
+    isRelegationZone: index >= rows.length - 3,
+  }));
+}
 
 function textStyle(scale: GameScale, size: number, extra?: StyleProp<TextStyle>) {
   return [{ fontSize: scale.fs(size), lineHeight: scale.fs(size + 3) }, extra];
@@ -207,6 +122,10 @@ function textStyle(scale: GameScale, size: number, extra?: StyleProp<TextStyle>)
 
 export function StandingsScreen() {
   const scale = useGameScale();
+  const [activeTab, setActiveTab] = useState<StandingsTabKey>('table');
+  const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
+  const matchesScrollRef = useRef<ScrollView>(null);
+  const matchdayOffsets = useRef<Record<number, number>>({});
   const { data, error, isLoading } = useQuery({
     queryKey: ['my-season'],
     queryFn: getMySeason,
@@ -215,7 +134,30 @@ export function StandingsScreen() {
   const divisionName = data?.division.name ?? 'Nationale 1';
   const seasonName = data?.season.name ?? 'Saison 2026';
   const matchday = data?.currentMatchday ?? standings[0]?.played ?? 18;
-  const leaderCards = buildLeaderCards(standings);
+  const leaderCards = buildLeaderCards();
+  const matches = data?.scheduledMatches ?? [];
+  const matchGroups = useMemo(() => groupMatchesByMatchday(matches), [matches]);
+  const selectedMatch = matches.find((match) => match.id === selectedMatchId) ?? null;
+  const activeLeader =
+    activeTab === 'table' || activeTab === 'matches'
+      ? undefined
+      : leaderCards.find((card) => card.key === activeTab);
+
+  useEffect(() => {
+    if (activeTab !== 'matches' || matchGroups.length === 0) {
+      return;
+    }
+
+    const targetMatchday = findTargetMatchday(matchGroups, matchday);
+    const timeoutId = setTimeout(() => {
+      matchesScrollRef.current?.scrollTo({
+        animated: true,
+        y: Math.max((matchdayOffsets.current[targetMatchday] ?? 0) - scale.s(4), 0),
+      });
+    }, 80);
+
+    return () => clearTimeout(timeoutId);
+  }, [activeTab, matchGroups, matchday, scale]);
 
   return (
     <ImageBackground
@@ -282,24 +224,37 @@ export function StandingsScreen() {
             </HudPanel>
           ) : (
             <View testID="standings-main-grid" style={[styles.mainGrid, { gap: scale.s(5) }]}>
-              <HudPanel scale={scale} style={[styles.tablePanel, { padding: scale.s(5), width: scale.s(270) }]}>
-                <PanelTitle icon={Trophy} scale={scale} title="Classement" />
-                <StandingHeader scale={scale} />
-                {standings.slice(0, 10).map((standing, index) => (
-                  <StandingRow
-                    key={standing.clubId}
-                    highlighted={isHighlightedClub(standing, index, data)}
-                    scale={scale}
-                    standing={standing}
-                  />
-                ))}
-              </HudPanel>
+              <TabBar activeTab={activeTab} onChange={setActiveTab} scale={scale} />
 
-              <View style={[styles.cardsGrid, { gap: scale.s(5) }]}>
-                {leaderCards.map((card) => (
-                  <LeaderCardView card={card} key={card.title} scale={scale} />
-                ))}
-              </View>
+              <HudPanel scale={scale} style={[styles.tablePanel, { padding: scale.s(6) }]}>
+                <PanelTitle
+                  icon={activeTab === 'matches' ? CalendarDays : activeLeader?.icon ?? Trophy}
+                  scale={scale}
+                  title={activeTab === 'matches' ? 'Rencontres' : activeLeader?.title ?? 'Classement'}
+                />
+                {activeTab === 'matches' ? (
+                  <MatchesCalendar
+                    groups={matchGroups}
+                    matchday={matchday}
+                    onGroupLayout={(groupMatchday, event) => {
+                      matchdayOffsets.current[groupMatchday] = event.nativeEvent.layout.y;
+                    }}
+                    onSelectMatch={setSelectedMatchId}
+                    scale={scale}
+                    scrollRef={matchesScrollRef}
+                  />
+                ) : activeLeader ? (
+                  <LeaderTable card={activeLeader} scale={scale} />
+                ) : (
+                  <StandingTable data={data} scale={scale} standings={standings} />
+                )}
+              </HudPanel>
+              <MatchDetailsModal
+                divisionName={divisionName}
+                match={selectedMatch}
+                onClose={() => setSelectedMatchId(null)}
+                scale={scale}
+              />
             </View>
           )}
         </View>
@@ -359,6 +314,77 @@ function PanelTitle({ icon: Icon, scale, title }: { icon: LucideIcon; scale: Gam
   );
 }
 
+function TabBar({
+  activeTab,
+  onChange,
+  scale,
+}: {
+  activeTab: StandingsTabKey;
+  onChange: (tab: StandingsTabKey) => void;
+  scale: GameScale;
+}) {
+  return (
+    <View testID="standings-tabs" style={[styles.tabsRow, { gap: scale.s(5) }]}>
+      {standingsTabs.map((tab) => {
+        const isActive = activeTab === tab.key;
+
+        return (
+          <Pressable
+            key={tab.key}
+            accessibilityLabel={tab.label}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isActive }}
+            onPress={() => onChange(tab.key)}
+            style={({ pressed }) => [
+              styles.tabButton,
+              {
+                minHeight: scale.s(25),
+                paddingHorizontal: scale.s(12),
+              },
+              isActive && styles.tabButtonActive,
+              pressed && styles.pressed,
+            ]}>
+            <AppText numberOfLines={1} style={textStyle(scale, 9, [styles.tabText, isActive && styles.tabTextActive])}>
+              {tab.label}
+            </AppText>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function StandingTable({
+  data,
+  scale,
+  standings,
+}: {
+  data: MySeason | undefined;
+  scale: GameScale;
+  standings: Standing[];
+}) {
+  return (
+    <View style={styles.tableWrap}>
+      <StandingHeader scale={scale} />
+      <ScrollView
+        contentContainerStyle={styles.standingsScrollContent}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        style={styles.standingsScroll}
+        testID="standings-table-scroll">
+        {standings.map((standing, index) => (
+          <StandingRow
+            key={standing.clubId}
+            highlighted={isHighlightedClub(standing, data)}
+            scale={scale}
+            standing={standing}
+          />
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 function StandingHeader({ scale }: { scale: GameScale }) {
   return (
     <View style={[styles.standingHeader, { height: scale.s(16), paddingHorizontal: scale.s(5) }]}>
@@ -372,6 +398,509 @@ function StandingHeader({ scale }: { scale: GameScale }) {
       <AppText style={textStyle(scale, 6, styles.tinyCell)}>BC</AppText>
       <AppText style={textStyle(scale, 6, styles.diffCell)}>DIFF</AppText>
       <AppText style={textStyle(scale, 6, styles.ptsCell)}>PTS</AppText>
+    </View>
+  );
+}
+
+function LeaderTable({ card, scale }: { card: LeaderCard; scale: GameScale }) {
+  const accentColor = card.tone === 'yellow' ? '#FFD43B' : card.tone === 'red' ? '#FF4D3D' : '#8DFF1A';
+
+  return (
+    <View style={styles.tableWrap}>
+      <View style={[styles.leaderHeader, { height: scale.s(16), paddingHorizontal: scale.s(5) }]}>
+        <AppText style={textStyle(scale, 6, styles.leaderPos)}>POS</AppText>
+        <AppText style={textStyle(scale, 6, styles.leaderPlayer)}>JOUEUR</AppText>
+        <AppText style={textStyle(scale, 6, styles.leaderClub)}>CLUB</AppText>
+        <AppText style={textStyle(scale, 6, styles.leaderValue)}>{card.valueHeader}</AppText>
+      </View>
+      {card.rows.length === 0 ? (
+        <View
+          testID="standings-zero-stats"
+          style={[styles.zeroStatsRow, { minHeight: scale.s(42), paddingHorizontal: scale.s(7) }]}>
+          <AppText style={textStyle(scale, 9, styles.zeroStatsText)}>Aucune statistique enregistrée</AppText>
+          <AppText style={textStyle(scale, 14, [styles.zeroStatsValue, { color: accentColor }])}>0</AppText>
+        </View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.standingsScrollContent}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+          style={styles.standingsScroll}
+          testID="standings-table-scroll">
+          {card.rows.map((row, index) => (
+            <View
+              key={`${card.title}-${row.playerName}-${index}`}
+              style={[styles.leaderTableRow, { minHeight: scale.s(24), paddingHorizontal: scale.s(5) }]}>
+              <AppText style={textStyle(scale, 9, styles.leaderPos)}>{index + 1}</AppText>
+              <AppText numberOfLines={1} style={textStyle(scale, 9, styles.leaderPlayer)}>
+                {row.playerName}
+              </AppText>
+              <View style={styles.leaderClub}>
+                <Shield color="#EAF3FF" size={scale.s(11)} strokeWidth={2.1} />
+                <AppText numberOfLines={1} style={textStyle(scale, 8, styles.leaderClubText)}>
+                  {row.clubName}
+                </AppText>
+              </View>
+              <AppText style={textStyle(scale, 10, [styles.leaderValue, { color: accentColor }])}>
+                {row.value}
+              </AppText>
+            </View>
+          ))}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+function MatchesCalendar({
+  groups,
+  matchday,
+  onGroupLayout,
+  onSelectMatch,
+  scale,
+  scrollRef,
+}: {
+  groups: { matchday: number; matches: ScheduledMatch[] }[];
+  matchday: number;
+  onGroupLayout: (matchday: number, event: LayoutChangeEvent) => void;
+  onSelectMatch: (matchId: string) => void;
+  scale: GameScale;
+  scrollRef: RefObject<ScrollView | null>;
+}) {
+  if (groups.length === 0) {
+    return (
+      <View style={styles.emptyCalendar}>
+        <CalendarDays color="#8DFF1A" size={scale.s(20)} strokeWidth={2.4} />
+        <AppText style={textStyle(scale, 10, styles.zeroStatsText)}>Aucune rencontre programmée</AppText>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      contentContainerStyle={[styles.matchesScrollContent, { paddingBottom: scale.s(10) }]}
+      nestedScrollEnabled
+      showsVerticalScrollIndicator={false}
+      style={styles.matchesScroll}
+      testID="matches-calendar-scroll">
+      {groups.map((group) => (
+        <View
+          key={`matchday-${group.matchday}`}
+          onLayout={(event) => onGroupLayout(group.matchday, event)}
+          style={[styles.matchdayGroup, { gap: scale.s(6), marginBottom: scale.s(8), padding: scale.s(7) }]}>
+          <View style={styles.matchdayTitleRow}>
+            <View style={styles.matchdayTitleBlock}>
+              <AppText style={textStyle(scale, 10, styles.matchdayTitle)}>Journée {group.matchday}</AppText>
+              <AppText style={textStyle(scale, 7, styles.matchdayCount)}>{group.matches.length} rencontres</AppText>
+            </View>
+            <View style={styles.matchdayBadges}>
+              {group.matchday === matchday && (
+                <View style={[styles.currentMatchdayBadge, { paddingHorizontal: scale.s(7), paddingVertical: scale.s(2) }]}>
+                  <AppText style={textStyle(scale, 7, styles.currentMatchdayText)}>Journée actuelle</AppText>
+                </View>
+              )}
+            </View>
+          </View>
+          <View testID={`matchday-grid-${group.matchday}`} style={[styles.matchdayGrid, { gap: scale.s(5) }]}>
+            {group.matches.map((match) => (
+              <FixtureCard key={match.id} match={match} onSelect={onSelectMatch} scale={scale} />
+            ))}
+          </View>
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+function FixtureCard({
+  match,
+  onSelect,
+  scale,
+}: {
+  match: ScheduledMatch;
+  onSelect: (matchId: string) => void;
+  scale: GameScale;
+}) {
+  const played = isMatchPlayed(match);
+
+  return (
+    <Pressable
+      accessibilityLabel={`Ouvrir ${match.homeClubName} contre ${match.awayClubName}`}
+      accessibilityRole="button"
+      onPress={() => onSelect(match.id)}
+      testID={`${match.isCurrentUserMatch ? 'current-team-' : ''}fixture-${match.id}`}
+      style={({ pressed }) => [
+        styles.fixtureCard,
+        {
+          borderRadius: scale.s(6),
+          minHeight: scale.s(74),
+          padding: scale.s(6),
+        },
+        match.isCurrentUserMatch && styles.fixtureCardCurrent,
+        pressed && styles.pressed,
+      ]}>
+      <View style={styles.fixtureTopLine}>
+        <AppText numberOfLines={1} style={textStyle(scale, 7, styles.fixtureDateText)}>
+          {formatFixtureDate(match)}
+        </AppText>
+        <View
+          testID={`fixture-status-${match.id}`}
+          style={[
+            styles.fixtureStatusBadge,
+            { minWidth: scale.s(48) },
+            played ? styles.playedBadge : styles.scheduledBadge,
+          ]}>
+          <AppText
+            adjustsFontSizeToFit
+            minimumFontScale={0.76}
+            numberOfLines={1}
+            style={textStyle(scale, 7, styles.fixtureStatusText)}>
+            {played ? 'Jouée' : 'À venir'}
+          </AppText>
+        </View>
+      </View>
+
+      <View style={styles.fixtureTeamsBlock}>
+        <View style={styles.fixtureTeamLine}>
+          <AppText adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={textStyle(scale, 9, styles.fixtureClubName)}>
+            {match.homeClubName}
+          </AppText>
+          <AppText style={textStyle(scale, 12, styles.fixtureTeamScore)}>
+            {played ? match.homeScore : '-'}
+          </AppText>
+        </View>
+        <View style={styles.fixtureTeamLine}>
+          <AppText adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={textStyle(scale, 9, styles.fixtureClubName)}>
+            {match.awayClubName}
+          </AppText>
+          <AppText style={textStyle(scale, 12, styles.fixtureTeamScore)}>
+            {played ? match.awayScore : '-'}
+          </AppText>
+        </View>
+      </View>
+
+      <View style={styles.fixtureFooterLine}>
+        <AppText numberOfLines={1} style={textStyle(scale, 7, styles.fixtureMetaText)}>
+          {match.homeManagerName ?? 'Manager non défini'}
+        </AppText>
+        <AppText style={textStyle(scale, 10, styles.fixtureScore)}>{formatMatchScore(match)}</AppText>
+        <AppText numberOfLines={1} style={textStyle(scale, 7, [styles.fixtureMetaText, styles.fixtureAwayName])}>
+          {match.awayManagerName ?? 'Manager non défini'}
+        </AppText>
+      </View>
+    </Pressable>
+  );
+}
+
+export function MatchDetailsModal({
+  divisionName,
+  match,
+  onClose,
+  scale,
+}: {
+  divisionName: string;
+  match: ScheduledMatch | null;
+  onClose: () => void;
+  scale: GameScale;
+}) {
+  if (!match) {
+    return null;
+  }
+
+  const played = isMatchPlayed(match);
+  const homeEvents = getTeamTimelineEvents(match, match.homeClubId).slice(0, 2);
+  const awayEvents = getTeamTimelineEvents(match, match.awayClubId).slice(0, 2);
+  const spotlight = findSpotlightPlayer(match);
+
+  return (
+    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
+      <View style={styles.modalBackdrop}>
+        <View style={[styles.matchModal, { padding: scale.s(7) }]}>
+          <View style={[styles.modalHeader, { marginBottom: scale.s(5) }]}>
+            <View>
+              <AppText style={textStyle(scale, 13, styles.modalTitle)}>Fiche rencontre</AppText>
+              <AppText style={textStyle(scale, 8, styles.modalSubtitle)}>
+                Journée {match.matchday} - {played ? 'Match joué' : 'Match à venir'}
+              </AppText>
+            </View>
+            <Pressable
+              accessibilityLabel="Fermer la fiche rencontre"
+              accessibilityRole="button"
+              onPress={onClose}
+              style={({ pressed }) => [styles.closeButton, { height: scale.s(25), width: scale.s(25) }, pressed && styles.pressed]}>
+              <X color="#EAF3FF" size={scale.s(14)} strokeWidth={2.5} />
+            </Pressable>
+          </View>
+
+          <View style={[styles.matchHero, { gap: scale.s(10), minHeight: scale.s(78), padding: scale.s(8) }]}>
+            <TeamScorePanel
+              events={homeEvents}
+              name={match.homeClubName}
+              scale={scale}
+            />
+            <View style={styles.modalScoreBlock}>
+              <AppText style={textStyle(scale, played ? 44 : 24, styles.modalScore)}>{formatMatchScore(match)}</AppText>
+              <View style={[styles.scorePill, { minWidth: scale.s(76), paddingHorizontal: scale.s(10), paddingVertical: scale.s(2) }]}>
+                <AppText style={textStyle(scale, 9, styles.scorePillText)}>{played ? 'Terminé' : 'Programmé'}</AppText>
+              </View>
+            </View>
+            <TeamScorePanel
+              align="right"
+              events={awayEvents}
+              name={match.awayClubName}
+              scale={scale}
+            />
+          </View>
+
+          <View style={[styles.matchInfoRibbon, { gap: scale.s(5), marginTop: scale.s(5), padding: scale.s(6) }]}>
+            <MatchInfoChip icon={Trophy} label="Compétition" scale={scale} value={divisionName} />
+            <MatchInfoChip icon={CalendarDays} label="Journée" scale={scale} value={String(match.matchday)} />
+            <MatchInfoChip icon={Shield} label="Stade" scale={scale} value={`Stade ${match.homeClubName}`} />
+            <MatchInfoChip icon={CalendarDays} label="Date" scale={scale} value={formatFixtureDay(match)} />
+            <MatchInfoChip icon={CalendarDays} label="Heure" scale={scale} value={formatFixtureTime(match)} />
+            <MatchInfoChip icon={Star} label="Arbitre" scale={scale} value="M. Benali" />
+            <MatchInfoChip icon={Users} label="Affluence" scale={scale} value={played ? '18 420' : 'À venir'} />
+            <MatchInfoChip icon={Users} label={`Manager ${match.homeClubName}`} scale={scale} value={match.homeManagerName ?? 'Non défini'} />
+            <MatchInfoChip icon={Users} label={`Manager ${match.awayClubName}`} scale={scale} value={match.awayManagerName ?? 'Non défini'} />
+          </View>
+
+          <ScrollView
+            contentContainerStyle={{ gap: scale.s(6), paddingBottom: scale.s(3), paddingTop: scale.s(6) }}
+            nestedScrollEnabled
+            showsVerticalScrollIndicator={false}
+            style={styles.modalScroll}>
+            <View style={[styles.matchSheetGrid, { gap: scale.s(5) }]}>
+              <LineupColumn
+                formation="4-3-3"
+                players={match.homeStarters}
+                scale={scale}
+                teamName={match.homeClubName}
+              />
+              <LineupColumn
+                formation="4-2-3-1"
+                players={match.awayStarters}
+                scale={scale}
+                teamName={match.awayClubName}
+              />
+              <MatchStatsSection match={match} scale={scale} />
+              <View style={[styles.rightMatchColumn, { gap: scale.s(5) }]}>
+                {played ? <SpotlightPanel match={match} player={spotlight} scale={scale} /> : null}
+                <TimelinePanel match={match} scale={scale} />
+              </View>
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function MatchInfoChip({
+  icon: Icon,
+  label,
+  scale,
+  value,
+}: {
+  icon: LucideIcon;
+  label: string;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <View style={styles.matchInfoChip}>
+      <Icon color="#8DFF1A" size={scale.s(10)} strokeWidth={2.4} />
+      <View style={styles.matchInfoText}>
+        <AppText numberOfLines={1} style={textStyle(scale, 6, styles.matchInfoLabel)}>{label}</AppText>
+        <AppText numberOfLines={1} style={textStyle(scale, 8, styles.matchInfoValue)}>
+          {value}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
+function TeamScorePanel({
+  align = 'left',
+  events,
+  name,
+  scale,
+}: {
+  align?: 'left' | 'right';
+  events: TimelineEvent[];
+  name: string;
+  scale: GameScale;
+}) {
+  return (
+    <View style={[styles.modalTeam, align === 'right' && styles.modalTeamRight]}>
+      <TeamCrest name={name} scale={scale} />
+      <View style={[styles.modalTeamText, align === 'right' && styles.modalTeamTextRight]}>
+        <AppText numberOfLines={1} style={textStyle(scale, 14, styles.modalTeamName)}>
+          {name}
+        </AppText>
+        {events.length > 0 ? (
+          events.map((event, index) => (
+            <AppText
+              key={`${event.minute}-${event.description}-${index}`}
+              numberOfLines={1}
+              style={textStyle(scale, 8, styles.heroEventText)}>
+              <AppText style={styles.greenText}>{event.minute}'</AppText> {event.description}
+            </AppText>
+          ))
+        ) : (
+          <AppText numberOfLines={1} style={textStyle(scale, 8, styles.heroEventMuted)}>
+            {align === 'right' ? 'À l’extérieur' : 'À domicile'}
+          </AppText>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function TeamCrest({ name, scale }: { name: string; scale: GameScale }) {
+  return (
+    <View style={[styles.modalTeamCrest, { height: scale.s(54), width: scale.s(54) }]}>
+      <AppText numberOfLines={1} style={textStyle(scale, 14, styles.modalCrestMain)}>
+        {getClubInitials(name)}
+      </AppText>
+      <Shield color="#EAF3FF" size={scale.s(13)} strokeWidth={2.4} />
+    </View>
+  );
+}
+
+function MatchStatsSection({ match, scale }: { match: ScheduledMatch; scale: GameScale }) {
+  const rows = getMatchStatRows(match);
+
+  return (
+    <View style={[styles.modalSection, styles.statsPanel]}>
+      <SectionHeading icon={Star} scale={scale} title="Statistiques du match" />
+      {rows.length > 0 ? (
+        <View style={styles.statsRows}>
+          {rows.map((row) => (
+            <View key={row.label} style={[styles.statRow, { minHeight: scale.s(18) }]}>
+              <AppText style={textStyle(scale, 8, styles.statValue)}>{row.homeLabel}</AppText>
+              <View style={styles.statBarsWrap}>
+                <View style={styles.statBarTrack}>
+                  <View style={[styles.statBarFill, { width: `${row.homePercent}%` }]} />
+                </View>
+                <AppText numberOfLines={1} style={textStyle(scale, 7, styles.statLabel)}>{row.label}</AppText>
+                <View style={styles.statBarTrack}>
+                  <View style={[styles.statBarFillMuted, { width: `${row.awayPercent}%` }]} />
+                </View>
+              </View>
+              <AppText style={textStyle(scale, 8, styles.statValue)}>{row.awayLabel}</AppText>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <AppText style={textStyle(scale, 8, styles.fixtureMetaText)}>Statistiques disponibles après le match.</AppText>
+      )}
+    </View>
+  );
+}
+
+function SectionHeading({ icon: Icon, scale, title }: { icon: LucideIcon; scale: GameScale; title: string }) {
+  return (
+    <View style={[styles.sectionHeading, { gap: scale.s(5), marginBottom: scale.s(5) }]}>
+      <Icon color="#8DFF1A" size={scale.s(11)} strokeWidth={2.4} />
+      <AppText style={textStyle(scale, 10, styles.sectionHeadingText)}>{title}</AppText>
+    </View>
+  );
+}
+
+function LineupColumn({
+  formation,
+  players,
+  scale,
+  teamName,
+}: {
+  formation: string;
+  players: ScheduledMatch['homeStarters'];
+  scale: GameScale;
+  teamName: string;
+}) {
+  return (
+    <View style={[styles.modalSection, styles.lineupColumn]}>
+      <View style={styles.lineupTitleRow}>
+        <AppText numberOfLines={1} style={textStyle(scale, 10, styles.lineupTeamName)}>
+          Titulaires {teamName}
+        </AppText>
+        <AppText style={textStyle(scale, 9, styles.lineupFormation)}>{formation}</AppText>
+      </View>
+      {players.length > 0 ? (
+        players.map((player) => (
+          <View key={player.id} style={[styles.lineupRow, { minHeight: scale.s(18) }]}>
+            <AppText style={textStyle(scale, 8, styles.lineupNumber)}>{player.jerseyNumber ?? '-'}</AppText>
+            <AppText numberOfLines={1} style={textStyle(scale, 8, styles.lineupPlayer)}>
+              {player.displayName}
+            </AppText>
+            <AppText style={textStyle(scale, 8, styles.lineupPosition)}>{formatPlayerPosition(player.position)}</AppText>
+          </View>
+        ))
+      ) : (
+        <AppText style={textStyle(scale, 8, styles.fixtureMetaText)}>Composition non publiée</AppText>
+      )}
+    </View>
+  );
+}
+
+function SpotlightPanel({
+  match,
+  player,
+  scale,
+}: {
+  match: ScheduledMatch;
+  player: SpotlightPlayer | null;
+  scale: GameScale;
+}) {
+  const teamName = player?.clubId === match.awayClubId ? match.awayClubName : match.homeClubName;
+
+  return (
+    <View style={[styles.modalSection, styles.spotlightPanel]}>
+      <SectionHeading icon={Trophy} scale={scale} title="Homme du match" />
+      {player ? (
+        <View style={[styles.spotlightBody, { gap: scale.s(7) }]}>
+          <View style={[styles.shirtCard, { height: scale.s(64), width: scale.s(72) }]}>
+            <Shield color="#8DFF1A" size={scale.s(28)} strokeWidth={2.5} />
+            <AppText style={textStyle(scale, 16, styles.shirtNumber)}>{player.jerseyNumber ?? '-'}</AppText>
+          </View>
+          <View style={styles.spotlightTextBlock}>
+            <AppText numberOfLines={1} style={textStyle(scale, 12, styles.spotlightName)}>{player.displayName}</AppText>
+            <View style={[styles.ratingPill, { paddingHorizontal: scale.s(10), paddingVertical: scale.s(2) }]}>
+              <AppText style={textStyle(scale, 14, styles.ratingText)}>{formatPlayerRating(player.overall)}</AppText>
+            </View>
+            <AppText numberOfLines={1} style={textStyle(scale, 8, styles.spotlightMeta)}>
+              {formatPlayerPosition(player.position)} - {teamName}
+            </AppText>
+          </View>
+        </View>
+      ) : (
+        <AppText style={textStyle(scale, 8, styles.fixtureMetaText)}>Attribué après le match.</AppText>
+      )}
+    </View>
+  );
+}
+
+function TimelinePanel({ match, scale }: { match: ScheduledMatch; scale: GameScale }) {
+  const events = getTimelineEvents(match);
+
+  return (
+    <View style={[styles.modalSection, styles.timelinePanel]}>
+      <SectionHeading icon={CalendarDays} scale={scale} title="Événements clés" />
+      {events.length > 0 ? (
+        <View style={styles.summaryList}>
+          {events.map((event, index) => (
+            <View key={`${event.minute}-${event.description}-${index}`} style={styles.timelineRow}>
+              <AppText style={textStyle(scale, 8, styles.timelineMinute)}>{event.minute}'</AppText>
+              <AppText numberOfLines={1} style={textStyle(scale, 8, styles.summaryText)}>{event.description}</AppText>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <AppText style={textStyle(scale, 8, styles.fixtureMetaText)}>
+          Aucun fait de match enregistré pour le moment.
+        </AppText>
+      )}
     </View>
   );
 }
@@ -394,6 +923,8 @@ function StandingRow({
           minHeight: scale.s(20),
           paddingHorizontal: scale.s(5),
         },
+        standing.isPromotionZone && styles.standingRowPromotion,
+        standing.isRelegationZone && styles.standingRowRelegation,
         highlighted && styles.standingRowActive,
       ]}>
       <AppText style={textStyle(scale, 8, styles.posCell)}>{standing.position}</AppText>
@@ -417,45 +948,6 @@ function StandingRow({
   );
 }
 
-function LeaderCardView({ card, scale }: { card: LeaderCard; scale: GameScale }) {
-  const Icon = card.icon;
-  const accentColor = card.tone === 'yellow' ? '#FFD43B' : card.tone === 'red' ? '#FF4D3D' : '#8DFF1A';
-
-  return (
-    <HudPanel scale={scale} style={[styles.leaderCard, { height: scale.s(126), padding: scale.s(5), width: '32.25%' }]}>
-      <View style={[styles.panelTitleRow, { gap: scale.s(6), minHeight: scale.s(20) }]}>
-        <Icon color={accentColor} fill={card.icon === Square ? accentColor : 'none'} size={scale.s(13)} strokeWidth={2.4} />
-        <AppText numberOfLines={1} style={textStyle(scale, 11, styles.panelTitle)}>
-          {card.title}
-        </AppText>
-      </View>
-      <View style={[styles.leaderHeader, { height: scale.s(14), paddingHorizontal: scale.s(4) }]}>
-        <AppText style={textStyle(scale, 6, styles.leaderPos)}>POS</AppText>
-        <AppText style={textStyle(scale, 6, styles.leaderPlayer)}>JOUEUR</AppText>
-        <AppText style={textStyle(scale, 6, styles.leaderClub)}>CLUB</AppText>
-        <AppText style={textStyle(scale, 6, styles.leaderValue)}>{card.valueHeader}</AppText>
-      </View>
-      {card.rows.map((row, index) => (
-        <View
-          key={`${card.title}-${row.playerName}-${index}`}
-          style={[styles.leaderRow, { minHeight: scale.s(17), paddingHorizontal: scale.s(4) }]}>
-          <AppText style={textStyle(scale, 8, styles.leaderPos)}>{index + 1}</AppText>
-          <AppText numberOfLines={1} style={textStyle(scale, 7, styles.leaderPlayer)}>
-            {row.playerName}
-          </AppText>
-          <View style={styles.leaderClub}>
-            <Shield color="#EAF3FF" size={scale.s(10)} strokeWidth={2.1} />
-            <AppText numberOfLines={1} style={textStyle(scale, 6, styles.leaderClubText)}>
-              {row.clubName}
-            </AppText>
-          </View>
-          <AppText style={textStyle(scale, 9, [styles.leaderValue, { color: accentColor }])}>{row.value}</AppText>
-        </View>
-      ))}
-    </HudPanel>
-  );
-}
-
 function RoundButton({
   icon: Icon,
   label,
@@ -475,46 +967,44 @@ function RoundButton({
   );
 }
 
-function buildLeaderCards(standings: Standing[]): LeaderCard[] {
+function buildLeaderCards(): LeaderCard[] {
   return [
     {
       icon: Trophy,
-      rows: buildLeaders(standings, 'goals'),
+      key: 'goals',
+      rows: [],
       title: 'Meilleurs buteurs',
       tone: 'green',
       valueHeader: 'BUTS',
     },
     {
       icon: Trophy,
-      rows: buildLeaders(standings, 'assists'),
+      key: 'assists',
+      rows: [],
       title: 'Meilleurs passeurs',
       tone: 'green',
       valueHeader: 'PASSES D.',
     },
     {
       icon: Square,
-      rows: buildLeaders(standings, 'yellow'),
-      title: 'Cartons jaunes',
+      key: 'cards',
+      rows: [],
+      title: 'Cartons',
       tone: 'yellow',
-      valueHeader: 'JAUNES',
-    },
-    {
-      icon: Square,
-      rows: buildLeaders(standings, 'red'),
-      title: 'Cartons rouges',
-      tone: 'red',
-      valueHeader: 'ROUGES',
+      valueHeader: 'CJ',
     },
     {
       icon: Star,
-      rows: buildLeaders(standings, 'rating'),
-      title: 'Meilleure note',
+      key: 'ratings',
+      rows: [],
+      title: 'Notes',
       tone: 'green',
       valueHeader: 'NOTE',
     },
     {
       icon: Trophy,
-      rows: buildLeaders(standings, 'motm'),
+      key: 'motm',
+      rows: [],
       title: 'Hommes du match',
       tone: 'green',
       valueHeader: 'HOM',
@@ -522,78 +1012,208 @@ function buildLeaderCards(standings: Standing[]): LeaderCard[] {
   ];
 }
 
-function buildLeaders(
-  standings: Standing[],
-  kind: 'assists' | 'goals' | 'motm' | 'rating' | 'red' | 'yellow',
-): LeaderRow[] {
-  const sorted = [...standings].sort((left, right) => {
-    const leftValue = leaderSortValue(left, kind);
-    const rightValue = leaderSortValue(right, kind);
+function groupMatchesByMatchday(matches: ScheduledMatch[]) {
+  const groups = new Map<number, ScheduledMatch[]>();
+  for (const match of matches) {
+    groups.set(match.matchday, [...(groups.get(match.matchday) ?? []), match]);
+  }
 
-    return rightValue - leftValue || left.position - right.position;
+  return Array.from(groups.entries())
+    .sort(([leftMatchday], [rightMatchday]) => leftMatchday - rightMatchday)
+    .map(([groupMatchday, groupMatches]) => ({
+      matchday: groupMatchday,
+      matches: groupMatches.slice().sort((left, right) => {
+        if (left.isCurrentUserMatch !== right.isCurrentUserMatch) {
+          return left.isCurrentUserMatch ? -1 : 1;
+        }
+
+        return left.homeClubName.localeCompare(right.homeClubName);
+      }),
+    }));
+}
+
+function findTargetMatchday(groups: { matchday: number }[], currentMatchday: number) {
+  const exactMatchday = groups.find((group) => group.matchday === currentMatchday)?.matchday;
+  if (exactMatchday) {
+    return exactMatchday;
+  }
+
+  return groups.find((group) => group.matchday > currentMatchday)?.matchday ?? groups[groups.length - 1]?.matchday ?? currentMatchday;
+}
+
+function isMatchPlayed(match: ScheduledMatch) {
+  return match.status === 'PLAYED' && match.homeScore !== null && match.awayScore !== null;
+}
+
+function formatMatchScore(match: ScheduledMatch) {
+  return isMatchPlayed(match) ? `${match.homeScore} - ${match.awayScore}` : 'vs';
+}
+
+function formatFixtureDate(match: ScheduledMatch) {
+  const value = match.playedAt ?? match.scheduledAt;
+  if (!value) {
+    return 'Date à définir';
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return 'Date à définir';
+  }
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    month: 'short',
+  }).format(date);
+}
+
+function formatFixtureDay(match: ScheduledMatch) {
+  const date = getFixtureDate(match);
+  if (!date) {
+    return 'Date à définir';
+  }
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: '2-digit',
+    month: 'short',
+  }).format(date);
+}
+
+function formatFixtureTime(match: ScheduledMatch) {
+  const date = getFixtureDate(match);
+  if (!date) {
+    return '--:--';
+  }
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    hour: '2-digit',
+    hour12: false,
+    minute: '2-digit',
+  }).format(date);
+}
+
+function getFixtureDate(match: ScheduledMatch) {
+  const value = match.playedAt ?? match.scheduledAt;
+  if (!value) {
+    return null;
+  }
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function getMatchStatRows(match: ScheduledMatch) {
+  if (!match.stats) {
+    return [];
+  }
+
+  const rows = [
+    ['Possession', match.stats.home.possession, match.stats.away.possession, '%'],
+    ['Tirs', match.stats.home.shots, match.stats.away.shots, ''],
+    ['Tirs cadrés', match.stats.home.shotsOnTarget, match.stats.away.shotsOnTarget, ''],
+    ['Fautes', match.stats.home.fouls, match.stats.away.fouls, ''],
+    ['Cartons jaunes', match.stats.home.yellowCards, match.stats.away.yellowCards, ''],
+    ['Cartons rouges', match.stats.home.redCards, match.stats.away.redCards, ''],
+    ['xG', match.stats.home.xG, match.stats.away.xG, ''],
+  ] as const;
+
+  return rows.map(([label, homeValue, awayValue, suffix]) => {
+    const total = Math.max(Number(homeValue) + Number(awayValue), 1);
+    const homePercent = Math.max(6, Math.round((Number(homeValue) / total) * 100));
+    const awayPercent = Math.max(6, Math.round((Number(awayValue) / total) * 100));
+
+    return {
+      awayLabel: formatStatValue(awayValue, suffix),
+      awayPercent,
+      homeLabel: formatStatValue(homeValue, suffix),
+      homePercent,
+      label,
+    };
   });
+}
 
-  return sorted.slice(0, 5).map((standing, index) => ({
-    clubName: standing.clubName,
-    playerName: playerNames[(standing.position + index + kind.length) % playerNames.length]!,
-    value: formatLeaderValue(standing, index, kind),
+function formatStatValue(value: number, suffix: string) {
+  const formatted = Number.isInteger(value) ? String(value) : value.toFixed(2).replace('.', ',');
+
+  return `${formatted}${suffix}`;
+}
+
+function getTimelineEvents(match: ScheduledMatch): TimelineEvent[] {
+  const summaryEvents = match.summaryEvents.map((event) => ({
+    clubId: event.clubId ?? null,
+    description: event.description,
+    minute: event.minute,
+    type: event.type,
   }));
+  const substitutions = match.substitutions.map((substitution) => ({
+    clubId: substitution.clubId ?? null,
+    description: `Remplacement - ${substitution.playerInName} remplace ${substitution.playerOutName}`,
+    minute: substitution.minute,
+    type: 'SUBSTITUTION',
+  }));
+
+  return [...summaryEvents, ...substitutions].sort((left, right) => left.minute - right.minute);
 }
 
-function leaderSortValue(standing: Standing, kind: 'assists' | 'goals' | 'motm' | 'rating' | 'red' | 'yellow') {
-  if (kind === 'goals') {
-    return standing.goalsFor + standing.points;
-  }
-  if (kind === 'assists') {
-    return standing.goalsFor + standing.won * 2;
-  }
-  if (kind === 'yellow') {
-    return standing.lost * 2 + standing.drawn + standing.position;
-  }
-  if (kind === 'red') {
-    return standing.lost + Math.max(0, 8 - standing.position);
-  }
-  if (kind === 'rating') {
-    return standing.points + standing.goalDifference;
-  }
-
-  return standing.won + standing.goalDifference;
+function getTeamTimelineEvents(match: ScheduledMatch, clubId: string) {
+  return getTimelineEvents(match).filter((event) => event.clubId === clubId);
 }
 
-function formatLeaderValue(
-  standing: Standing,
-  index: number,
-  kind: 'assists' | 'goals' | 'motm' | 'rating' | 'red' | 'yellow',
-) {
-  if (kind === 'goals') {
-    return String(Math.max(5, Math.round(standing.goalsFor / 2) - index));
-  }
-  if (kind === 'assists') {
-    return String(Math.max(3, Math.round(standing.goalsFor / 3) - index));
-  }
-  if (kind === 'yellow') {
-    return String(Math.max(2, Math.min(6, standing.lost + 1 - Math.floor(index / 2))));
-  }
-  if (kind === 'red') {
-    return String(index === 0 ? 2 : 1);
-  }
-  if (kind === 'rating') {
-    return (7.8 - index * 0.15).toFixed(1);
-  }
+function findSpotlightPlayer(match: ScheduledMatch): SpotlightPlayer | null {
+  const players: SpotlightPlayer[] = [
+    ...match.homeStarters.map((player) => ({ ...player, clubId: match.homeClubId })),
+    ...match.awayStarters.map((player) => ({ ...player, clubId: match.awayClubId })),
+  ];
 
-  return String(Math.max(1, 4 - index));
+  return players.sort((left, right) => right.overall - left.overall)[0] ?? null;
+}
+
+function formatPlayerRating(overall: number) {
+  return (6 + Math.min(3, Math.max(0, overall - 60) / 10)).toFixed(1).replace('.', ',');
+}
+
+function getClubInitials(name: string) {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+function formatPlayerPosition(position: string) {
+  const labels: Record<string, string> = {
+    AM: 'MOC',
+    CB: 'DC',
+    CM: 'MC',
+    DM: 'MDC',
+    GK: 'GB',
+    LB: 'DG',
+    LM: 'MG',
+    LW: 'AG',
+    LWB: 'PIG',
+    RB: 'DD',
+    RM: 'MD',
+    RW: 'AD',
+    RWB: 'PIG',
+    ST: 'BU',
+  };
+
+  return labels[position] ?? position;
 }
 
 function formatDiff(value: number) {
   return value > 0 ? `+${value}` : String(value);
 }
 
-function isHighlightedClub(standing: Standing, index: number, data: MySeason | undefined) {
+function isHighlightedClub(standing: Standing, data: MySeason | undefined) {
   if (!data?.standings.length) {
     return standing.clubName === 'Bejaia FC';
   }
 
-  return index === Math.min(3, data.standings.length - 1);
+  return standing.isCurrentUserClub;
 }
 
 const styles = StyleSheet.create({
@@ -606,12 +1226,6 @@ const styles = StyleSheet.create({
   },
   background: {
     flex: 1,
-  },
-  cardsGrid: {
-    alignContent: 'stretch',
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
   },
   clubBadge: {
     alignItems: 'center',
@@ -632,10 +1246,29 @@ const styles = StyleSheet.create({
     flex: 1,
     fontWeight: '800',
   },
+  closeButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(4,21,36,0.78)',
+    borderColor: 'rgba(234,243,255,0.35)',
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
   content: {
     height: '100%',
     overflow: 'hidden',
     width: '100%',
+  },
+  currentMatchdayBadge: {
+    backgroundColor: 'rgba(141,255,26,0.16)',
+    borderColor: 'rgba(141,255,26,0.62)',
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  currentMatchdayText: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textTransform: 'uppercase',
   },
   diffCell: {
     color: '#EAF3FF',
@@ -643,14 +1276,124 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     width: 25,
   },
+  emptyCalendar: {
+    alignItems: 'center',
+    flex: 1,
+    gap: 8,
+    justifyContent: 'center',
+  },
   errorText: {
     color: '#FFB4B4',
     fontWeight: '800',
     textAlign: 'center',
   },
+  fixtureAwayName: {
+    textAlign: 'right',
+  },
+  fixtureCard: {
+    backgroundColor: 'rgba(4,21,36,0.74)',
+    borderColor: 'rgba(170,210,245,0.24)',
+    borderWidth: 1,
+    justifyContent: 'space-between',
+    width: '48.8%',
+  },
+  fixtureCardCurrent: {
+    backgroundColor: 'rgba(141,255,26,0.15)',
+    borderColor: '#8DFF1A',
+    shadowColor: '#8DFF1A',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+  },
+  fixtureClubName: {
+    color: '#EAF3FF',
+    flex: 1,
+    fontWeight: '900',
+  },
+  fixtureDateBlock: {
+    alignItems: 'flex-end',
+    width: 55,
+  },
+  fixtureDateText: {
+    color: '#9FB2C7',
+    fontWeight: '800',
+  },
+  fixtureFooterLine: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 5,
+    justifyContent: 'space-between',
+  },
+  fixtureMetaText: {
+    color: '#BFD0E1',
+    flex: 1,
+    fontWeight: '700',
+  },
+  fixtureScore: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  fixtureScoreBlock: {
+    alignItems: 'center',
+    width: 58,
+  },
+  fixtureSide: {
+    flex: 1,
+    minWidth: 0,
+  },
+  fixtureStatusBadge: {
+    alignItems: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    flexShrink: 0,
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  fixtureStatusText: {
+    color: '#EAF3FF',
+    fontWeight: '400',
+    textAlign: 'center',
+  },
+  fixtureTeamLine: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(1,13,23,0.46)',
+    borderColor: 'rgba(170,210,245,0.12)',
+    borderRadius: 5,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 5,
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+  },
+  fixtureTeamScore: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textAlign: 'right',
+    width: 20,
+  },
+  fixtureTeamsBlock: {
+    gap: 3,
+  },
+  fixtureTopLine: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'space-between',
+  },
   greenText: {
     color: '#8DFF1A',
     fontWeight: '900',
+  },
+  heroEventMuted: {
+    color: '#9FB2C7',
+    fontWeight: '800',
+  },
+  heroEventText: {
+    color: '#EAF3FF',
+    fontWeight: '800',
   },
   leagueCrest: {
     alignItems: 'center',
@@ -681,9 +1424,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '900',
   },
-  leaderCard: {
-    flexGrow: 0,
-  },
   leaderClub: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -698,6 +1438,8 @@ const styles = StyleSheet.create({
   },
   leaderHeader: {
     alignItems: 'center',
+    borderBottomColor: 'rgba(170,210,245,0.2)',
+    borderBottomWidth: 1,
     borderTopColor: 'rgba(170,210,245,0.18)',
     borderTopWidth: 1,
     flexDirection: 'row',
@@ -712,18 +1454,76 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     width: 18,
   },
-  leaderRow: {
+  leaderTableRow: {
     alignItems: 'center',
-    borderTopColor: 'rgba(170,210,245,0.12)',
-    borderTopWidth: 1,
+    borderBottomColor: 'rgba(170,210,245,0.12)',
+    borderBottomWidth: 1,
     flexDirection: 'row',
-    gap: 3,
+    gap: 5,
   },
   leaderValue: {
     color: '#8DFF1A',
     fontWeight: '900',
     textAlign: 'right',
     width: 26,
+  },
+  lineupsGrid: {
+    flexDirection: 'row',
+  },
+  lineupColumn: {
+    flex: 1,
+    minWidth: 0,
+  },
+  lineupFormation: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textAlign: 'right',
+  },
+  lineupNumber: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textAlign: 'center',
+    width: 20,
+  },
+  lineupOverall: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textAlign: 'right',
+    width: 24,
+  },
+  lineupPlayer: {
+    color: '#EAF3FF',
+    flex: 1,
+    fontWeight: '800',
+  },
+  lineupPosition: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textAlign: 'center',
+    width: 28,
+  },
+  lineupRow: {
+    alignItems: 'center',
+    borderBottomColor: 'rgba(170,210,245,0.12)',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    gap: 4,
+    paddingHorizontal: 3,
+  },
+  lineupTeamName: {
+    color: '#FFFFFF',
+    flex: 1,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  lineupTitleRow: {
+    alignItems: 'center',
+    borderBottomColor: 'rgba(170,210,245,0.18)',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    gap: 5,
+    marginBottom: 4,
+    paddingBottom: 4,
   },
   logoArea: {
     alignItems: 'center',
@@ -757,6 +1557,91 @@ const styles = StyleSheet.create({
   mainGrid: {
     alignItems: 'stretch',
     flex: 1,
+    flexDirection: 'column',
+    minHeight: 0,
+  },
+  matchesScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  matchesScrollContent: {
+    paddingTop: 3,
+  },
+  matchdayGroup: {
+    backgroundColor: 'rgba(1,13,23,0.44)',
+    borderColor: 'rgba(170,210,245,0.18)',
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  matchdayBadges: {
+    alignItems: 'flex-end',
+    minWidth: 0,
+  },
+  matchdayCount: {
+    color: '#9FB2C7',
+    fontWeight: '800',
+  },
+  matchdayGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  matchdayTitle: {
+    color: '#EAF3FF',
+    fontWeight: '900',
+  },
+  matchdayTitleBlock: {
+    flex: 1,
+    minWidth: 0,
+  },
+  matchdayTitleRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  matchModal: {
+    backgroundColor: 'rgba(2,22,37,0.98)',
+    borderColor: 'rgba(141,255,26,0.48)',
+    borderRadius: 7,
+    borderWidth: 1,
+    maxHeight: '94%',
+    width: '96%',
+  },
+  matchHero: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(1,13,23,0.84)',
+    borderColor: 'rgba(132,203,247,0.48)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+  },
+  matchInfoChip: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: 4,
+    minWidth: 0,
+  },
+  matchInfoLabel: {
+    color: '#9FB2C7',
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  matchInfoRibbon: {
+    backgroundColor: 'rgba(4,21,36,0.78)',
+    borderColor: 'rgba(132,203,247,0.36)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flexDirection: 'row',
+  },
+  matchInfoText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  matchInfoValue: {
+    color: '#EAF3FF',
+    fontWeight: '900',
+  },
+  matchSheetGrid: {
     flexDirection: 'row',
   },
   metaDot: {
@@ -768,6 +1653,85 @@ const styles = StyleSheet.create({
   metaLine: {
     alignItems: 'center',
     flexDirection: 'row',
+  },
+  modalBackdrop: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,8,18,0.74)',
+    flex: 1,
+    justifyContent: 'center',
+  },
+  modalHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 7,
+  },
+  modalManager: {
+    color: '#BFD0E1',
+    fontWeight: '800',
+  },
+  modalCrestMain: {
+    color: '#EAF3FF',
+    fontWeight: '900',
+    marginBottom: -2,
+    textAlign: 'center',
+  },
+  modalScore: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  modalScoreBlock: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 118,
+  },
+  modalScroll: {
+    minHeight: 0,
+  },
+  modalSection: {
+    backgroundColor: 'rgba(4,21,36,0.72)',
+    borderColor: 'rgba(132,203,247,0.28)',
+    borderRadius: 7,
+    borderWidth: 1,
+    padding: 6,
+  },
+  modalSubtitle: {
+    color: '#BFD0E1',
+    fontWeight: '800',
+  },
+  modalTeam: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: 10,
+    minWidth: 0,
+  },
+  modalTeamCrest: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,39,68,0.86)',
+    borderColor: 'rgba(234,243,255,0.72)',
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  modalTeamName: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
+  modalTeamRight: {
+    flexDirection: 'row-reverse',
+  },
+  modalTeamText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  modalTeamTextRight: {
+    alignItems: 'flex-end',
+  },
+  modalTitle: {
+    color: '#FFFFFF',
+    fontWeight: '900',
   },
   notificationDot: {
     backgroundColor: '#8DFF1A',
@@ -808,10 +1772,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
   },
+  overallBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(141,255,26,0.16)',
+    borderColor: '#8DFF1A',
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  overallText: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+  },
+  playedBadge: {
+    backgroundColor: 'rgba(141,255,26,0.16)',
+    borderColor: 'rgba(141,255,26,0.45)',
+  },
   posCell: {
     color: '#EAF3FF',
     fontWeight: '800',
     width: 25,
+  },
+  pressed: {
+    opacity: 0.8,
   },
   ptsCell: {
     color: '#8DFF1A',
@@ -829,6 +1811,43 @@ const styles = StyleSheet.create({
   },
   screen: {
     flex: 1,
+  },
+  rightMatchColumn: {
+    flex: 1.35,
+    minWidth: 0,
+  },
+  scoreboard: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(1,13,23,0.78)',
+    borderColor: 'rgba(170,210,245,0.18)',
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  scorePill: {
+    backgroundColor: 'rgba(141,255,26,0.14)',
+    borderColor: '#8DFF1A',
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  scorePillText: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+  },
+  scheduledBadge: {
+    backgroundColor: 'rgba(255,212,59,0.12)',
+    borderColor: 'rgba(255,212,59,0.45)',
+  },
+  sectionHeading: {
+    alignItems: 'center',
+    flexDirection: 'row',
+  },
+  sectionHeadingText: {
+    color: '#EAF3FF',
+    fontWeight: '900',
+    textTransform: 'uppercase',
   },
   selector: {
     alignItems: 'center',
@@ -868,13 +1887,190 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.55,
     shadowRadius: 8,
   },
+  standingRowPromotion: {
+    backgroundColor: 'rgba(42,183,79,0.16)',
+    borderLeftColor: '#8DFF1A',
+    borderLeftWidth: 3,
+  },
+  standingRowRelegation: {
+    backgroundColor: 'rgba(255,77,61,0.15)',
+    borderLeftColor: '#FF4D3D',
+    borderLeftWidth: 3,
+  },
   statePanel: {
     alignItems: 'center',
     flex: 1,
     justifyContent: 'center',
   },
+  standingsScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  standingsScrollContent: {
+    paddingBottom: 6,
+  },
+  spotlightBody: {
+    alignItems: 'center',
+    flexDirection: 'row',
+  },
+  spotlightMeta: {
+    color: '#BFD0E1',
+    fontWeight: '800',
+  },
+  spotlightName: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  spotlightPanel: {
+    minHeight: 108,
+  },
+  spotlightTextBlock: {
+    flex: 1,
+    minWidth: 0,
+  },
+  ratingPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(141,255,26,0.16)',
+    borderColor: '#8DFF1A',
+    borderRadius: 5,
+    borderWidth: 1,
+    marginVertical: 3,
+  },
+  ratingText: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+  },
+  shirtCard: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,39,68,0.88)',
+    borderColor: 'rgba(132,203,247,0.42)',
+    borderRadius: 7,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  shirtNumber: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    marginTop: -2,
+  },
+  statsRows: {
+    borderColor: 'rgba(170,210,245,0.12)',
+    borderRadius: 6,
+    borderWidth: 1,
+    overflow: 'hidden',
+    paddingVertical: 3,
+  },
+  statLabel: {
+    color: '#BFD0E1',
+    fontWeight: '800',
+    textAlign: 'center',
+    width: 58,
+  },
+  statBarFill: {
+    backgroundColor: '#8DFF1A',
+    height: 4,
+  },
+  statBarFillMuted: {
+    backgroundColor: '#6D7890',
+    height: 4,
+  },
+  statBarsWrap: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: 4,
+  },
+  statBarTrack: {
+    backgroundColor: 'rgba(170,210,245,0.25)',
+    flex: 1,
+    height: 4,
+    overflow: 'hidden',
+  },
+  statRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 5,
+    paddingHorizontal: 4,
+  },
+  statValue: {
+    color: '#EAF3FF',
+    fontWeight: '900',
+    textAlign: 'center',
+    width: 34,
+  },
+  statsPanel: {
+    flex: 1.45,
+    minWidth: 0,
+  },
+  substitutionTitle: {
+    color: '#EAF3FF',
+    fontWeight: '900',
+    marginBottom: 2,
+  },
+  substitutionsBox: {
+    backgroundColor: 'rgba(1,13,23,0.52)',
+    borderColor: 'rgba(170,210,245,0.12)',
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  summaryList: {
+    gap: 3,
+  },
+  summaryText: {
+    color: '#EAF3FF',
+    flex: 1,
+    fontWeight: '800',
+  },
+  timelineMinute: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    width: 28,
+  },
+  timelinePanel: {
+    flex: 1,
+  },
+  timelineRow: {
+    alignItems: 'center',
+    borderBottomColor: 'rgba(170,210,245,0.12)',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    gap: 5,
+    minHeight: 18,
+  },
   tablePanel: {
-    flexGrow: 0,
+    flex: 1,
+    minHeight: 0,
+  },
+  tableWrap: {
+    flex: 1,
+    minHeight: 0,
+  },
+  tabButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(4,21,36,0.72)',
+    borderColor: 'rgba(170,210,245,0.32)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flex: 1,
+    justifyContent: 'center',
+    minWidth: 0,
+  },
+  tabButtonActive: {
+    backgroundColor: 'rgba(141,255,26,0.18)',
+    borderColor: '#8DFF1A',
+  },
+  tabText: {
+    color: '#BFD0E1',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  tabTextActive: {
+    color: '#8DFF1A',
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    flexShrink: 0,
   },
   tinyCell: {
     color: '#EAF3FF',
@@ -893,5 +2089,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     position: 'absolute',
     zIndex: 2,
+  },
+  zeroStatsRow: {
+    alignItems: 'center',
+    borderBottomColor: 'rgba(170,210,245,0.12)',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  zeroStatsText: {
+    color: '#BFD0E1',
+    flex: 1,
+    fontWeight: '800',
+  },
+  zeroStatsValue: {
+    fontWeight: '900',
+    textAlign: 'right',
+    width: 28,
   },
 });

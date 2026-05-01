@@ -41,7 +41,7 @@ export function AuthBootstrapScreen() {
   }, []);
 
   if (isCheckingSession) {
-    return <GameLoadingScreen label="Chargement..." progress={58} />;
+    return <GameLoadingScreen label="Chargement..." />;
   }
 
   return <LoginScreen />;

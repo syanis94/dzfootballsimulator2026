@@ -9,6 +9,9 @@ const standingSchema = z.object({
   goalDifference: z.number(),
   goalsAgainst: z.number(),
   goalsFor: z.number(),
+  isCurrentUserClub: z.boolean().optional().default(false),
+  isPromotionZone: z.boolean().optional().default(false),
+  isRelegationZone: z.boolean().optional().default(false),
   lost: z.number(),
   played: z.number(),
   points: z.number(),
@@ -16,11 +19,64 @@ const standingSchema = z.object({
   won: z.number(),
 });
 
-const scheduledMatchSchema = z.object({
-  awayClubName: z.string(),
-  homeClubName: z.string(),
+const lineupPlayerSchema = z.object({
+  displayName: z.string(),
   id: z.string(),
+  jerseyNumber: z.number().nullable().optional().default(null),
+  overall: z.number(),
+  position: z.string(),
+});
+
+const teamStatsSchema = z.object({
+  fouls: z.number(),
+  injuries: z.number(),
+  possession: z.number(),
+  redCards: z.number(),
+  shots: z.number(),
+  shotsOnTarget: z.number(),
+  xG: z.number(),
+  yellowCards: z.number(),
+});
+
+const matchSummaryEventSchema = z.object({
+  clubId: z.string().nullable().optional().default(null),
+  description: z.string(),
+  minute: z.number(),
+  type: z.string(),
+});
+
+const substitutionSchema = z.object({
+  clubId: z.string().nullable().optional().default(null),
+  minute: z.number(),
+  playerInName: z.string(),
+  playerOutName: z.string(),
+});
+
+const scheduledMatchSchema = z.object({
+  awayClubId: z.string().optional().default(''),
+  awayClubName: z.string(),
+  awayManagerName: z.string().nullable().optional().default(null),
+  awayScore: z.number().nullable().optional().default(null),
+  awayStarters: z.array(lineupPlayerSchema).optional().default([]),
+  awayTeamOverall: z.number().optional().default(0),
+  homeClubId: z.string().optional().default(''),
+  homeClubName: z.string(),
+  homeManagerName: z.string().nullable().optional().default(null),
+  homeScore: z.number().nullable().optional().default(null),
+  homeStarters: z.array(lineupPlayerSchema).optional().default([]),
+  homeTeamOverall: z.number().optional().default(0),
+  id: z.string(),
+  isCurrentUserMatch: z.boolean().optional().default(false),
   matchday: z.number(),
+  playedAt: z.string().nullable().optional().default(null),
+  scheduledAt: z.string().nullable().optional().default(null),
+  stats: z.object({
+    away: teamStatsSchema,
+    home: teamStatsSchema,
+  }).nullable().optional().default(null),
+  status: z.enum(['PLAYED', 'SCHEDULED']).optional().default('SCHEDULED'),
+  substitutions: z.array(substitutionSchema).optional().default([]),
+  summaryEvents: z.array(matchSummaryEventSchema).optional().default([]),
 });
 
 export const mySeasonSchema = z.object({
@@ -29,10 +85,14 @@ export const mySeasonSchema = z.object({
     clubCount: z.number(),
     code: z.string(),
     id: z.string(),
-    level: z.enum(['D1', 'D2', 'REGIONAL']),
+    level: z.enum(['D1', 'D2', 'NATIONAL1', 'NATIONAL2', 'NATIONAL3', 'REGIONAL', 'SECTOR', 'WILAYA']),
     name: z.string(),
+    regionName: z.string().nullable().optional().default(null),
+    sector: z.enum(['EST', 'NORD', 'OUEST', 'SUD']).nullable().optional().default(null),
+    wilayaName: z.string().nullable().optional().default(null),
   }),
   nextMatch: scheduledMatchSchema.nullable(),
+  recentForm: z.array(z.enum(['D', 'N', 'V'])).optional().default([]),
   scheduledMatches: z.array(scheduledMatchSchema),
   season: z.object({
     code: z.string(),

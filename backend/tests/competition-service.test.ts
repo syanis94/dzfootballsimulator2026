@@ -7,7 +7,35 @@ import type {
   CompetitionClub,
   CompetitionRepository,
   MySeason,
+  MySeasonScheduledMatch,
 } from '../src/modules/competitions/competition.types.js';
+
+function createSeasonMatch(overrides: Partial<MySeasonScheduledMatch> = {}): MySeasonScheduledMatch {
+  return {
+    awayClubId: 'club-away',
+    awayClubName: 'USM Casbah',
+    awayManagerName: 'Abdelkader Belaid',
+    awayScore: null,
+    awayStarters: [],
+    awayTeamOverall: 61,
+    homeClubId: 'club-home',
+    homeClubName: 'DZ United',
+    homeManagerName: 'Manager 1',
+    homeScore: null,
+    homeStarters: [],
+    homeTeamOverall: 66,
+    id: 'fixture-1',
+    isCurrentUserMatch: true,
+    matchday: 1,
+    playedAt: null,
+    scheduledAt: '2026-05-06T19:00:00.000Z',
+    stats: null,
+    status: 'SCHEDULED',
+    substitutions: [],
+    summaryEvents: [],
+    ...overrides,
+  };
+}
 
 function createMemoryCompetitionRepository(): CompetitionRepository {
   const seasonsByUser = new Map<string, MySeason | null>();
@@ -17,22 +45,16 @@ function createMemoryCompetitionRepository(): CompetitionRepository {
       clubCount: 14,
       code: 'dz-d1-2026-a',
       id: 'division-1',
-      level: 'D1',
-      name: 'Division DZ 1',
+      level: 'WILAYA',
+      name: 'Ligue Wilaya Alger — Groupe 1',
+      regionName: 'Nord-Centre',
+      sector: 'NORD',
+      wilayaName: 'Alger',
     },
-    nextMatch: {
-      awayClubName: 'USM Casbah',
-      homeClubName: 'DZ United',
-      id: 'fixture-1',
-      matchday: 1,
-    },
+    nextMatch: createSeasonMatch(),
+    recentForm: ['V', 'N', 'D'],
     scheduledMatches: [
-      {
-        awayClubName: 'USM Casbah',
-        homeClubName: 'DZ United',
-        id: 'fixture-1',
-        matchday: 1,
-      },
+      createSeasonMatch(),
     ],
     season: {
       code: 'season-2026',
@@ -50,6 +72,9 @@ function createMemoryCompetitionRepository(): CompetitionRepository {
       played: 0,
       points: 0,
       position: index + 1,
+      isCurrentUserClub: index === 0,
+      isPromotionZone: index < 3,
+      isRelegationZone: false,
       won: 0,
     })),
   });
@@ -59,10 +84,14 @@ function createMemoryCompetitionRepository(): CompetitionRepository {
       clubCount: 14,
       code: 'dz-d1-2026-b',
       id: 'division-2',
-      level: 'D1',
-      name: 'Division DZ 1 - Groupe B',
+      level: 'WILAYA',
+      name: 'Ligue Wilaya Oran — Groupe 1',
+      regionName: 'Nord-Ouest',
+      sector: 'OUEST',
+      wilayaName: 'Oran',
     },
     nextMatch: null,
+    recentForm: [],
     scheduledMatches: [],
     season: {
       code: 'season-2026',
@@ -89,6 +118,9 @@ describe('CompetitionService', () => {
     assert.equal(result.division.clubCount, 14);
     assert.equal(result.standings.length, 14);
     assert.equal(result.standings.every((row) => row.points === 0), true);
+    assert.equal(result.standings.filter((row) => row.isPromotionZone).length, 3);
+    assert.equal(result.standings.some((row) => row.isCurrentUserClub), true);
+    assert.deepEqual(result.recentForm, ['V', 'N', 'D']);
   });
 
   it('rejects managers without a club', async () => {

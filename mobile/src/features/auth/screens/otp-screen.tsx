@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ShieldCheck } from 'lucide-react-native';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ImageBackground, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/core/network/api-client';
@@ -12,6 +12,8 @@ import { confirmOtp, type OtpPurpose } from '@/features/auth/api/auth-api';
 import { otpSchema, type OtpFormValues } from '@/features/auth/validation/otp-schema';
 import { AppText } from '@/shared/components/app-text';
 import { useViewportLayout } from '@/shared/layout/orientation-layout';
+
+const authBackground = require('../../../../assets/background.png');
 
 export function OtpScreen() {
   const layout = useViewportLayout();
@@ -58,76 +60,88 @@ export function OtpScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.pitchLayer}>
-        <View style={styles.pitchLine} />
-        <View style={styles.pitchCircle} />
-      </View>
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {
-            maxWidth: layout.maxContentWidth,
-            paddingHorizontal: layout.horizontalPadding,
-            paddingVertical: layout.verticalPadding,
-          },
-          layout.prefersTwoColumn && styles.contentLandscape,
-        ]}>
-        <View style={[styles.headerColumn, layout.prefersTwoColumn && styles.headerColumnLandscape]}>
-          <View style={styles.badge}>
-            <ShieldCheck color="#F7D64A" size={44} strokeWidth={2.4} />
+    <ImageBackground testID="otp-background" resizeMode="cover" source={authBackground} style={styles.background}>
+      <View style={styles.backdrop} />
+      <SafeAreaView style={styles.screen}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            {
+              maxWidth: layout.maxContentWidth,
+              paddingHorizontal: layout.horizontalPadding,
+              paddingVertical: layout.verticalPadding,
+            },
+            layout.prefersTwoColumn && styles.contentLandscape,
+          ]}>
+          <View style={[styles.headerColumn, layout.prefersTwoColumn && styles.headerColumnLandscape]}>
+            <View style={styles.badge}>
+              <ShieldCheck color="#8DFF1A" size={44} strokeWidth={2.4} />
+            </View>
+            <View style={[styles.header, layout.prefersTwoColumn && styles.headerLandscape]}>
+              <AppText style={styles.kicker}>Sécurité du compte</AppText>
+              <AppText style={styles.title}>Vérification OTP</AppText>
+              <AppText style={styles.subtitle}>Entrez le code reçu par email</AppText>
+            </View>
           </View>
-          <View style={[styles.header, layout.prefersTwoColumn && styles.headerLandscape]}>
-            <AppText style={styles.kicker}>Dernier contrôle VAR</AppText>
-            <AppText style={styles.title}>Confirmation OTP</AppText>
-            <AppText style={styles.subtitle}>
-              Entre le code à 6 chiffres envoyé à {params.email ?? 'ton email'}.
-            </AppText>
-          </View>
-        </View>
 
-        <View style={[styles.panel, layout.prefersTwoColumn && styles.panelLandscape]}>
-          <View style={[styles.inputShell, errors.code && styles.inputShellError]}>
-            <Controller
-              control={control}
-              name="code"
-              render={({ field: { onBlur, onChange, value } }) => (
-                <TextInput
-                  accessibilityLabel="Code de confirmation"
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  onBlur={onBlur}
-                  onChangeText={onChange}
-                  placeholder="000000"
-                  placeholderTextColor="#88A998"
-                  style={styles.input}
-                  value={value}
-                />
-              )}
-            />
-          </View>
-          {errors.code && <AppText style={styles.errorText}>{errors.code.message}</AppText>}
-          {submitError && <AppText style={styles.errorText}>{submitError}</AppText>}
+          <View style={[styles.panel, layout.prefersTwoColumn && styles.panelLandscape]}>
+            <View style={[styles.inputShell, errors.code && styles.inputShellError]}>
+              <Controller
+                control={control}
+                name="code"
+                render={({ field: { onBlur, onChange, value } }) => (
+                  <TextInput
+                    accessibilityLabel="Code OTP"
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    onBlur={onBlur}
+                    onChangeText={onChange}
+                    placeholder="000000"
+                    placeholderTextColor="rgba(175,187,205,0.56)"
+                    style={styles.input}
+                    value={value}
+                  />
+                )}
+              />
+            </View>
+            {errors.code && <AppText style={styles.errorText}>{errors.code.message}</AppText>}
+            {submitError && <AppText style={styles.errorText}>{submitError}</AppText>}
 
-          <Pressable
-            accessibilityLabel="Confirmer le code"
-            accessibilityRole="button"
-            disabled={isSubmitting}
-            onPress={handleSubmit(onSubmit)}
-            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-            <AppText style={styles.primaryButtonText}>
-              {isSubmitting ? 'Confirmation...' : 'Confirmer le code'}
-            </AppText>
-          </Pressable>
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+            <Pressable
+              accessibilityLabel="Vérifier le code"
+              accessibilityRole="button"
+              disabled={isSubmitting}
+              onPress={handleSubmit(onSubmit)}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+              <AppText style={styles.primaryButtonText}>
+                {isSubmitting ? 'Vérification...' : 'Vérifier le code'}
+              </AppText>
+            </Pressable>
+
+            <Pressable
+              accessibilityLabel="Renvoyer le code"
+              accessibilityRole="button"
+              onPress={() => router.back()}
+              style={({ pressed }) => [styles.resendButton, pressed && styles.pressed]}>
+              <AppText style={styles.resendButtonText}>Renvoyer le code</AppText>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </ImageBackground>
   );
 }
 
 const styles = StyleSheet.create({
   badge: {
     alignItems: 'center',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,10,20,0.34)',
+  },
+  background: {
+    flex: 1,
   },
   content: {
     alignSelf: 'center',
@@ -170,10 +184,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   inputShell: {
-    backgroundColor: 'rgba(3, 24, 14, 0.78)',
-    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(7,18,31,0.72)',
+    borderColor: 'rgba(88,124,166,0.9)',
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: 1.5,
     minHeight: 62,
     paddingHorizontal: 14,
   },
@@ -181,17 +195,17 @@ const styles = StyleSheet.create({
     borderColor: '#F87171',
   },
   kicker: {
-    color: '#F7D64A',
+    color: '#8DFF1A',
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
   },
   panel: {
-    backgroundColor: 'rgba(6, 33, 17, 0.9)',
-    borderColor: 'rgba(220, 255, 230, 0.18)',
+    backgroundColor: 'rgba(6,18,30,0.88)',
+    borderColor: 'rgba(118,159,205,0.48)',
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: 1.5,
     gap: 14,
     padding: 18,
   },
@@ -228,20 +242,21 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     alignItems: 'center',
-    backgroundColor: '#F7D64A',
+    backgroundColor: '#64C934',
+    borderColor: '#99E36B',
     borderRadius: 8,
+    borderWidth: 1,
     justifyContent: 'center',
     minHeight: 54,
   },
   primaryButtonText: {
-    color: '#062111',
+    color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
   },
   screen: {
-    backgroundColor: '#061E12',
     flex: 1,
   },
   subtitle: {
@@ -257,5 +272,17 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     lineHeight: 38,
     textAlign: 'center',
+  },
+  resendButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 24,
+  },
+  resendButtonText: {
+    color: 'rgba(232,244,255,0.78)',
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 17,
+    textTransform: 'uppercase',
   },
 });

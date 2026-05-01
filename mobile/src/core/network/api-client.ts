@@ -14,6 +14,10 @@ export class ApiError extends Error {
 }
 
 type ApiErrorPayload = {
+  issues?: Array<{
+    message?: string;
+    path?: Array<number | string>;
+  }>;
   message?: string;
 };
 
@@ -37,7 +41,7 @@ export async function request<T>(
     let message = `Request failed with status ${response.status}`;
     try {
       const payload = (await response.json()) as ApiErrorPayload;
-      message = payload.message ?? message;
+      message = formatApiErrorMessage(payload) ?? message;
     } catch {
       // Keep the default message when the server returns no JSON body.
     }
@@ -59,4 +63,24 @@ export function getJson<T>(path: string, schema: z.ZodSchema<T>) {
   return request(path, schema, {
     method: 'GET',
   });
+}
+
+function formatApiErrorMessage(payload: ApiErrorPayload) {
+  const baseMessage = payload.message;
+  const issueDetails = payload.issues
+    ?.map((issue) => {
+      const path = issue.path?.join('.');
+      if (!path || !issue.message) {
+        return issue.message ?? null;
+      }
+
+      return `${path}: ${issue.message}`;
+    })
+    .filter((detail): detail is string => Boolean(detail));
+
+  if (baseMessage && issueDetails?.length) {
+    return `${baseMessage} ${issueDetails.join('; ')}`;
+  }
+
+  return baseMessage;
 }

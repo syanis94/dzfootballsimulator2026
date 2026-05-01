@@ -99,7 +99,7 @@ const positionLabels: Record<SquadPlayerPosition, string> = {
   RB: 'DD',
   RM: 'MD',
   RW: 'AD',
-  RWB: 'PID',
+  RWB: 'PIG',
   ST: 'BU',
 };
 

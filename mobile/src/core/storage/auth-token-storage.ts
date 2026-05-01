@@ -8,5 +8,6 @@ export const authTokenStorage = {
   getGuest: () => secureStorage.getItem(GUEST_TOKEN_KEY),
   rememberGuest: (token: string) => secureStorage.setItem(GUEST_TOKEN_KEY, token),
   remove: () => secureStorage.removeItem(AUTH_TOKEN_KEY),
+  removeGuest: () => secureStorage.removeItem(GUEST_TOKEN_KEY),
   set: (token: string) => secureStorage.setItem(AUTH_TOKEN_KEY, token),
 };

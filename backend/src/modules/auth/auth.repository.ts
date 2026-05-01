@@ -16,6 +16,7 @@ export function createAuthUserRepository(prisma: PrismaClient): AuthUserReposito
           managerName: input.managerName,
           type: 'GUEST',
         },
+        include: userInclude,
       });
       return mapUser(user);
     },
@@ -28,11 +29,13 @@ export function createAuthUserRepository(prisma: PrismaClient): AuthUserReposito
           passwordHash: input.passwordHash,
           type: 'REGISTERED',
         },
+        include: userInclude,
       });
       return mapUser(user);
     },
     async findRegisteredUserByEmail(email) {
       const user = await prisma.user.findFirst({
+        include: userInclude,
         where: {
           email,
           type: 'REGISTERED',
@@ -42,6 +45,7 @@ export function createAuthUserRepository(prisma: PrismaClient): AuthUserReposito
     },
     async findUserById(userId) {
       const user = await prisma.user.findUnique({
+        include: userInclude,
         where: {
           id: userId,
         },
@@ -53,6 +57,7 @@ export function createAuthUserRepository(prisma: PrismaClient): AuthUserReposito
         data: {
           emailVerified: true,
         },
+        include: userInclude,
         where: {
           id: userId,
         },
@@ -66,6 +71,7 @@ export function createAuthUserRepository(prisma: PrismaClient): AuthUserReposito
           managerName: input.managerName,
           passwordHash: input.passwordHash,
         },
+        include: userInclude,
         where: {
           email,
         },
@@ -74,6 +80,10 @@ export function createAuthUserRepository(prisma: PrismaClient): AuthUserReposito
     },
   };
 }
+
+const userInclude = {
+  wilayaGeo: true,
+};
 
 export function createAuthOtpRepository(prisma: PrismaClient): AuthOtpRepository {
   return {
@@ -136,6 +146,13 @@ function mapUser(user: {
   managerName: string;
   passwordHash: string | null;
   type: 'REGISTERED' | 'GUEST';
+  wilayaGeo?: {
+    name: string;
+  } | null;
+  wilaya?: {
+    name: string;
+  } | null;
+  wilayaId?: string | null;
 }): AuthUser {
   return {
     createdAt: user.createdAt,
@@ -145,6 +162,7 @@ function mapUser(user: {
     managerName: user.managerName,
     passwordHash: user.passwordHash,
     type: user.type,
+    wilaya: user.wilayaGeo?.name ?? user.wilaya?.name ?? null,
   };
 }
 

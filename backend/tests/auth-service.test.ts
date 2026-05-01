@@ -31,6 +31,7 @@ function createMemoryDeps() {
         passwordHash: null,
         type: 'GUEST' as const,
         emailVerified: true,
+        wilaya: null,
       };
       users.set(user.id, user);
       return user;
@@ -45,6 +46,7 @@ function createMemoryDeps() {
         passwordHash: input.passwordHash,
         type: 'REGISTERED' as const,
         emailVerified: false,
+        wilaya: null,
       };
       users.set(input.email, user);
       users.set(user.id, user);
@@ -210,6 +212,7 @@ describe('AuthService', () => {
     assert.equal(user.managerName, 'Coach DZ');
     assert.equal(user.email, 'coach@club.dz');
     assert.equal(user.type, 'REGISTERED');
+    assert.equal(user.wilaya, null);
   });
 
   it('requires password before sending a login OTP', async () => {

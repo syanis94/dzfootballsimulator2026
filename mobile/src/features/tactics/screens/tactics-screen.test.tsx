@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { type PropsWithChildren } from 'react';
 import * as ReactNative from 'react-native';
 
 import { getMyPlayerRoles } from '@/features/squad/api/squad-api';
 import { getMyTactic, saveMyTactic, type Tactic } from '@/features/tactics/api/tactics-api';
 
-import { movePlayerToSlot, TacticsScreen } from './tactics-screen';
+import { getTacticFormationSlots, movePlayerToSlot, TacticsScreen } from './tactics-screen';
 
 jest.mock('expo-router', () => ({
   router: {
@@ -79,6 +79,9 @@ describe('TacticsScreen', () => {
     expect(screen.getByText('Consignes collectives')).toBeTruthy();
     expect(screen.queryByText('Consignes individuelles')).toBeNull();
     expect(screen.getByText('Remplaçants')).toBeTruthy();
+    expect(screen.getByText('Adam Ounas')).toBeTruthy();
+    expect(screen.getByText('71')).toBeTruthy();
+    expect(screen.queryByText('GEN 71')).toBeNull();
     expect(screen.getByText('Mentalité')).toBeTruthy();
     expect(screen.getAllByText('Pressing').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Tempo')).toBeTruthy();
@@ -89,6 +92,51 @@ describe('TacticsScreen', () => {
     expect(screen.getByRole('button', { name: 'Changer formation' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Sauvegarder tactique' }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('button', { name: 'Joueur Mahrez' })).toBeTruthy();
+    expect(screen.getByText('7')).toBeTruthy();
+    expect(screen.getByText('84')).toBeTruthy();
+    expect(screen.queryByText('GEN 84')).toBeNull();
+    expect(screen.getByText('AD')).toBeTruthy();
+  });
+
+  it('keeps role badges attached to the shirt layer', async () => {
+    jest.mocked(getMyPlayerRoles).mockResolvedValue({
+      roles: {
+        captainId: 'player-rw',
+        clubId: 'club-1',
+        leftCornerTakerId: null,
+        longFreeKickTakerId: null,
+        penaltyTakerId: 'player-rw',
+        rightCornerTakerId: null,
+        shortFreeKickTakerId: null,
+      },
+    });
+    jest.mocked(getMyTactic).mockResolvedValue({ tactic: tacticFixture });
+
+    render(<TacticsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByTestId('role-badges-player-rw')).toBeTruthy();
+  });
+
+  it('uses spacious slot layouts for dense three and five defender formations', () => {
+    expect(getMinimumSlotDistance(getTacticFormationSlots('THREE_FIVE_TWO'))).toBeGreaterThanOrEqual(18);
+    expect(getMinimumSlotDistance(getTacticFormationSlots('FIVE_THREE_TWO'))).toBeGreaterThanOrEqual(18);
+  });
+
+  it('opens a complete player sheet with attribute graphics from a substitute', async () => {
+    jest.mocked(getMyTactic).mockResolvedValue({ tactic: tacticFixture });
+
+    render(<TacticsScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Remplaçant Adam Ounas' }));
+
+    expect(screen.getByText('Fiche joueur')).toBeTruthy();
+    expect(screen.getByText('ATTRIBUTS COMPLETS')).toBeTruthy();
+    expect(screen.getAllByText('Technique').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Dribbles')).toBeTruthy();
+    expect(screen.getByText('Passes')).toBeTruthy();
+    expect(screen.getByText('Finition')).toBeTruthy();
+    expect(screen.getByText('Centres')).toBeTruthy();
+    expect(screen.getByText('Réflexes')).toBeTruthy();
   });
 
   it('moves a bench player into a slot and frees the previous starter', () => {
@@ -101,7 +149,7 @@ describe('TacticsScreen', () => {
     const rightWing = updated.slots.find((slot) => slot.slotKey === 'RW');
 
     expect(rightWing?.playerId).toBe('player-sub');
-    expect(rightWing?.player?.displayName).toBe('Ounas');
+    expect(rightWing?.player?.displayName).toBe('Adam Ounas');
     expect(updated.slots.some((slot) => slot.playerId === 'player-rw')).toBe(false);
   });
 
@@ -128,11 +176,33 @@ const tacticFixture: Tactic = {
     name: 'Bejaia FC',
     teamOverall: 63,
     players: [
-      { displayName: 'Y. Mebarki', id: 'player-gk', jerseyNumber: 1, position: 'GK' },
-      { displayName: 'Belaïli', id: 'player-lw', jerseyNumber: 10, position: 'LW' },
-      { displayName: 'Amoura', id: 'player-st', jerseyNumber: 9, position: 'ST' },
-      { displayName: 'Mahrez', id: 'player-rw', jerseyNumber: 7, position: 'RW' },
-      { displayName: 'Ounas', id: 'player-sub', jerseyNumber: 16, position: 'LW' },
+      { attributes: buildAttributes(), displayName: 'Y. Mebarki', id: 'player-gk', jerseyNumber: 1, overall: 76, position: 'GK' },
+      { attributes: buildAttributes(), displayName: 'Belaïli', id: 'player-lw', jerseyNumber: 10, overall: 78, position: 'LW' },
+      { attributes: buildAttributes(), displayName: 'Amoura', id: 'player-st', jerseyNumber: 9, overall: 77, position: 'ST' },
+      { attributes: buildAttributes({ crossing: 86, dribbling: 88, overall: 84, passing: 85, technique: 88 }), displayName: 'Mahrez', id: 'player-rw', jerseyNumber: 7, overall: 84, position: 'RW' },
+      {
+        age: 28,
+        attributes: buildAttributes({
+          agility: 77,
+          crossing: 72,
+          dribbling: 76,
+          finishing: 69,
+          pace: 78,
+          passing: 70,
+          reflexes: 44,
+          technique: 74,
+        }),
+        displayName: 'Adam Ounas',
+        fatigue: 11,
+        id: 'player-sub',
+        jerseyNumber: 16,
+        morale: 68,
+        overall: 71,
+        personality: 'PROMISING',
+        position: 'LW',
+        potential: 76,
+        status: 'AVAILABLE',
+      },
     ],
   },
   collective: {
@@ -158,7 +228,7 @@ const tacticFixture: Tactic = {
   ],
   slots: [
     {
-      player: { displayName: 'Y. Mebarki', id: 'player-gk', jerseyNumber: 1, position: 'GK' },
+      player: { attributes: buildAttributes(), displayName: 'Y. Mebarki', id: 'player-gk', jerseyNumber: 1, overall: 76, position: 'GK' },
       playerId: 'player-gk',
       position: 'GK',
       slotKey: 'GK',
@@ -167,7 +237,7 @@ const tacticFixture: Tactic = {
       y: 91,
     },
     {
-      player: { displayName: 'Belaïli', id: 'player-lw', jerseyNumber: 10, position: 'LW' },
+      player: { attributes: buildAttributes(), displayName: 'Belaïli', id: 'player-lw', jerseyNumber: 10, overall: 78, position: 'LW' },
       playerId: 'player-lw',
       position: 'LW',
       slotKey: 'LW',
@@ -176,7 +246,7 @@ const tacticFixture: Tactic = {
       y: 24,
     },
     {
-      player: { displayName: 'Amoura', id: 'player-st', jerseyNumber: 9, position: 'ST' },
+      player: { attributes: buildAttributes(), displayName: 'Amoura', id: 'player-st', jerseyNumber: 9, overall: 77, position: 'ST' },
       playerId: 'player-st',
       position: 'ST',
       slotKey: 'ST',
@@ -185,7 +255,7 @@ const tacticFixture: Tactic = {
       y: 18,
     },
     {
-      player: { displayName: 'Mahrez', id: 'player-rw', jerseyNumber: 7, position: 'RW' },
+      player: { attributes: buildAttributes({ crossing: 86, dribbling: 88, overall: 84, passing: 85, technique: 88 }), displayName: 'Mahrez', id: 'player-rw', jerseyNumber: 7, overall: 84, position: 'RW' },
       playerId: 'player-rw',
       position: 'RW',
       slotKey: 'RW',
@@ -195,3 +265,39 @@ const tacticFixture: Tactic = {
     },
   ],
 };
+
+function buildAttributes(overrides: Partial<NonNullable<Tactic['club']['players'][number]['attributes']>> & { overall?: number } = {}) {
+  const base = overrides.overall ?? 70;
+  return {
+    agility: base,
+    crossing: base,
+    decisions: base,
+    dribbling: base,
+    finishing: base,
+    handling: base,
+    heading: base,
+    leadership: base,
+    pace: base,
+    passing: base,
+    positioning: base,
+    reflexes: base,
+    setPieces: base,
+    stamina: base,
+    strength: base,
+    tackling: base,
+    technique: base,
+    vision: base,
+    workRate: base,
+    ...overrides,
+  };
+}
+
+function getMinimumSlotDistance(slots: ReturnType<typeof getTacticFormationSlots>) {
+  let minimum = Number.POSITIVE_INFINITY;
+  slots.forEach((left, leftIndex) => {
+    slots.slice(leftIndex + 1).forEach((right) => {
+      minimum = Math.min(minimum, Math.hypot(left.x - right.x, left.y - right.y));
+    });
+  });
+  return minimum;
+}

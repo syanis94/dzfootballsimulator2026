@@ -16,6 +16,7 @@ const authUserSchema = z.object({
   id: z.string(),
   managerName: z.string(),
   type: z.enum(['REGISTERED', 'GUEST']),
+  wilaya: z.string().nullable().optional().default(null),
 });
 
 const authSessionSchema = z.object({

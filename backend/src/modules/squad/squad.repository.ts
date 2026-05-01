@@ -4,13 +4,18 @@ import { mapPlayerAttributes } from './player-attributes.js';
 import { calculatePlayerOverall } from './player-overall.js';
 import {
   assignBalancedSquadFromPool,
+  SQUAD_POSITION_PLAN,
   type AssignablePoolPlayer,
   type AssignedSquadPlayer,
 } from './squad-assignment.js';
 import { generatePlayerPool } from './player-pool-generator.js';
+import { buildBotTacticProfile } from '../tactics/bot-tactic-profile.js';
+import { formationSlots } from '../tactics/tactic-formations.js';
+import type { TacticClubPlayer } from '../tactics/tactics.types.js';
 import type {
   ClubPlayerRoles,
   SquadPlayerRecord,
+  SquadPlayerPosition,
   SquadPlayerStatus,
   SquadRepository,
   UpdateClubPlayerRolesInput,
@@ -18,7 +23,15 @@ import type {
 
 type TransactionClient = Prisma.TransactionClient;
 
-const DEFAULT_FREE_PLAYER_POOL_SIZE = 10_000;
+const SQUAD_BOOTSTRAP_TRANSACTION_TIMEOUT_MS = 20_000;
+const SQUAD_ASSIGNMENT_FREE_PLAYER_TARGET = SQUAD_POSITION_PLAN.length * 2;
+const REQUIRED_FREE_PLAYERS_BY_POSITION = SQUAD_POSITION_PLAN.reduce(
+  (counts, position) => ({
+    ...counts,
+    [position]: (counts[position] ?? 0) + 1,
+  }),
+  {} as Record<SquadPlayerPosition, number>,
+);
 
 export function createSquadRepository(prisma: PrismaClient): SquadRepository {
   return {
@@ -51,6 +64,8 @@ export function createSquadRepository(prisma: PrismaClient): SquadRepository {
           });
           await ensureJerseyNumbersForClub(tx, club.id);
         }
+      }, {
+        timeout: SQUAD_BOOTSTRAP_TRANSACTION_TIMEOUT_MS,
       });
     },
     async findPlayerOwnedByManager(userId, playerId) {
@@ -179,10 +194,13 @@ async function ensureSquadForClub(
 
   if (existingPlayerCount > 0) {
     await ensureJerseyNumbersForClub(tx, club.clubId);
+    if (club.clubKind === 'BOT') {
+      await ensureBotTacticForClub(tx, club.clubId);
+    }
     return;
   }
 
-  await ensureFreePlayerPool(tx, DEFAULT_FREE_PLAYER_POOL_SIZE);
+  await ensureFreePlayerPool(tx, SQUAD_ASSIGNMENT_FREE_PLAYER_TARGET);
   const freePlayers = await tx.player.findMany({
     orderBy: {
       createdAt: 'asc',
@@ -214,20 +232,139 @@ async function ensureSquadForClub(
       },
     });
   }
+
+  if (club.clubKind === 'BOT') {
+    await ensureBotTacticForClub(tx, club.clubId);
+  }
+}
+
+async function ensureBotTacticForClub(tx: TransactionClient, clubId: string) {
+  const players = await tx.player.findMany({
+    orderBy: {
+      createdAt: 'asc',
+    },
+    select: {
+      displayName: true,
+      id: true,
+      position: true,
+    },
+    where: {
+      clubId,
+    },
+  });
+
+  if (players.length === 0) {
+    return;
+  }
+
+  const profile = buildBotTacticProfile({
+    clubId,
+    players: players.map((player) => ({
+      displayName: player.displayName,
+      id: player.id,
+      position: player.position,
+    })) satisfies TacticClubPlayer[],
+  });
+  const tactic = await tx.tactic.upsert({
+    create: {
+      clubId,
+      defensiveLine: profile.defensiveLine,
+      formation: profile.formation,
+      mentality: profile.mentality,
+      passingStyle: profile.passingStyle,
+      pressing: profile.pressing,
+      tempo: profile.tempo,
+      width: profile.width,
+    },
+    update: {
+      defensiveLine: profile.defensiveLine,
+      formation: profile.formation,
+      mentality: profile.mentality,
+      passingStyle: profile.passingStyle,
+      pressing: profile.pressing,
+      tempo: profile.tempo,
+      width: profile.width,
+    },
+    where: {
+      clubId,
+    },
+  });
+
+  await tx.tacticSlot.deleteMany({
+    where: {
+      tacticId: tactic.id,
+    },
+  });
+  await tx.tacticSlot.createMany({
+    data: buildBotSlots(profile).map((slot) => ({
+      playerId: slot.playerId,
+      position: slot.position,
+      slotKey: slot.slotKey,
+      sortOrder: slot.sortOrder,
+      tacticId: tactic.id,
+      x: slot.x,
+      y: slot.y,
+    })),
+  });
+
+  await tx.tacticPlayerInstruction.deleteMany({
+    where: {
+      tacticId: tactic.id,
+    },
+  });
+  if (profile.instructions.length > 0) {
+    await tx.tacticPlayerInstruction.createMany({
+      data: profile.instructions.map((instruction) => ({
+        marking: instruction.marking,
+        passes: instruction.passes,
+        playerId: instruction.playerId,
+        pressing: instruction.pressing,
+        runs: instruction.runs,
+        shooting: instruction.shooting,
+        support: instruction.support,
+        tacticId: tactic.id,
+      })),
+    });
+  }
+}
+
+function buildBotSlots(profile: ReturnType<typeof buildBotTacticProfile>) {
+  const playerBySlotKey = new Map(profile.slots.map((slot) => [slot.slotKey, slot.playerId ?? null]));
+
+  return formationSlots[profile.formation].map((slot) => ({
+    ...slot,
+    playerId: playerBySlotKey.get(slot.slotKey) ?? null,
+  }));
 }
 
 async function ensureFreePlayerPool(tx: TransactionClient, targetFreePlayers: number) {
-  const freePlayerCount = await tx.player.count({
+  const freePlayersByPosition = await tx.player.groupBy({
+    by: ['position'],
+    _count: {
+      _all: true,
+    },
     where: {
       clubId: null,
     },
   });
-  if (freePlayerCount >= targetFreePlayers) {
+  const freePlayerCount = freePlayersByPosition.reduce(
+    (total, positionGroup) => total + positionGroup._count._all,
+    0,
+  );
+  const currentCounts = new Map(
+    freePlayersByPosition.map((positionGroup) => [positionGroup.position, positionGroup._count._all]),
+  );
+  const hasEnoughPlayersForOneSquad = Object.entries(REQUIRED_FREE_PLAYERS_BY_POSITION).every(
+    ([position, requiredCount]) =>
+      (currentCounts.get(position as SquadPlayerPosition) ?? 0) >= requiredCount,
+  );
+
+  if (hasEnoughPlayersForOneSquad) {
     return;
   }
 
   const players = generatePlayerPool({
-    count: Math.max(targetFreePlayers - freePlayerCount, 0),
+    count: targetFreePlayers,
     seedKey: `north-africa-player-pool:${freePlayerCount}`,
   });
 

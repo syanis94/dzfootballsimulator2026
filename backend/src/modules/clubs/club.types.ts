@@ -3,10 +3,16 @@ export type Club = {
   city: string;
   createdAt: Date;
   crestId: string;
+  divisionId: string | null;
   homeKitId: string;
   id: string;
+  kind: 'BOT' | 'HUMAN';
   name: string;
+  needsInterview: boolean;
   ownerId: string | null;
+  previousBotName: string | null;
+  regionName: string | null;
+  sector: 'EST' | 'NORD' | 'OUEST' | 'SUD' | null;
   squadAverageOverall: number;
   stadiumName: string;
   teamOverall: number;

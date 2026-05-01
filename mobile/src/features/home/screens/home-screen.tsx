@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import {
   Activity,
@@ -14,16 +14,17 @@ import {
   Newspaper,
   RefreshCw,
   Shield,
-  Target,
   TrendingUp,
   Trophy,
   Users,
   WalletCards,
+  X,
 } from 'lucide-react-native';
-import { type PropsWithChildren } from 'react';
+import { type PropsWithChildren, useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,11 +38,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
+import { simulateNextMatch, type MatchSimulationResult } from '@/features/matches/api/matches-api';
+import { getMyDivisionNews, type LeagueNewsArticle } from '@/features/news/api/news-api';
+import { useLeagueNewsSocket } from '@/features/news/api/news-realtime';
 import { getMyTactic, type Tactic } from '@/features/tactics/api/tactics-api';
+import { MatchDetailsModal } from '@/features/competitions/screens/standings-screen';
 import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
+const firstSeasonMatchTimestamp = Date.UTC(2026, 4, 6, 19, 0, 0);
+const millisecondsPerDay = 24 * 60 * 60 * 1000;
+const firstHalfMatchdayCount = 13;
+const returnLegStartMatchday = firstHalfMatchdayCount + 1;
+const finalMatchday = firstHalfMatchdayCount * 2;
 
 type DashboardIcon = typeof Trophy;
 
@@ -80,12 +90,6 @@ const shortcuts: ShortcutItem[] = [
   { icon: Dumbbell, route: '/club', title: 'Entraînement' },
 ];
 
-const news = [
-  { icon: Trophy, text: 'Le club enchaîne une série positive' },
-  { icon: Target, text: 'Mahrez élu joueur du mois' },
-  { icon: Newspaper, text: "Deux jeunes prêts à intégrer l'équipe première" },
-];
-
 function textStyle(scale: GameScale, size: number, extra?: StyleProp<TextStyle>) {
   return [{ fontSize: scale.fs(size), lineHeight: scale.fs(size + 3) }, extra];
 }
@@ -110,24 +114,26 @@ function HudPanel({ children, scale, style, testID }: HudPanelProps) {
 
 export function buildHomeCalendarItems(matches: ScheduledMatch[]): CalendarItem[] {
   const sortedMatches = matches.slice().sort((left, right) => left.matchday - right.matchday);
-  const hasReturnLeg = sortedMatches.some((match) => match.matchday > 13);
-  const hasSeasonEnd = sortedMatches.some((match) => match.matchday >= 26);
+  const hasReturnLeg = sortedMatches.some((match) => match.matchday > firstHalfMatchdayCount);
+  const hasSeasonEnd = sortedMatches.some((match) => match.matchday >= finalMatchday);
   const items: CalendarItem[] = [];
+  let hasInsertedReturnBreak = false;
 
   for (const match of sortedMatches) {
-    if (match.matchday === 14 && hasReturnLeg) {
-      items.push(...createBreakItems(14, 3, 'mid-season'));
+    if (match.matchday === returnLegStartMatchday && hasReturnLeg && !hasInsertedReturnBreak) {
+      items.push(...createBreakItems(returnLegStartMatchday, 3, 'mid-season'));
+      hasInsertedReturnBreak = true;
     }
 
     items.push({
-      dayNumber: match.matchday <= 13 ? match.matchday : match.matchday + 3,
+      dayNumber: getDayNumberForMatchday(match.matchday),
       match,
       type: 'match',
     });
   }
 
   if (hasSeasonEnd) {
-    items.push(...createBreakItems(30, 10, 'season-end'));
+    items.push(...createBreakItems(getDayNumberForMatchday(finalMatchday) + 1, 10, 'season-end'));
   }
 
   return items;
@@ -139,6 +145,39 @@ function createBreakItems(startDay: number, count: number, prefix: string): Cale
     id: `${prefix}-${index + 1}`,
     type: 'break',
   }));
+}
+
+function getDayNumberForMatchday(matchday: number) {
+  return matchday <= firstHalfMatchdayCount ? matchday : matchday + 3;
+}
+
+function getCalendarDate(dayNumber: number, scheduledAt?: string | null) {
+  if (scheduledAt) {
+    const date = new Date(scheduledAt);
+    if (!Number.isNaN(date.getTime())) {
+      return date;
+    }
+  }
+
+  return new Date(firstSeasonMatchTimestamp + (dayNumber - 1) * millisecondsPerDay);
+}
+
+function formatCalendarDate(dayNumber: number, scheduledAt?: string | null) {
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'Africa/Algiers',
+    year: 'numeric',
+  }).format(getCalendarDate(dayNumber, scheduledAt));
+}
+
+function formatCalendarTime(dayNumber: number, scheduledAt?: string | null) {
+  return new Intl.DateTimeFormat('fr-FR', {
+    hour: '2-digit',
+    hour12: false,
+    minute: '2-digit',
+    timeZone: 'Africa/Algiers',
+  }).format(getCalendarDate(dayNumber, scheduledAt));
 }
 
 function getStartingElevenOverall(tactic: Tactic | undefined): string {
@@ -179,14 +218,66 @@ function createFallbackRankingRows(clubName: string) {
   return clubs.map((name, index) => ({
     clubName: name,
     isCurrent: name === clubName,
+    isPromotionZone: index < 3,
+    isRelegationZone: index >= clubs.length - 3,
     points: Math.max(12, 52 - index * 3),
     position: index + 1,
   }));
 }
 
+function mergeNewsArticles(
+  realtimeArticles: LeagueNewsArticle[],
+  serverArticles: LeagueNewsArticle[],
+) {
+  const seen = new Set<string>();
+
+  return [...realtimeArticles, ...serverArticles]
+    .filter((article) => {
+      if (seen.has(article.id)) {
+        return false;
+      }
+      seen.add(article.id);
+      return true;
+    })
+    .slice(0, 10)
+    .map((article) => ({
+      article,
+      icon: getNewsIcon(article.type),
+      text: article.title,
+    }));
+}
+
+function getNewsIcon(type: LeagueNewsArticle['type']) {
+  if (type === 'PLAYER_TOP_ASSIST' || type === 'PLAYER_TOP_SCORER' || type === 'PLAYER_MOTM') {
+    return Trophy;
+  }
+
+  return Newspaper;
+}
+
+function formatRecentForm(form: Array<'D' | 'N' | 'V'>) {
+  if (form.length === 0) {
+    return '-';
+  }
+
+  const wins = form.filter((result) => result === 'V').length;
+  const draws = form.filter((result) => result === 'N').length;
+  const losses = form.filter((result) => result === 'D').length;
+
+  return [
+    wins ? `${wins}V` : null,
+    draws ? `${draws}N` : null,
+    losses ? `${losses}D` : null,
+  ].filter(Boolean).join(' - ');
+}
+
 export function HomeScreen() {
   const scale = useGameScale();
   const queryClient = useQueryClient();
+  const [lastMatchResult, setLastMatchResult] = useState<MatchSimulationResult | null>(null);
+  const [realtimeNews, setRealtimeNews] = useState<LeagueNewsArticle[]>([]);
+  const [selectedArticle, setSelectedArticle] = useState<LeagueNewsArticle | null>(null);
+  const [selectedMatch, setSelectedMatch] = useState<{ dayNumber: number; match: ScheduledMatch } | null>(null);
   const { data, error, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ['my-club'],
     queryFn: getMyClub,
@@ -204,6 +295,15 @@ export function HomeScreen() {
   const club = data?.club;
   const mySeason = seasonData;
   const {
+    data: newsData,
+    isRefetching: isNewsRefetching,
+    refetch: refetchNews,
+  } = useQuery({
+    enabled: Boolean(club),
+    queryKey: ['my-division-news'],
+    queryFn: getMyDivisionNews,
+  });
+  const {
     data: tacticData,
     isRefetching: isTacticRefetching,
     refetch: refetchTactic,
@@ -212,6 +312,20 @@ export function HomeScreen() {
     queryKey: ['my-tactic'],
     queryFn: getMyTactic,
   });
+  const simulateMatchMutation = useMutation({
+    mutationFn: simulateNextMatch,
+    onSuccess: (result) => {
+      setLastMatchResult(result);
+      queryClient.invalidateQueries({ queryKey: ['my-season'] });
+      queryClient.invalidateQueries({ queryKey: ['my-division-news'] });
+    },
+  });
+  const handleRealtimeArticle = useCallback((article: LeagueNewsArticle) => {
+    setRealtimeNews((current) =>
+      [article, ...current.filter((item) => item.id !== article.id)].slice(0, 10),
+    );
+  }, []);
+  useLeagueNewsSocket(mySeason?.division.id, handleRealtimeArticle);
 
   const logout = async () => {
     await authTokenStorage.remove();
@@ -220,18 +334,23 @@ export function HomeScreen() {
   };
 
   const refreshDashboard = () => {
+    setLastMatchResult(null);
     refetch();
     refetchSeason();
     if (club) {
       refetchTactic();
+      refetchNews();
     }
   };
+  const newsRows = mergeNewsArticles(realtimeNews, newsData?.articles ?? []);
 
   const rankingRows =
     mySeason?.standings.length && mySeason.standings.length > 0
       ? mySeason.standings.slice(0, 14).map((standing) => ({
           clubName: standing.clubName,
-          isCurrent: standing.clubId === club?.id || standing.clubName === club?.name,
+          isCurrent: standing.isCurrentUserClub || standing.clubId === club?.id || standing.clubName === club?.name,
+          isPromotionZone: standing.isPromotionZone,
+          isRelegationZone: standing.isRelegationZone,
           points: standing.points,
           position: standing.position,
         }))
@@ -240,14 +359,25 @@ export function HomeScreen() {
   const clubName = club?.name ?? 'Bejaia FC';
   const divisionName = mySeason?.division.name ?? 'Ligue 1 Algérie';
   const seasonName = mySeason?.season.name ?? 'Saison 2026';
-  const scheduledMatches =
-    mySeason?.scheduledMatches.length && mySeason.scheduledMatches.length > 0
-      ? mySeason.scheduledMatches
-      : mySeason?.nextMatch
-        ? [mySeason.nextMatch]
-        : [];
+  const recentForm = mySeason?.recentForm.length ? mySeason.recentForm : [];
+  const recentFormLabel = formatRecentForm(recentForm);
+  const teamScheduledMatches =
+    mySeason?.scheduledMatches.filter(
+      (match) =>
+        match.isCurrentUserMatch ||
+        match.homeClubId === club?.id ||
+        match.awayClubId === club?.id ||
+        match.homeClubName === clubName ||
+        match.awayClubName === clubName,
+    ) ?? [];
+  const scheduledMatches = teamScheduledMatches.length > 0
+    ? teamScheduledMatches
+    : mySeason?.nextMatch
+      ? [mySeason.nextMatch]
+      : [];
   const calendarItems = buildHomeCalendarItems(scheduledMatches);
   const startingElevenOverall = getStartingElevenOverall(tacticData?.tactic);
+  const canSimulateNextMatch = Boolean(mySeason?.nextMatch) && !simulateMatchMutation.isPending;
 
   return (
     <ImageBackground
@@ -320,7 +450,7 @@ export function HomeScreen() {
                 <View style={[styles.headerStats, { gap: scale.s(4) }]}>
                   <MetricBox icon={WalletCards} label="Budget" scale={scale} value="42,5 M DZD" />
                   <MetricBox icon={Shield} label="Note XI" scale={scale} value={startingElevenOverall} />
-                  <MetricBox icon={TrendingUp} label="Forme" scale={scale} value="4V - 1N" />
+                  <MetricBox icon={TrendingUp} label="Forme" scale={scale} value={recentFormLabel} />
                 </View>
               </HudPanel>
 
@@ -328,7 +458,7 @@ export function HomeScreen() {
                 <View style={[styles.leftColumn, { gap: scale.s(4), width: '36.5%' }]}>
                   <HudPanel
                     scale={scale}
-                    style={[styles.nextMatchPanel, { flex: 0, height: scale.s(90) }]}
+                    style={[styles.nextMatchPanel, { flex: 0, height: scale.s(106) }]}
                     testID="home-next-match-panel">
                     <PanelTitle icon={CalendarDays} scale={scale} tag={divisionName} title="Prochain match" />
                     {seasonError ? (
@@ -337,14 +467,29 @@ export function HomeScreen() {
                       <ActivityIndicator color="#8DFF1A" size="small" />
                     ) : (
                       <View style={[styles.matchContent, { gap: scale.s(3) }]}>
-                        <View
-                          style={[
+                        <Pressable
+                          accessibilityLabel={`Ouvrir fiche match ${
+                            mySeason?.nextMatch
+                              ? `${mySeason.nextMatch.homeClubName} - ${mySeason.nextMatch.awayClubName}`
+                              : `${clubName} - Alger United`
+                          }`}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            if (mySeason?.nextMatch) {
+                              setSelectedMatch({
+                                dayNumber: getDayNumberForMatchday(mySeason.nextMatch.matchday),
+                                match: mySeason.nextMatch,
+                              });
+                            }
+                          }}
+                          style={({ pressed }) => [
                             styles.versusCard,
                             {
                               flex: 0,
                               height: scale.s(42),
                               paddingHorizontal: scale.s(5),
                             },
+                            pressed && styles.pressedSoft,
                           ]}>
                           <TeamBlock name={mySeason?.nextMatch?.homeClubName ?? clubName} scale={scale} />
                           <View style={styles.matchCenter}>
@@ -362,14 +507,33 @@ export function HomeScreen() {
                             </AppText>
                           </View>
                           <TeamBlock away name={mySeason?.nextMatch?.awayClubName ?? 'Alger United'} scale={scale} />
-                        </View>
+                        </Pressable>
                       </View>
                     )}
 
                     <View style={[styles.matchActions, { gap: scale.s(5) }]}>
-                      <ActionButton icon={CirclePlay} label="Match" primary scale={scale} />
-                      <ActionButton icon={ChartNoAxesCombined} label="Classement" scale={scale} />
+                      <ActionButton
+                        disabled={!canSimulateNextMatch}
+                        icon={CirclePlay}
+                        label={simulateMatchMutation.isPending ? 'Simulation...' : 'Simuler prochain match'}
+                        onPress={() => simulateMatchMutation.mutate()}
+                        primary
+                        scale={scale}
+                      />
+                      <ActionButton
+                        icon={ChartNoAxesCombined}
+                        label="Classement"
+                        onPress={() => router.push('/standings')}
+                        scale={scale}
+                      />
                     </View>
+                    {lastMatchResult ? (
+                      <SimulationResultStrip result={lastMatchResult} scale={scale} />
+                    ) : simulateMatchMutation.error ? (
+                      <AppText numberOfLines={1} style={textStyle(scale, 7, styles.errorText)}>
+                        Simulation impossible.
+                      </AppText>
+                    ) : null}
                   </HudPanel>
 
                   <HudPanel
@@ -394,6 +558,8 @@ export function HomeScreen() {
                           style={[
                             styles.tableRow,
                             { minHeight: scale.s(12), paddingHorizontal: scale.s(4) },
+                            row.isPromotionZone && styles.tableRowPromotion,
+                            row.isRelegationZone && styles.tableRowRelegation,
                             row.isCurrent && styles.tableRowCurrent,
                           ]}>
                           <AppText style={textStyle(scale, 8, [styles.tablePos, row.isCurrent && styles.currentText])}>
@@ -413,18 +579,22 @@ export function HomeScreen() {
                       <Activity color="#EAF3FF" size={scale.s(10)} strokeWidth={2.5} />
                       <AppText style={textStyle(scale, 10, styles.panelTitle)}>Forme récente</AppText>
                     </View>
-                    {['V', 'V', 'N', 'V', 'D'].map((result, index) => (
-                      <View
-                        key={`${result}-${index}`}
-                        style={[
-                          styles.formBubble,
-                          { height: scale.s(14), width: scale.s(14) },
-                          result === 'D' && styles.formBubbleLoss,
-                          result === 'N' && styles.formBubbleDraw,
-                        ]}>
-                        <AppText style={textStyle(scale, 10, styles.formBubbleText)}>{result}</AppText>
-                      </View>
-                    ))}
+                    {recentForm.length > 0 ? (
+                      recentForm.map((result, index) => (
+                        <View
+                          key={`${result}-${index}`}
+                          style={[
+                            styles.formBubble,
+                            { height: scale.s(14), width: scale.s(14) },
+                            result === 'D' && styles.formBubbleLoss,
+                            result === 'N' && styles.formBubbleDraw,
+                          ]}>
+                          <AppText style={textStyle(scale, 10, styles.formBubbleText)}>{result}</AppText>
+                        </View>
+                      ))
+                    ) : (
+                      <AppText style={textStyle(scale, 8, styles.mutedText)}>Aucun match joué</AppText>
+                    )}
                   </HudPanel>
                 </View>
 
@@ -445,7 +615,7 @@ export function HomeScreen() {
 
                   <View style={[styles.infoGrid, { gap: scale.s(5) }]}>
                     <HudPanel scale={scale} style={styles.infoPanel}>
-                      <PanelTitle icon={CalendarDays} scale={scale} tag={divisionName} title="Calendrier" />
+                      <PanelTitle icon={CalendarDays} scale={scale} tag={clubName} title="Calendrier équipe" />
                       {seasonError ? (
                         <AppText style={textStyle(scale, 9, styles.errorText)}>Calendrier indisponible.</AppText>
                       ) : isSeasonLoading ? (
@@ -459,7 +629,12 @@ export function HomeScreen() {
                           testID="home-calendar-scroll">
                           {calendarItems.map((item) =>
                             item.type === 'match' ? (
-                              <CalendarMatchRow key={item.match.id} item={item} scale={scale} />
+                              <CalendarMatchRow
+                                key={item.match.id}
+                                item={item}
+                                onOpen={() => setSelectedMatch({ dayNumber: item.dayNumber, match: item.match })}
+                                scale={scale}
+                              />
                             ) : (
                               <CalendarBreakRow key={item.id} item={item} scale={scale} />
                             ),
@@ -475,19 +650,38 @@ export function HomeScreen() {
                         <Newspaper color="#EAF3FF" size={scale.s(12)} strokeWidth={2.5} />
                         <AppText style={textStyle(scale, 11, styles.panelTitle)}>Actualités</AppText>
                       </View>
-                      {news.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <View key={item.text} style={[styles.newsRow, { gap: scale.s(4), minHeight: scale.s(17), paddingHorizontal: scale.s(5) }]}>
-                            <View style={[styles.newsIcon, { height: scale.s(15), width: scale.s(15) }]}>
-                              <Icon color="#8DFF1A" size={scale.s(9)} strokeWidth={2.5} />
-                            </View>
-                            <AppText numberOfLines={1} style={textStyle(scale, 7, styles.newsText)}>
-                              {item.text}
-                            </AppText>
-                          </View>
-                        );
-                      })}
+                      {newsRows.length > 0 ? (
+                        <ScrollView
+                          nestedScrollEnabled
+                          showsVerticalScrollIndicator={false}
+                          style={styles.newsScroll}
+                          testID="home-news-scroll">
+                          {newsRows.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                              <Pressable
+                                accessibilityLabel={`Ouvrir article ${item.text}`}
+                                accessibilityRole="button"
+                                key={item.article.id}
+                                onPress={() => setSelectedArticle(item.article)}
+                                style={({ pressed }) => [
+                                  styles.newsRow,
+                                  { gap: scale.s(4), minHeight: scale.s(17), paddingHorizontal: scale.s(5) },
+                                  pressed && styles.pressedSoft,
+                                ]}>
+                                <View style={[styles.newsIcon, { height: scale.s(15), width: scale.s(15) }]}>
+                                  <Icon color="#8DFF1A" size={scale.s(9)} strokeWidth={2.5} />
+                                </View>
+                                <AppText numberOfLines={1} style={textStyle(scale, 7, styles.newsText)}>
+                                  {item.text}
+                                </AppText>
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+                      ) : (
+                        <AppText style={textStyle(scale, 8, styles.mutedText)}>Aucune actualité.</AppText>
+                      )}
                     </HudPanel>
                   </View>
                 </View>
@@ -499,11 +693,18 @@ export function HomeScreen() {
             </HudPanel>
           )}
 
-          {(isRefetching || isSeasonRefetching || isTacticRefetching) && (
+          {(isRefetching || isSeasonRefetching || isTacticRefetching || isNewsRefetching) && (
             <AppText style={textStyle(scale, 9, styles.syncText)}>Synchronisation...</AppText>
           )}
         </View>
       </SafeAreaView>
+      <ArticleModal article={selectedArticle} onClose={() => setSelectedArticle(null)} scale={scale} />
+      <MatchDetailsModal
+        divisionName={divisionName}
+        match={selectedMatch?.match ?? null}
+        onClose={() => setSelectedMatch(null)}
+        scale={scale}
+      />
     </ImageBackground>
   );
 }
@@ -595,13 +796,17 @@ function TeamBlock({ away = false, name, scale }: { away?: boolean; name: string
 }
 
 function ActionButton({
+  disabled,
   icon: Icon,
   label,
+  onPress,
   primary = false,
   scale,
 }: {
+  disabled?: boolean;
   icon: DashboardIcon;
   label: string;
+  onPress?: () => void;
   primary?: boolean;
   scale: GameScale;
 }) {
@@ -609,10 +814,12 @@ function ActionButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={() => router.push(label === 'Jouer le match' ? '/match' : '/match')}
+      disabled={disabled}
+      onPress={onPress ?? (() => router.push('/match'))}
       style={({ pressed }) => [
         primary ? styles.primaryAction : styles.secondaryAction,
         { gap: scale.s(3), minHeight: scale.s(19) },
+        disabled && styles.disabledAction,
         pressed && styles.pressed,
       ]}>
       <Icon color="#FFFFFF" size={scale.s(9)} strokeWidth={2.5} />
@@ -623,18 +830,340 @@ function ActionButton({
   );
 }
 
-function CalendarMatchRow({ item, scale }: { item: Extract<CalendarItem, { type: 'match' }>; scale: GameScale }) {
-  const { match } = item;
+function SimulationResultStrip({ result, scale }: { result: MatchSimulationResult; scale: GameScale }) {
+  return (
+    <View
+      testID="home-simulation-result"
+      style={[styles.simulationResult, { paddingHorizontal: scale.s(5), paddingVertical: scale.s(3) }]}>
+      <AppText style={textStyle(scale, 8, styles.simulationScore)}>
+        Résultat {result.score.home} - {result.score.away}
+      </AppText>
+      <AppText numberOfLines={1} style={textStyle(scale, 7, styles.simulationStats)}>
+        xG {result.stats.home.xG.toFixed(1)} - {result.stats.away.xG.toFixed(1)} • Tirs{' '}
+        {result.stats.home.shots} - {result.stats.away.shots} • Poss. {result.stats.home.possession}%
+      </AppText>
+    </View>
+  );
+}
+
+function ArticleModal({
+  article,
+  onClose,
+  scale,
+}: {
+  article: LeagueNewsArticle | null;
+  onClose: () => void;
+  scale: GameScale;
+}) {
+  return (
+    <Modal animationType="fade" transparent visible={Boolean(article)} onRequestClose={onClose}>
+      <View style={styles.modalBackdrop}>
+        {article ? (
+          <View testID="home-article-modal" style={[styles.modalCard, { maxWidth: scale.s(430), padding: scale.s(10) }]}>
+            <View style={styles.modalHeader}>
+              <View style={[styles.panelTitleGroup, { gap: scale.s(6) }]}>
+                <Newspaper color="#8DFF1A" size={scale.s(15)} strokeWidth={2.5} />
+                <View>
+                  <AppText style={textStyle(scale, 13, styles.modalTitle)}>Article El Heddaf</AppText>
+                  <AppText style={textStyle(scale, 8, styles.modalSubtitle)}>
+                    {article.source} • {formatArticleDate(article.createdAt)}
+                  </AppText>
+                </View>
+              </View>
+              <Pressable accessibilityLabel="Fermer article" accessibilityRole="button" onPress={onClose} style={styles.modalCloseButton}>
+                <X color="#EAF3FF" size={scale.s(14)} strokeWidth={2.6} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll}>
+              <AppText style={textStyle(scale, 14, styles.modalArticleTitle)}>{article.title}</AppText>
+              <AppText style={textStyle(scale, 9, styles.modalArticleSummary)}>{article.summary}</AppText>
+              <AppText style={textStyle(scale, 10, styles.modalArticleBody)}>{article.body}</AppText>
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
+  );
+}
+
+function MatchSheetModal({
+  dayNumber,
+  divisionName,
+  match,
+  onClose,
+  scale,
+  stadiumName,
+}: {
+  dayNumber: number;
+  divisionName: string;
+  match: ScheduledMatch | null;
+  onClose: () => void;
+  scale: GameScale;
+  stadiumName: string;
+}) {
+  const played = match ? isMatchPlayed(match) : false;
 
   return (
-    <View style={[styles.calendarRow, { gap: scale.s(4), minHeight: scale.s(17), paddingHorizontal: scale.s(5) }]}>
-      <View style={[styles.calendarBadge, { minHeight: scale.s(15), width: scale.s(34) }]}>
+    <Modal animationType="fade" transparent visible={Boolean(match)} onRequestClose={onClose}>
+      <View style={styles.modalBackdrop}>
+        {match ? (
+          <View testID="home-match-modal" style={[styles.matchSheetModal, { padding: scale.s(9) }]}>
+            <View style={[styles.matchSheetTopbar, { marginBottom: scale.s(7) }]}>
+              <View>
+                <AppText style={textStyle(scale, 13, styles.modalTitle)}>Fiche de match</AppText>
+                <AppText numberOfLines={1} style={textStyle(scale, 8, styles.modalSubtitle)}>
+                  {divisionName}
+                </AppText>
+              </View>
+              <Pressable accessibilityLabel="Fermer fiche match" accessibilityRole="button" onPress={onClose} style={styles.modalCloseButton}>
+                <X color="#EAF3FF" size={scale.s(14)} strokeWidth={2.6} />
+              </Pressable>
+            </View>
+
+            <View style={[styles.matchSheetHero, { gap: scale.s(8), padding: scale.s(8) }]}>
+              <MatchSheetTeam
+                managerName={match.homeManagerName}
+                name={match.homeClubName}
+                overall={match.homeTeamOverall}
+                scale={scale}
+              />
+              <View style={styles.matchSheetScoreColumn}>
+                <View style={[styles.matchSheetScorePill, { paddingHorizontal: scale.s(12), paddingVertical: scale.s(5) }]}>
+                  <AppText style={textStyle(scale, played ? 18 : 15, styles.matchSheetScoreText)}>
+                    {formatHomeMatchScore(match)}
+                  </AppText>
+                </View>
+                <AppText style={textStyle(scale, 7, styles.matchSheetStatus)}>{played ? 'Terminé' : 'Avant-match'}</AppText>
+              </View>
+              <MatchSheetTeam
+                align="right"
+                managerName={match.awayManagerName}
+                name={match.awayClubName}
+                overall={match.awayTeamOverall}
+                scale={scale}
+              />
+            </View>
+
+            <View style={[styles.modalMetaGrid, { gap: scale.s(5), marginTop: scale.s(7) }]}>
+              <MetaBox label="Rencontre" scale={scale} value={`${match.homeClubName} - ${match.awayClubName}`} />
+              <MetaBox label="Journée" scale={scale} value={`Journée ${match.matchday}`} />
+              <MetaBox label="Date" scale={scale} value={formatCalendarDate(dayNumber, match.scheduledAt)} />
+              <MetaBox label="Heure" scale={scale} value={formatCalendarTime(dayNumber, match.scheduledAt)} />
+              <MetaBox label="Stade" scale={scale} value={stadiumName} />
+              <MetaBox label="Statut" scale={scale} value={played ? 'Match joué' : 'Programmé'} />
+            </View>
+
+            <ScrollView
+              contentContainerStyle={{ gap: scale.s(7), paddingTop: scale.s(7) }}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+              style={styles.matchSheetScroll}>
+              <View style={styles.matchSheetSection}>
+                <View style={[styles.panelTitleGroup, { gap: scale.s(5), marginBottom: scale.s(5) }]}>
+                  <Activity color="#8DFF1A" size={scale.s(11)} strokeWidth={2.5} />
+                  <AppText style={textStyle(scale, 10, styles.panelTitle)}>Statistiques</AppText>
+                </View>
+                {match.stats ? (
+                  <View style={styles.matchSheetStatsGrid}>
+                    <MatchStatPill away={match.stats.away.possession} home={match.stats.home.possession} label="Possession" scale={scale} suffix="%" />
+                    <MatchStatPill away={match.stats.away.shots} home={match.stats.home.shots} label="Tirs" scale={scale} />
+                    <MatchStatPill away={match.stats.away.shotsOnTarget} home={match.stats.home.shotsOnTarget} label="Cadrés" scale={scale} />
+                    <MatchStatPill away={match.stats.away.xG} home={match.stats.home.xG} label="xG" scale={scale} />
+                  </View>
+                ) : (
+                  <AppText style={textStyle(scale, 8, styles.mutedText)}>Les statistiques seront disponibles après la simulation.</AppText>
+                )}
+              </View>
+
+              <View style={styles.matchSheetSection}>
+                <View style={[styles.panelTitleGroup, { gap: scale.s(5), marginBottom: scale.s(5) }]}>
+                  <Users color="#8DFF1A" size={scale.s(11)} strokeWidth={2.5} />
+                  <AppText style={textStyle(scale, 10, styles.panelTitle)}>Compositions probables</AppText>
+                </View>
+                <View style={[styles.matchSheetLineups, { gap: scale.s(6) }]}>
+                  <MatchLineupPreview players={match.homeStarters} scale={scale} teamName={match.homeClubName} />
+                  <MatchLineupPreview players={match.awayStarters} scale={scale} teamName={match.awayClubName} />
+                </View>
+              </View>
+
+              <View style={styles.matchSheetSection}>
+                <View style={[styles.panelTitleGroup, { gap: scale.s(5), marginBottom: scale.s(5) }]}>
+                  <Newspaper color="#8DFF1A" size={scale.s(11)} strokeWidth={2.5} />
+                  <AppText style={textStyle(scale, 10, styles.panelTitle)}>Résumé</AppText>
+                </View>
+                {match.summaryEvents.length > 0 ? (
+                  match.summaryEvents.slice(0, 5).map((event, index) => (
+                    <AppText key={`${match.id}-summary-${event.minute}-${index}`} style={textStyle(scale, 8, styles.matchSheetSummaryText)}>
+                      {event.minute}' {event.description}
+                    </AppText>
+                  ))
+                ) : (
+                  <AppText style={textStyle(scale, 8, styles.mutedText)}>Aucun fait de match enregistré pour le moment.</AppText>
+                )}
+              </View>
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
+  );
+}
+
+function MatchSheetTeam({
+  align = 'left',
+  managerName,
+  name,
+  overall,
+  scale,
+}: {
+  align?: 'left' | 'right';
+  managerName: string | null;
+  name: string;
+  overall: number;
+  scale: GameScale;
+}) {
+  return (
+    <View style={[styles.matchSheetTeam, align === 'right' && styles.matchSheetTeamRight]}>
+      <View style={[styles.matchSheetCrest, { height: scale.s(28), width: scale.s(28) }]}>
+        <Shield color="#8DFF1A" size={scale.s(15)} strokeWidth={2.5} />
+      </View>
+      <View style={styles.matchSheetTeamText}>
+        <AppText numberOfLines={1} style={textStyle(scale, 10, styles.matchSheetTeamName)}>
+          {name}
+        </AppText>
+        <AppText numberOfLines={1} style={textStyle(scale, 7, styles.matchSheetManager)}>
+          Manager : {managerName ?? 'Non défini'}
+        </AppText>
+        <AppText style={textStyle(scale, 7, styles.matchSheetOverall)}>GEN {overall}</AppText>
+      </View>
+    </View>
+  );
+}
+
+function MatchStatPill({
+  away,
+  home,
+  label,
+  scale,
+  suffix = '',
+}: {
+  away: number;
+  home: number;
+  label: string;
+  scale: GameScale;
+  suffix?: string;
+}) {
+  return (
+    <View style={styles.matchStatPill}>
+      <AppText style={textStyle(scale, 8, styles.matchStatValue)}>{home}{suffix}</AppText>
+      <AppText style={textStyle(scale, 7, styles.matchStatLabel)}>{label}</AppText>
+      <AppText style={textStyle(scale, 8, styles.matchStatValue)}>{away}{suffix}</AppText>
+    </View>
+  );
+}
+
+function MatchLineupPreview({
+  players,
+  scale,
+  teamName,
+}: {
+  players: ScheduledMatch['homeStarters'];
+  scale: GameScale;
+  teamName: string;
+}) {
+  return (
+    <View style={styles.matchLineupPreview}>
+      <AppText numberOfLines={1} style={textStyle(scale, 8, styles.matchLineupTitle)}>
+        {teamName}
+      </AppText>
+      {players.length > 0 ? (
+        players.slice(0, 6).map((player) => (
+          <View key={player.id} style={styles.matchLineupRow}>
+            <AppText style={textStyle(scale, 7, styles.matchLineupNumber)}>{player.jerseyNumber ?? '-'}</AppText>
+            <AppText numberOfLines={1} style={textStyle(scale, 7, styles.matchLineupName)}>{player.displayName}</AppText>
+            <AppText style={textStyle(scale, 7, styles.matchLineupOverall)}>{player.overall}</AppText>
+          </View>
+        ))
+      ) : (
+        <AppText style={textStyle(scale, 8, styles.mutedText)}>Non publiée</AppText>
+      )}
+    </View>
+  );
+}
+
+function isMatchPlayed(match: ScheduledMatch) {
+  return match.status === 'PLAYED' && match.homeScore !== null && match.awayScore !== null;
+}
+
+function formatHomeMatchScore(match: ScheduledMatch) {
+  return isMatchPlayed(match) ? `${match.homeScore} - ${match.awayScore}` : 'VS';
+}
+
+function MetaBox({ label, scale, value }: { label: string; scale: GameScale; value: string }) {
+  return (
+    <View style={[styles.modalMetaBox, { minHeight: scale.s(34), padding: scale.s(6) }]}>
+      <AppText style={textStyle(scale, 7, styles.modalMetaLabel)}>{label}</AppText>
+      <AppText numberOfLines={2} style={textStyle(scale, 9, styles.modalMetaValue)}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
+function formatArticleDate(createdAt: string) {
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) {
+    return 'Date inconnue';
+  }
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    month: 'long',
+    timeZone: 'Africa/Algiers',
+    year: 'numeric',
+  }).format(date);
+}
+
+function CalendarMatchRow({
+  item,
+  onOpen,
+  scale,
+}: {
+  item: Extract<CalendarItem, { type: 'match' }>;
+  onOpen: () => void;
+  scale: GameScale;
+}) {
+  const { match } = item;
+  const matchDate = formatCalendarDate(item.dayNumber, match.scheduledAt);
+  const matchTime = formatCalendarTime(item.dayNumber, match.scheduledAt);
+
+  return (
+    <Pressable
+      accessibilityLabel={`Ouvrir fiche calendrier ${match.homeClubName} - ${match.awayClubName}`}
+      accessibilityRole="button"
+      onPress={onOpen}
+      style={({ pressed }) => [
+        styles.calendarRow,
+        { gap: scale.s(4), minHeight: scale.s(27), paddingHorizontal: scale.s(5) },
+        pressed && styles.pressedSoft,
+      ]}>
+      <View style={[styles.calendarBadge, { minHeight: scale.s(20), width: scale.s(34) }]}>
         <AppText style={textStyle(scale, 6, styles.calendarBadgeText)}>Jour {item.dayNumber}</AppText>
       </View>
       <View style={styles.calendarBody}>
         <AppText numberOfLines={1} style={textStyle(scale, 7, styles.calendarTeams)}>
           {match.homeClubName} - {match.awayClubName}
         </AppText>
+        <View style={styles.calendarMetaRow}>
+          <AppText numberOfLines={1} style={textStyle(scale, 6, styles.calendarStatus)}>
+            {matchDate}
+          </AppText>
+          <AppText numberOfLines={1} style={textStyle(scale, 6, styles.calendarTime)}>
+            {matchTime}
+          </AppText>
+        </View>
         <View style={styles.calendarMetaRow}>
           <AppText numberOfLines={1} style={textStyle(scale, 6, styles.calendarStatus)}>
             Journée {match.matchday}
@@ -644,23 +1173,30 @@ function CalendarMatchRow({ item, scale }: { item: Extract<CalendarItem, { type:
           </AppText>
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 function CalendarBreakRow({ item, scale }: { item: Extract<CalendarItem, { type: 'break' }>; scale: GameScale }) {
+  const breakDate = formatCalendarDate(item.dayNumber);
+
   return (
-    <View style={[styles.calendarRow, styles.calendarBreakRow, { gap: scale.s(4), minHeight: scale.s(17), paddingHorizontal: scale.s(5) }]}>
-      <View style={[styles.calendarBadge, styles.calendarBreakBadge, { minHeight: scale.s(15), width: scale.s(34) }]}>
+    <View style={[styles.calendarRow, styles.calendarBreakRow, { gap: scale.s(4), minHeight: scale.s(24), paddingHorizontal: scale.s(5) }]}>
+      <View style={[styles.calendarBadge, styles.calendarBreakBadge, { minHeight: scale.s(18), width: scale.s(34) }]}>
         <AppText style={textStyle(scale, 6, styles.calendarBadgeText)}>Jour {item.dayNumber}</AppText>
       </View>
       <View style={styles.calendarBody}>
         <AppText numberOfLines={1} style={textStyle(scale, 7, styles.calendarTeams)}>
           Vacances
         </AppText>
-        <AppText numberOfLines={1} style={textStyle(scale, 6, styles.calendarStatusStrong)}>
-          Recrutement ouvert
-        </AppText>
+        <View style={styles.calendarMetaRow}>
+          <AppText numberOfLines={1} style={textStyle(scale, 6, styles.calendarStatus)}>
+            {breakDate}
+          </AppText>
+          <AppText numberOfLines={1} style={textStyle(scale, 6, styles.calendarStatusStrong)}>
+            Recrutement ouvert
+          </AppText>
+        </View>
       </View>
     </View>
   );
@@ -764,6 +1300,10 @@ const styles = StyleSheet.create({
   calendarTeams: {
     color: '#EAF3FF',
     fontWeight: '800',
+  },
+  calendarTime: {
+    color: '#FFFFFF',
+    fontWeight: '900',
   },
   content: {
     height: '100%',
@@ -937,6 +1477,256 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     textTransform: 'uppercase',
   },
+  modalArticleBody: {
+    color: '#EAF3FF',
+    fontWeight: '700',
+  },
+  modalArticleSummary: {
+    color: '#B8FF36',
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  modalArticleTitle: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    marginBottom: 6,
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,5,15,0.64)',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    backgroundColor: 'rgba(3,19,34,0.96)',
+    borderColor: 'rgba(120,210,255,0.42)',
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 8,
+    maxHeight: '82%',
+    width: '100%',
+  },
+  modalCloseButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.9)',
+    borderColor: 'rgba(232,243,255,0.35)',
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 28,
+    justifyContent: 'center',
+    width: 28,
+  },
+  modalHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  modalMetaBox: {
+    backgroundColor: 'rgba(8,30,50,0.78)',
+    borderColor: 'rgba(120,210,255,0.22)',
+    borderRadius: 6,
+    borderWidth: 1,
+    flexBasis: '48%',
+    flexGrow: 1,
+  },
+  modalMetaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  modalMetaLabel: {
+    color: '#AFC7D8',
+    fontWeight: '800',
+    textTransform: 'uppercase',
+  },
+  modalMetaValue: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
+  modalScroll: {
+    maxHeight: 230,
+  },
+  modalSubtitle: {
+    color: '#AFC7D8',
+    fontWeight: '800',
+  },
+  modalTitle: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
+  matchLineupName: {
+    color: '#EAF3FF',
+    flex: 1,
+    fontWeight: '800',
+  },
+  matchLineupNumber: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textAlign: 'center',
+    width: 18,
+  },
+  matchLineupOverall: {
+    color: '#F7D57A',
+    fontWeight: '900',
+    textAlign: 'right',
+    width: 22,
+  },
+  matchLineupPreview: {
+    backgroundColor: 'rgba(2,20,35,0.58)',
+    borderColor: 'rgba(120,210,255,0.16)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flex: 1,
+    minWidth: 0,
+    padding: 5,
+  },
+  matchLineupRow: {
+    alignItems: 'center',
+    borderBottomColor: 'rgba(120,210,255,0.1)',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    gap: 3,
+    minHeight: 17,
+  },
+  matchLineupTitle: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    marginBottom: 3,
+  },
+  matchSheetCrest: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,255,26,0.1)',
+    borderColor: 'rgba(141,255,26,0.48)',
+    borderRadius: 7,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  matchSheetHero: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(1,12,23,0.84)',
+    borderColor: 'rgba(141,255,26,0.28)',
+    borderRadius: 9,
+    borderWidth: 1,
+    flexDirection: 'row',
+  },
+  matchSheetLineups: {
+    flexDirection: 'row',
+  },
+  matchSheetManager: {
+    color: '#AFC7D8',
+    fontWeight: '800',
+  },
+  matchSheetModal: {
+    backgroundColor: 'rgba(3,19,34,0.98)',
+    borderColor: 'rgba(141,255,26,0.48)',
+    borderRadius: 10,
+    borderWidth: 1,
+    maxHeight: '90%',
+    width: '88%',
+  },
+  matchSheetOverall: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+  },
+  matchSheetScore: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,255,26,0.09)',
+    borderColor: 'rgba(141,255,26,0.24)',
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 3,
+  },
+  matchSheetStatus: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  matchSheetScoreColumn: {
+    alignItems: 'center',
+    width: 82,
+  },
+  matchSheetScorePill: {
+    backgroundColor: 'rgba(141,255,26,0.14)',
+    borderColor: '#8DFF1A',
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  matchSheetScoreText: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  matchSheetScroll: {
+    maxHeight: 148,
+  },
+  matchSheetSection: {
+    backgroundColor: 'rgba(8,30,50,0.5)',
+    borderColor: 'rgba(120,210,255,0.14)',
+    borderRadius: 8,
+    borderWidth: 1,
+    padding: 6,
+  },
+  matchSheetStatsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  matchSheetSummaryText: {
+    color: '#EAF3FF',
+    fontWeight: '800',
+  },
+  matchSheetTeam: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: 5,
+    minWidth: 0,
+  },
+  matchSheetTeamName: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
+  matchSheetTeamRight: {
+    flexDirection: 'row-reverse',
+  },
+  matchSheetTeamText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  matchSheetTeams: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  matchSheetTopbar: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  matchStatLabel: {
+    color: '#AFC7D8',
+    flex: 1,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  matchStatPill: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(2,20,35,0.58)',
+    borderColor: 'rgba(120,210,255,0.16)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flexBasis: '48%',
+    flexDirection: 'row',
+    flexGrow: 1,
+    minHeight: 21,
+    paddingHorizontal: 5,
+  },
+  matchStatValue: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textAlign: 'center',
+    width: 30,
+  },
   mutedText: {
     color: '#AFC7D8',
     fontWeight: '700',
@@ -956,6 +1746,10 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 1,
     flexDirection: 'row',
+  },
+  newsScroll: {
+    flex: 1,
+    minHeight: 0,
   },
   newsText: {
     color: '#EAF3FF',
@@ -1020,6 +1814,9 @@ const styles = StyleSheet.create({
   pressedSoft: {
     opacity: 0.72,
   },
+  disabledAction: {
+    opacity: 0.48,
+  },
   primaryAction: {
     alignItems: 'center',
     backgroundColor: '#68C92D',
@@ -1067,6 +1864,23 @@ const styles = StyleSheet.create({
   secondaryActionText: {
     color: '#EAF3FF',
     fontWeight: '900',
+  },
+  simulationResult: {
+    backgroundColor: 'rgba(141,255,26,0.1)',
+    borderColor: 'rgba(141,255,26,0.28)',
+    borderRadius: 6,
+    borderWidth: 1,
+    gap: 1,
+  },
+  simulationScore: {
+    color: '#8DFF1A',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  simulationStats: {
+    color: '#DDE8F4',
+    fontWeight: '800',
+    textAlign: 'center',
   },
   shortcutButton: {
     alignItems: 'center',
@@ -1153,6 +1967,16 @@ const styles = StyleSheet.create({
     borderColor: '#8DFF1A',
     borderRadius: 6,
     borderWidth: 1,
+  },
+  tableRowPromotion: {
+    backgroundColor: 'rgba(42,183,79,0.13)',
+    borderLeftColor: '#8DFF1A',
+    borderLeftWidth: 2,
+  },
+  tableRowRelegation: {
+    backgroundColor: 'rgba(255,77,61,0.13)',
+    borderLeftColor: '#FF4D3D',
+    borderLeftWidth: 2,
   },
   teamBlock: {
     alignItems: 'center',

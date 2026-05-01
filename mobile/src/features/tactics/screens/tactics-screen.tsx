@@ -31,6 +31,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import {
   getMyTactic,
@@ -70,6 +71,11 @@ type PlayerDragSource =
 
 type PlayerFitTone = 'good' | 'warning' | 'danger';
 type PlayerRoleKey = 'C' | 'CFL' | 'CFP' | 'COR' | 'PEN';
+type TacticPlayerAttributes = NonNullable<TacticPlayer['attributes']>;
+type TacticAttributeGroup = {
+  lines: { label: string; value: number }[];
+  title: string;
+};
 
 const formations: TacticFormation[] = [
   'FOUR_THREE_THREE',
@@ -100,7 +106,7 @@ const positionLabels: Record<TacticPlayerPosition, string> = {
   RB: 'DD',
   RM: 'MD',
   RW: 'AD',
-  RWB: 'PID',
+  RWB: 'PIG',
   ST: 'BU',
 };
 
@@ -204,32 +210,36 @@ const slotTemplates: Record<TacticFormation, Omit<LocalSlot, 'player' | 'playerI
     slot('ST', 'ST', 50, 18, 11),
   ],
   THREE_FIVE_TWO: [
-    slot('GK', 'GK', 50, 91, 1),
-    slot('LCB', 'CB', 30, 75, 2),
-    slot('CB', 'CB', 50, 77, 3),
-    slot('RCB', 'CB', 70, 75, 4),
-    slot('LWB', 'LWB', 16, 52, 5),
-    slot('LCM', 'CM', 38, 51, 6),
+    slot('GK', 'GK', 50, 95, 1),
+    slot('LCB', 'CB', 29, 76, 2),
+    slot('CB', 'CB', 50, 76, 3),
+    slot('RCB', 'CB', 71, 76, 4),
+    slot('LWB', 'LWB', 14, 55, 5),
+    slot('LCM', 'CM', 35, 44, 6),
     slot('DM', 'DM', 50, 58, 7),
-    slot('RCM', 'CM', 62, 51, 8),
-    slot('RWB', 'RWB', 84, 52, 9),
-    slot('LST', 'ST', 42, 22, 10),
-    slot('RST', 'ST', 58, 22, 11),
+    slot('RCM', 'CM', 65, 44, 8),
+    slot('RWB', 'RWB', 86, 55, 9),
+    slot('LST', 'ST', 40, 23, 10),
+    slot('RST', 'ST', 60, 23, 11),
   ],
   FIVE_THREE_TWO: [
-    slot('GK', 'GK', 50, 91, 1),
-    slot('LWB', 'LWB', 13, 73, 2),
-    slot('LCB', 'CB', 32, 77, 3),
-    slot('CB', 'CB', 50, 79, 4),
-    slot('RCB', 'CB', 68, 77, 5),
-    slot('RWB', 'RWB', 87, 73, 6),
-    slot('LCM', 'CM', 35, 51, 7),
-    slot('CM', 'CM', 50, 55, 8),
-    slot('RCM', 'CM', 65, 51, 9),
-    slot('LST', 'ST', 42, 22, 10),
-    slot('RST', 'ST', 58, 22, 11),
+    slot('GK', 'GK', 50, 95, 1),
+    slot('LWB', 'LWB', 11, 62, 2),
+    slot('LCB', 'CB', 29, 76, 3),
+    slot('CB', 'CB', 50, 76, 4),
+    slot('RCB', 'CB', 71, 76, 5),
+    slot('RWB', 'RWB', 89, 62, 6),
+    slot('LCM', 'CM', 32, 48, 7),
+    slot('CM', 'CM', 50, 56, 8),
+    slot('RCM', 'CM', 68, 48, 9),
+    slot('LST', 'ST', 40, 22, 10),
+    slot('RST', 'ST', 60, 22, 11),
   ],
 };
+
+export function getTacticFormationSlots(formation: TacticFormation) {
+  return slotTemplates[formation];
+}
 
 export function TacticsScreen() {
   const scale = useGameScale();
@@ -239,6 +249,7 @@ export function TacticsScreen() {
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [instructionPlayerId, setInstructionPlayerId] = useState<string | null>(null);
   const [profilePlayerId, setProfilePlayerId] = useState<string | null>(null);
+  const [formationEditorVisible, setFormationEditorVisible] = useState(false);
   const [saveLabel, setSaveLabel] = useState<string | null>(null);
 
   const { data, error, isLoading } = useQuery({
@@ -470,12 +481,12 @@ export function TacticsScreen() {
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Changer formation"
-                  onPress={changeFormation}
+                  accessibilityLabel="Modifier formation"
+                  onPress={() => setFormationEditorVisible(true)}
                   style={({ pressed }) => [styles.headerAction, pressed && styles.pressed]}>
                   <Users color="#8DEB2F" size={scale.s(17)} strokeWidth={2.5} />
                   <View>
-                    <AppText style={styles.actionLabel}>Formation</AppText>
+                    <AppText style={styles.actionLabel}>Modifier</AppText>
                     <AppText style={styles.actionValue}>{formationLabels[localTactic.formation]}</AppText>
                   </View>
                   <ChevronDown color="#C4D3E4" size={scale.s(14)} />
@@ -483,8 +494,8 @@ export function TacticsScreen() {
               </HudPanel>
 
               <View style={[styles.workspace, { gap: scale.s(5) }]}>
-                <HudPanel style={styles.pitchPanel}>
-                  <View style={styles.subsPanel}>
+                <HudPanel style={styles.substitutesCard}>
+                  <View style={styles.subsPanelInline}>
                     <View style={styles.sectionTitleRow}>
                       <Users color="#8DEB2F" size={scale.s(12)} />
                       <AppText style={styles.sectionTitle}>Remplaçants</AppText>
@@ -507,78 +518,73 @@ export function TacticsScreen() {
                             <AppText style={styles.subNumberText}>{player.jerseyNumber ?? 16 + index}</AppText>
                           </View>
                           <View style={styles.subTextBlock}>
-                            <AppText numberOfLines={1} style={styles.subName}>
-                              {shortName(player.displayName)}
+                            <AppText adjustsFontSizeToFit minimumFontScale={0.76} numberOfLines={1} style={styles.subName}>
+                              {player.displayName}
                             </AppText>
                             <AppText style={styles.subPosition}>{positionLabels[player.position]}</AppText>
                           </View>
-                          <Move color="#8DEB2F" size={scale.s(10)} strokeWidth={2.4} />
+                          <View style={styles.subActions}>
+                            <View style={styles.subOverallBadge}>
+                              <AppText style={styles.subOverallText}>{player.overall ?? '-'}</AppText>
+                            </View>
+                            <View style={styles.subMoveHandle}>
+                              <Move color="#8DEB2F" size={scale.s(10)} strokeWidth={2.4} />
+                            </View>
+                          </View>
                         </DraggablePlayer>
                       ))}
                     </ScrollView>
                   </View>
-                  <View ref={pitchRef} testID="tactics-pitch" style={styles.pitch}>
-                    <View style={styles.pitchHalfLine} />
-                    <View style={styles.pitchCircle} />
-                    <View style={styles.boxTop} />
-                    <View style={styles.boxBottom} />
-                    {localTactic.slots.map((slotItem) => (
-                      <PlayerChip
-                        key={slotItem.slotKey}
-                        onDrop={handlePlayerDrop}
-                        onPress={() => slotItem.player && openPlayerInstructions(slotItem.player.id)}
-                        selected={slotItem.playerId === selectedPlayerId}
-                        slot={slotItem}
-                        roles={rolesData?.roles ?? null}
-                      />
-                    ))}
-                  </View>
                 </HudPanel>
 
-                <View style={styles.sideColumn}>
-                  <HudPanel style={styles.collectivePanel}>
-                    <View style={styles.sectionTitleRow}>
-                      <Users color="#EAF3FF" size={scale.s(12)} />
-                      <AppText style={styles.panelTitle}>Consignes collectives</AppText>
-                    </View>
-                    <OptionRow
-                      label="Mentalité"
-                      options={mentalityOptions}
-                      value={localTactic.collective.mentality}
-                      onChange={(value) => updateCollective('mentality', value)}
-                    />
-                    <OptionRow
-                      label="Pressing"
-                      options={pressingOptions}
-                      value={localTactic.collective.pressing}
-                      onChange={(value) => updateCollective('pressing', value)}
-                    />
-                    <OptionRow
-                      label="Tempo"
-                      options={tempoOptions}
-                      value={localTactic.collective.tempo}
-                      onChange={(value) => updateCollective('tempo', value)}
-                    />
-                    <OptionRow
-                      label="Largeur"
-                      options={widthOptions}
-                      value={localTactic.collective.width}
-                      onChange={(value) => updateCollective('width', value)}
-                    />
-                    <OptionRow
-                      label="Ligne défensive"
-                      options={pressingOptions}
-                      value={localTactic.collective.defensiveLine}
-                      onChange={(value) => updateCollective('defensiveLine', value)}
-                    />
-                    <OptionRow
-                      label="Style de passes"
-                      options={passingOptions}
-                      value={localTactic.collective.passingStyle}
-                      onChange={(value) => updateCollective('passingStyle', value)}
-                    />
-                  </HudPanel>
-
+                <HudPanel style={styles.startersPanel}>
+                  <View style={styles.sectionTitleRow}>
+                    <Shirt color="#8DEB2F" size={scale.s(12)} />
+                    <AppText style={styles.sectionTitle}>11 titulaires</AppText>
+                  </View>
+                  <ScrollView
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator={false}
+                    style={styles.startersScroll}
+                    contentContainerStyle={styles.startersScrollContent}>
+                    {localTactic.slots
+                      .slice()
+                      .sort((left, right) => left.sortOrder - right.sortOrder)
+                      .map((slotItem) => (
+                        <Pressable
+                          key={slotItem.slotKey}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            slotItem.player
+                              ? `Titulaire ${slotItem.player.displayName}`
+                              : `Emplacement libre ${slotItem.slotKey}`
+                          }
+                          onPress={() => slotItem.player && openPlayerInstructions(slotItem.player.id)}
+                          style={({ pressed }) => [
+                            styles.starterRow,
+                            selectedPlayerId === slotItem.playerId && styles.starterRowSelected,
+                            pressed && styles.pressed,
+                          ]}>
+                          <View style={styles.starterOrder}>
+                            <AppText style={styles.starterOrderText}>{slotItem.sortOrder}</AppText>
+                          </View>
+                          <View style={styles.starterPositionBadge}>
+                            <AppText style={styles.starterPositionText}>{positionLabels[slotItem.position]}</AppText>
+                          </View>
+                          <View style={styles.starterIdentity}>
+                            <AppText numberOfLines={1} style={styles.starterName}>
+                              {slotItem.player?.displayName ?? 'Libre'}
+                            </AppText>
+                            <AppText style={styles.starterMeta}>
+                              {slotItem.player ? positionLongLabel(slotItem.player.position) : positionLongLabel(slotItem.position)}
+                            </AppText>
+                          </View>
+                          <View style={styles.starterOverall}>
+                            <AppText style={styles.starterOverallText}>{slotItem.player?.overall ?? '-'}</AppText>
+                          </View>
+                        </Pressable>
+                      ))}
+                  </ScrollView>
                   <HudPanel style={styles.savePanel}>
                     <View style={styles.savedState}>
                       <CheckCircle2 color={saveLabel === 'Sauvegarde impossible' ? '#FF515D' : '#8DEB2F'} size={scale.s(14)} />
@@ -600,8 +606,112 @@ export function TacticsScreen() {
                       <AppText style={styles.primaryText}>Sauvegarder</AppText>
                     </Pressable>
                   </HudPanel>
-                </View>
+                </HudPanel>
+
+                <HudPanel style={styles.collectivePanel}>
+                  <View style={styles.sectionTitleRow}>
+                    <Target color="#EAF3FF" size={scale.s(12)} />
+                    <AppText style={styles.panelTitle}>Consignes collectives</AppText>
+                  </View>
+                  <OptionRow
+                    label="Mentalité"
+                    options={mentalityOptions}
+                    value={localTactic.collective.mentality}
+                    onChange={(value) => updateCollective('mentality', value)}
+                  />
+                  <OptionRow
+                    label="Pressing"
+                    options={pressingOptions}
+                    value={localTactic.collective.pressing}
+                    onChange={(value) => updateCollective('pressing', value)}
+                  />
+                  <OptionRow
+                    label="Tempo"
+                    options={tempoOptions}
+                    value={localTactic.collective.tempo}
+                    onChange={(value) => updateCollective('tempo', value)}
+                  />
+                  <OptionRow
+                    label="Largeur"
+                    options={widthOptions}
+                    value={localTactic.collective.width}
+                    onChange={(value) => updateCollective('width', value)}
+                  />
+                  <OptionRow
+                    label="Ligne défensive"
+                    options={pressingOptions}
+                    value={localTactic.collective.defensiveLine}
+                    onChange={(value) => updateCollective('defensiveLine', value)}
+                  />
+                  <OptionRow
+                    label="Style de passes"
+                    options={passingOptions}
+                    value={localTactic.collective.passingStyle}
+                    onChange={(value) => updateCollective('passingStyle', value)}
+                  />
+                </HudPanel>
               </View>
+
+              <Modal
+                animationType="fade"
+                transparent
+                visible={formationEditorVisible}
+                onRequestClose={() => setFormationEditorVisible(false)}>
+                <View style={styles.formationModalBackdrop}>
+                  <View style={styles.formationEditor}>
+                    <View style={styles.formationEditorHeader}>
+                      <View style={styles.sectionTitleRow}>
+                        <Users color="#8DEB2F" size={scale.s(15)} />
+                        <View>
+                          <AppText style={styles.modalTitle}>Modifier formation</AppText>
+                          <AppText style={styles.modalSubtitle}>{formationLabels[localTactic.formation]}</AppText>
+                        </View>
+                      </View>
+                      <View style={styles.formationEditorActions}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Changer formation"
+                          onPress={changeFormation}
+                          style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
+                          <Users color="#EAF3FF" size={scale.s(13)} />
+                          <AppText style={styles.secondaryText}>Formation</AppText>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Meilleure formation"
+                          onPress={applyBestLineup}
+                          style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
+                          <Sparkles color="#EAF3FF" size={scale.s(13)} />
+                          <AppText style={styles.secondaryText}>Auto</AppText>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Fermer modification formation"
+                          onPress={() => setFormationEditorVisible(false)}
+                          style={styles.closeButton}>
+                          <X color="#EAF3FF" size={scale.s(14)} strokeWidth={2.5} />
+                        </Pressable>
+                      </View>
+                    </View>
+                    <View ref={pitchRef} testID="tactics-pitch" style={styles.pitch}>
+                      <View style={styles.pitchHalfLine} />
+                      <View style={styles.pitchCircle} />
+                      <View style={styles.boxLeft} />
+                      <View style={styles.boxRight} />
+                      {localTactic.slots.map((slotItem) => (
+                        <PlayerChip
+                          key={slotItem.slotKey}
+                          onDrop={handlePlayerDrop}
+                          onPress={() => slotItem.player && openPlayerInstructions(slotItem.player.id)}
+                          selected={slotItem.playerId === selectedPlayerId}
+                          slot={slotItem}
+                          roles={rolesData?.roles ?? null}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                </View>
+              </Modal>
 
               <Modal
                 animationType="fade"
@@ -662,7 +772,7 @@ export function TacticsScreen() {
                 visible={Boolean(profilePlayer)}
                 onRequestClose={() => setProfilePlayerId(null)}>
                 <View style={styles.modalBackdrop}>
-                  <View style={styles.instructionModal}>
+                  <View style={styles.playerProfileModal}>
                     <View style={styles.modalHeader}>
                       <View style={styles.sectionTitleRow}>
                         <Shirt color="#8DEB2F" size={scale.s(14)} />
@@ -670,7 +780,7 @@ export function TacticsScreen() {
                           <AppText style={styles.modalTitle}>Fiche joueur</AppText>
                           <AppText style={styles.modalSubtitle}>
                             {profilePlayer
-                              ? `N°${profilePlayer.jerseyNumber ?? '-'} ${profilePlayer.displayName}`
+                              ? `${profilePlayer.jerseyNumber ?? '-'} ${profilePlayer.displayName}`
                               : 'Aucun joueur'}
                           </AppText>
                         </View>
@@ -684,19 +794,15 @@ export function TacticsScreen() {
                       </Pressable>
                     </View>
                     {profilePlayer && (
-                      <View style={styles.profileModalBody}>
-                        <InfoLine label="Poste naturel" value={positionLabels[profilePlayer.position]} />
-                        <InfoLine label="Âge" value={`${profilePlayer.age ?? '-'} ans`} />
-                        <InfoLine label="Note générale" value={`${profilePlayer.overall ?? '-'}`} />
-                        <InfoLine label="Potentiel" value={`${profilePlayer.potential ?? '-'}`} />
-                        <InfoLine label="Moral" value={`${profilePlayer.morale ?? '-'}%`} />
-                        <InfoLine label="Fatigue" value={`${profilePlayer.fatigue ?? '-'}%`} />
-                        <InfoLine label="Attitude" value={personalityLabel(profilePlayer.personality)} />
-                        <InfoLine label="Statut" value={statusLabel(profilePlayer.status)} />
+                      <ScrollView
+                        showsVerticalScrollIndicator={false}
+                        style={styles.profileScroll}
+                        contentContainerStyle={styles.profileModalBody}>
+                        <PlayerProfileSheet player={profilePlayer} />
                         <AppText style={styles.profileHint}>
                           Glissez ce joueur vers un emplacement du terrain pour faire un remplacement.
                         </AppText>
-                      </View>
+                      </ScrollView>
                     )}
                   </View>
                 </View>
@@ -754,6 +860,114 @@ function HudPanel({
   style?: StyleProp<ViewStyle>;
 }) {
   return <View style={[styles.panel, style]}>{children}</View>;
+}
+
+function JerseyIcon({ size = 24, toneColor }: { size?: number; toneColor: string }) {
+  return (
+    <Svg height={size} viewBox="0 0 24 24" width={size}>
+      <Defs>
+        <LinearGradient id="jerseyNightFill" x1="4" x2="20" y1="3" y2="22">
+          <Stop offset="0" stopColor="#1C3556" />
+          <Stop offset="0.48" stopColor="#061A2E" />
+          <Stop offset="1" stopColor="#020914" />
+        </LinearGradient>
+      </Defs>
+      <Path
+        d="M8.9 3.1 6.7 4.8 3.3 6.1 5.1 11l2-.8V21h9.8V10.2l2 .8 1.8-4.9-3.4-1.3-2.2-1.7c-.9.8-1.9 1.2-3.1 1.2s-2.2-.4-3.1-1.2Z"
+        fill="url(#jerseyNightFill)"
+        stroke={toneColor}
+        strokeLinejoin="round"
+        strokeWidth="1.25"
+      />
+      <Path
+        d="M8.3 4.2c1.1 1 2.3 1.5 3.7 1.5s2.6-.5 3.7-1.5"
+        fill="none"
+        opacity="0.8"
+        stroke="#C8DAF0"
+        strokeLinecap="round"
+        strokeWidth="0.65"
+      />
+    </Svg>
+  );
+}
+
+function PlayerProfileSheet({ player }: { player: TacticPlayer }) {
+  const attributeGroups = buildTacticAttributeGroups(player);
+  const attributeAverage = averageNumbers(attributeGroups.flatMap((group) => group.lines.map((line) => line.value)));
+
+  return (
+    <>
+      <View style={styles.profileHeroCard}>
+        <View style={styles.profileJerseyFrame}>
+          <JerseyIcon size={58} toneColor="#8DEB2F" />
+          <AppText style={styles.profileJerseyNumber}>{player.jerseyNumber ?? '-'}</AppText>
+        </View>
+        <View style={styles.profileIdentityBlock}>
+          <AppText numberOfLines={1} style={styles.profilePlayerName}>
+            {player.displayName}
+          </AppText>
+          <AppText style={styles.profilePlayerMeta}>
+            {positionLabels[player.position]} • {positionLongLabel(player.position)}
+          </AppText>
+          <View style={styles.profileRatingRow}>
+            <View style={styles.profileRatingPill}>
+              <AppText style={styles.profileRatingValue}>GEN {player.overall ?? '-'}</AppText>
+            </View>
+            <View style={styles.profilePotentialPill}>
+              <AppText style={styles.profilePotentialValue}>POT {player.potential ?? '-'}</AppText>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.profileQuickGrid}>
+        <ProfileMetric label="Âge" value={`${player.age ?? '-'} ans`} />
+        <ProfileMetric label="Moral" value={`${player.morale ?? '-'}%`} />
+        <ProfileMetric label="Fatigue" value={`${player.fatigue ?? '-'}%`} />
+        <ProfileMetric label="Statut" value={statusLabel(player.status)} />
+        <ProfileMetric label="Pied" value={preferredFootLabel(player.preferredFoot)} />
+        <ProfileMetric label="Attitude" value={personalityLabel(player.personality)} />
+      </View>
+
+      <View style={styles.profileAttributesHeader}>
+        <AppText style={styles.profileAttributesTitle}>ATTRIBUTS COMPLETS</AppText>
+        <AppText style={styles.profileAttributesAverage}>Moy. {attributeAverage}</AppText>
+      </View>
+      <View style={styles.profileAttributeGrid}>
+        {attributeGroups.map((group) => (
+          <ProfileAttributeCard group={group} key={group.title} />
+        ))}
+      </View>
+    </>
+  );
+}
+
+function ProfileMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.profileMetric}>
+      <AppText style={styles.profileMetricLabel}>{label}</AppText>
+      <AppText numberOfLines={1} style={styles.profileMetricValue}>{value}</AppText>
+    </View>
+  );
+}
+
+function ProfileAttributeCard({ group }: { group: TacticAttributeGroup }) {
+  return (
+    <View style={styles.profileAttributeCard}>
+      <AppText style={styles.profileAttributeCardTitle}>{group.title}</AppText>
+      {group.lines.map((line) => (
+        <View key={line.label} style={styles.profileAttributeLine}>
+          <View style={styles.profileAttributeLabelRow}>
+            <AppText style={styles.profileAttributeLabel}>{line.label}</AppText>
+            <AppText style={styles.profileAttributeValue}>{line.value}</AppText>
+          </View>
+          <View style={styles.profileAttributeTrack}>
+            <View style={[styles.profileAttributeFill, { width: `${clamp(line.value, 0, 100)}%` }]} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
 }
 
 function OptionRow<Value extends string>({
@@ -876,33 +1090,42 @@ function PlayerChip({
     : null;
 
   const chipContent = (
-    <>
-      {playerRoles.length > 0 && (
-        <View style={styles.chipRoleRow}>
-          {playerRoles.slice(0, 2).map((role) => (
-            <RoleBadge key={role} role={role} />
-          ))}
-        </View>
-      )}
-      <View style={styles.shirtIcon}>
-        <Shirt color={toneColor} size={22} strokeWidth={1.8} />
-        <AppText style={[styles.playerNumber, { color: toneColor }]}>
+    <View style={styles.chipTopEleven}>
+      <View style={[styles.shirtIcon, { borderColor: toneColor }]}>
+        <JerseyIcon size={32} toneColor={toneColor} />
+        <AppText style={styles.playerNumber}>
           {slot.player?.jerseyNumber ?? slot.sortOrder}
         </AppText>
+        {playerRoles.length > 0 && (
+          <View testID={`role-badges-${slot.playerId}`} style={styles.chipRoleRow}>
+            {playerRoles.slice(0, 2).map((role) => (
+              <RoleBadge key={role} role={role} />
+            ))}
+          </View>
+        )}
       </View>
-      <AppText numberOfLines={1} style={[styles.chipName, fitTone === 'danger' && styles.chipNameDanger]}>
-        {slot.player ? shortName(slot.player.displayName) : 'Libre'}
-      </AppText>
-      <AppText style={[styles.chipPosition, { color: toneColor }]}>{positionLabels[slot.position]}</AppText>
-    </>
+      <View style={[styles.chipNamePlate, { borderColor: toneColor }]}>
+        <AppText
+          adjustsFontSizeToFit
+          minimumFontScale={0.62}
+          numberOfLines={1}
+          style={[styles.chipName, fitTone === 'danger' && styles.chipNameDanger]}>
+          {slot.player ? `${slot.player.overall ?? '-'} ${shortName(slot.player.displayName)}` : 'Libre'}
+        </AppText>
+      </View>
+      <View style={[styles.chipPositionTag, { backgroundColor: toneColor }]}>
+        <AppText style={styles.chipPosition}>{positionLabels[slot.position]}</AppText>
+      </View>
+    </View>
   );
   const chipStyle: StyleProp<ViewStyle> = [
     styles.playerChip,
     {
-      left: `${slot.x}%` as `${number}%`,
-      top: `${slot.y}%` as `${number}%`,
+      left: `${100 - slot.y}%` as `${number}%`,
+      top: `${slot.x}%` as `${number}%`,
     },
     selected && styles.playerChipSelected,
+    playerRoles.length > 0 && styles.playerChipWithRoles,
     fitTone === 'warning' && styles.playerChipWarning,
     fitTone === 'danger' && styles.playerChipDanger,
   ];
@@ -928,7 +1151,7 @@ function RoleBadge({ role }: { role: PlayerRoleKey }) {
   const Icon = role === 'C' ? Crown : role === 'PEN' ? Target : role === 'COR' ? Flag : Sparkles;
   return (
     <View style={styles.roleBadge}>
-      <Icon color="#071524" size={7} strokeWidth={2.6} />
+      <Icon color="#071524" size={6} strokeWidth={2.6} />
     </View>
   );
 }
@@ -1073,6 +1296,88 @@ function averagePlayerOverall(players: TacticPlayer[]) {
   return Math.round(overalls.reduce((total, overall) => total + overall, 0) / overalls.length);
 }
 
+function buildTacticAttributeGroups(player: TacticPlayer): TacticAttributeGroup[] {
+  const attributes = getTacticPlayerAttributes(player);
+
+  return [
+    {
+      title: 'Technique',
+      lines: [
+        { label: 'Technique', value: attributes.technique },
+        { label: 'Dribbles', value: attributes.dribbling },
+        { label: 'Passes', value: attributes.passing },
+        { label: 'Finition', value: attributes.finishing },
+        { label: 'Centres', value: attributes.crossing },
+        { label: 'Coups francs', value: attributes.setPieces },
+      ],
+    },
+    {
+      title: 'Physique',
+      lines: [
+        { label: 'Vitesse', value: attributes.pace },
+        { label: 'Endurance', value: attributes.stamina },
+        { label: 'Force', value: attributes.strength },
+        { label: 'Agilité', value: attributes.agility },
+        { label: 'Jeu de tête', value: attributes.heading },
+      ],
+    },
+    {
+      title: 'Mental',
+      lines: [
+        { label: 'Vision', value: attributes.vision },
+        { label: 'Décisions', value: attributes.decisions },
+        { label: 'Activité', value: attributes.workRate },
+        { label: 'Leadership', value: attributes.leadership },
+        { label: 'Placement', value: attributes.positioning },
+      ],
+    },
+    {
+      title: 'Défense / GB',
+      lines: [
+        { label: 'Tacles', value: attributes.tackling },
+        { label: 'Réflexes', value: attributes.reflexes },
+        { label: 'Prise de balle', value: attributes.handling },
+      ],
+    },
+  ];
+}
+
+function getTacticPlayerAttributes(player: TacticPlayer): TacticPlayerAttributes {
+  if (player.attributes) {
+    return player.attributes;
+  }
+
+  const fallback = player.overall ?? 50;
+  return {
+    agility: fallback,
+    crossing: fallback,
+    decisions: fallback,
+    dribbling: fallback,
+    finishing: fallback,
+    handling: fallback,
+    heading: fallback,
+    leadership: fallback,
+    pace: fallback,
+    passing: fallback,
+    positioning: fallback,
+    reflexes: fallback,
+    setPieces: fallback,
+    stamina: fallback,
+    strength: fallback,
+    tackling: fallback,
+    technique: fallback,
+    vision: fallback,
+    workRate: fallback,
+  };
+}
+
+function averageNumbers(values: number[]) {
+  if (values.length === 0) {
+    return 0;
+  }
+  return Math.round(values.reduce((total, value) => total + value, 0) / values.length);
+}
+
 function personalityLabel(value?: string) {
   const labels: Record<string, string> = {
     AMBITIOUS: 'Ambitieux',
@@ -1095,6 +1400,39 @@ function statusLabel(value?: string) {
     TIRED: 'Fatigué',
   };
   return value ? labels[value] ?? value : 'Non défini';
+}
+
+function preferredFootLabel(value?: string) {
+  const labels: Record<string, string> = {
+    BOTH: 'Deux pieds',
+    LEFT: 'Gauche',
+    RIGHT: 'Droit',
+  };
+  return value ? labels[value] ?? value : 'Non défini';
+}
+
+function positionLongLabel(position: TacticPlayerPosition) {
+  const labels: Record<TacticPlayerPosition, string> = {
+    AM: 'Meneur offensif',
+    CB: 'Défenseur central',
+    CM: 'Milieu relayeur',
+    DM: 'Milieu défensif',
+    GK: 'Gardien',
+    LB: 'Latéral gauche',
+    LM: 'Milieu gauche',
+    LW: 'Ailier gauche',
+    LWB: 'Piston gauche',
+    RB: 'Latéral droit',
+    RM: 'Milieu droit',
+    RW: 'Ailier droit',
+    RWB: 'Piston droit',
+    ST: 'Avant-centre',
+  };
+  return labels[position];
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
 }
 
 export function movePlayerToSlot(
@@ -1161,7 +1499,7 @@ function findNearestSlot(slots: LocalSlot[], x: number, y: number) {
 
   const [nearest] = slots
     .map((slotItem) => ({
-      distance: Math.hypot(slotItem.x - x, slotItem.y - y),
+      distance: Math.hypot(100 - slotItem.y - x, slotItem.x - y),
       slot: slotItem,
     }))
     .sort((left, right) => left.distance - right.distance);
@@ -1198,24 +1536,25 @@ const styles = StyleSheet.create({
   background: {
     flex: 1,
   },
-  boxBottom: {
-    alignSelf: 'center',
+  boxLeft: {
     borderColor: 'rgba(206,255,154,0.76)',
     borderWidth: 1,
-    bottom: 0,
-    height: '17%',
+    borderLeftWidth: 0,
+    height: '48%',
+    left: 0,
     position: 'absolute',
-    width: '48%',
+    top: '26%',
+    width: '13%',
   },
-  boxTop: {
-    alignSelf: 'center',
+  boxRight: {
     borderColor: 'rgba(206,255,154,0.76)',
-    borderTopWidth: 0,
+    borderRightWidth: 0,
     borderWidth: 1,
-    height: '17%',
+    height: '48%',
     position: 'absolute',
-    top: 0,
-    width: '48%',
+    right: 0,
+    top: '26%',
+    width: '13%',
   },
   centerState: {
     alignItems: 'center',
@@ -1223,33 +1562,114 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipName: {
-    backgroundColor: 'rgba(0,9,18,0.82)',
-    borderRadius: 4,
     color: '#FFFFFF',
     fontSize: 8,
     fontWeight: '900',
     lineHeight: 10,
-    maxWidth: 54,
-    paddingHorizontal: 3,
+    maxWidth: 76,
+    minWidth: 0,
     textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.65)',
+    textShadowRadius: 2,
   },
   chipNameDanger: {
     color: '#FFD1D1',
   },
   chipPosition: {
-    color: '#B7FF4A',
-    fontSize: 8,
+    color: '#071524',
+    fontSize: 6,
     fontWeight: '900',
-    lineHeight: 10,
+    lineHeight: 8,
     textAlign: 'center',
+  },
+  chipCompactBody: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(4,21,36,0.82)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 2,
+    height: 27,
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+    shadowColor: '#8DEB2F',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.32,
+    shadowRadius: 5,
+    width: 86,
+  },
+  chipNamePlate: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.86)',
+    borderRadius: 4,
+    borderWidth: 1,
+    justifyContent: 'center',
+    marginTop: -3,
+    minHeight: 15,
+    paddingHorizontal: 5,
+    width: 82,
+  },
+  chipPositionTag: {
+    alignItems: 'center',
+    borderRadius: 3,
+    justifyContent: 'center',
+    marginTop: 1,
+    minHeight: 11,
+    minWidth: 24,
+    paddingHorizontal: 4,
+  },
+  chipTopEleven: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 58,
+    overflow: 'visible',
+    width: 86,
+  },
+  chipInfoStack: {
+    alignItems: 'center',
+    flex: 1,
+    minWidth: 0,
+  },
+  chipMetaRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 2,
+    justifyContent: 'center',
+    minHeight: 10,
+    minWidth: 0,
+  },
+  chipOverallBadge: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,235,47,0.15)',
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 12,
+    justifyContent: 'center',
+    width: 12,
+  },
+  chipOverallText: {
+    color: '#DDFBCB',
+    fontSize: 6,
+    fontWeight: '900',
+    lineHeight: 8,
   },
   chipRoleRow: {
     flexDirection: 'row',
-    gap: 2,
+    gap: 1,
     position: 'absolute',
-    right: 0,
-    top: -7,
-    zIndex: 3,
+    right: -4,
+    top: 15,
+    zIndex: 30,
+  },
+  collectiveModal: {
+    backgroundColor: 'rgba(4,21,36,0.96)',
+    borderColor: 'rgba(141,235,47,0.5)',
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 9,
+    maxWidth: 430,
+    padding: 10,
+    width: '46%',
   },
   clubHeader: {
     alignItems: 'center',
@@ -1275,8 +1695,10 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   collectivePanel: {
-    flex: 1,
+    flex: 0.3,
+    gap: 3,
     justifyContent: 'space-between',
+    minWidth: 0,
   },
   content: {
     alignSelf: 'center',
@@ -1310,6 +1732,31 @@ const styles = StyleSheet.create({
     color: '#FFB4B4',
     fontSize: 12,
     fontWeight: '900',
+  },
+  formationEditor: {
+    backgroundColor: 'rgba(4,21,36,0.98)',
+    borderColor: 'rgba(141,235,47,0.45)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flex: 1,
+    gap: 8,
+    margin: 12,
+    padding: 8,
+  },
+  formationEditorActions: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  formationEditorHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    minHeight: 34,
+  },
+  formationModalBackdrop: {
+    backgroundColor: 'rgba(0,5,13,0.88)',
+    flex: 1,
   },
   draggablePressable: {
     alignItems: 'center',
@@ -1459,17 +1906,17 @@ const styles = StyleSheet.create({
   optionLabel: {
     color: '#EAF3FF',
     flex: 1,
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
-    lineHeight: 12,
+    lineHeight: 11,
   },
   optionRow: {
     alignItems: 'center',
     borderTopColor: 'rgba(145,185,225,0.16)',
     borderTopWidth: 1,
     flexDirection: 'row',
-    gap: 7,
-    minHeight: 22,
+    gap: 5,
+    minHeight: 20,
   },
   pageTitle: {
     color: '#F7FAFF',
@@ -1503,48 +1950,54 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 1,
     flex: 1,
-    marginLeft: 118,
     overflow: 'hidden',
   },
   pitchCircle: {
-    alignSelf: 'center',
     borderColor: 'rgba(230,255,220,0.72)',
     borderRadius: 999,
     borderWidth: 1,
     height: 72,
+    left: '50%',
     position: 'absolute',
-    top: '41%',
+    top: '50%',
+    transform: [{ translateX: -36 }, { translateY: -36 }],
     width: 72,
   },
   pitchHalfLine: {
     backgroundColor: 'rgba(230,255,220,0.6)',
-    height: 1,
+    height: '100%',
+    left: '50%',
     position: 'absolute',
-    top: '50%',
-    width: '100%',
+    width: 1,
   },
   pitchPanel: {
-    flex: 0.62,
+    flex: 1,
     minWidth: 0,
     padding: 8,
+    position: 'relative',
   },
   playerChip: {
     alignItems: 'center',
-    gap: 1,
+    gap: 0,
     position: 'absolute',
-    transform: [{ translateX: -28 }, { translateY: -25 }],
-    width: 56,
+    transform: [{ translateX: -43 }, { translateY: -29 }],
+    width: 86,
   },
   playerChipInner: {
     alignItems: 'center',
-    gap: 1,
+    gap: 0,
     justifyContent: 'center',
+    overflow: 'visible',
   },
   playerChipSelected: {
     shadowColor: '#8DEB2F',
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 10,
+  },
+  playerChipWithRoles: {
+    elevation: 12,
+    zIndex: 12,
   },
   playerChipWarning: {
     shadowColor: '#FFB428',
@@ -1562,20 +2015,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#8DEB2F',
     borderRadius: 999,
-    height: 12,
+    elevation: 14,
+    height: 10,
     justifyContent: 'center',
-    width: 12,
+    shadowColor: '#8DEB2F',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 5,
+    width: 10,
   },
   playerNumber: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 8,
     fontWeight: '900',
     left: 0,
-    lineHeight: 13,
+    lineHeight: 10,
     position: 'absolute',
     right: 0,
     textAlign: 'center',
-    top: 5,
+    textShadowColor: 'rgba(0,0,0,0.85)',
+    textShadowRadius: 3,
+    top: 15,
   },
   pressed: {
     opacity: 0.78,
@@ -1604,10 +2064,192 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '800',
     lineHeight: 12,
-    marginTop: 4,
+    marginTop: 2,
+  },
+  profileAttributeCard: {
+    backgroundColor: 'rgba(2,12,24,0.74)',
+    borderColor: 'rgba(145,185,225,0.28)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flex: 1,
+    gap: 3,
+    minWidth: '48%',
+    padding: 6,
+  },
+  profileAttributeCardTitle: {
+    color: '#EAF3FF',
+    fontSize: 9,
+    fontWeight: '900',
+    lineHeight: 11,
+    textTransform: 'uppercase',
+  },
+  profileAttributeFill: {
+    backgroundColor: '#8DEB2F',
+    borderRadius: 999,
+    height: '100%',
+  },
+  profileAttributeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  profileAttributeLabel: {
+    color: '#AFC7D8',
+    flex: 1,
+    fontSize: 8,
+    fontWeight: '800',
+    lineHeight: 10,
+  },
+  profileAttributeLabelRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 5,
+  },
+  profileAttributeLine: {
+    gap: 2,
+  },
+  profileAttributeTrack: {
+    backgroundColor: 'rgba(145,185,225,0.18)',
+    borderRadius: 999,
+    height: 3,
+    overflow: 'hidden',
+  },
+  profileAttributeValue: {
+    color: '#FFFFFF',
+    fontSize: 8,
+    fontWeight: '900',
+    lineHeight: 10,
+  },
+  profileAttributesAverage: {
+    color: '#8DEB2F',
+    fontSize: 9,
+    fontWeight: '900',
+    lineHeight: 11,
+  },
+  profileAttributesHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  profileAttributesTitle: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '900',
+    lineHeight: 12,
+  },
+  profileHeroCard: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(2,12,24,0.66)',
+    borderColor: 'rgba(141,235,47,0.35)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 10,
+    padding: 8,
+  },
+  profileIdentityBlock: {
+    flex: 1,
+    gap: 3,
+    minWidth: 0,
+  },
+  profileJerseyFrame: {
+    alignItems: 'center',
+    height: 64,
+    justifyContent: 'center',
+    shadowColor: '#8DEB2F',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.7,
+    shadowRadius: 10,
+    width: 68,
+  },
+  profileJerseyNumber: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '900',
+    position: 'absolute',
+    textShadowColor: 'rgba(0,0,0,0.85)',
+    textShadowRadius: 4,
+    top: 29,
+  },
+  profileMetric: {
+    backgroundColor: 'rgba(8,30,50,0.7)',
+    borderColor: 'rgba(145,185,225,0.22)',
+    borderRadius: 6,
+    borderWidth: 1,
+    flex: 1,
+    minWidth: '31%',
+    paddingHorizontal: 7,
+    paddingVertical: 5,
+  },
+  profileMetricLabel: {
+    color: '#AFC7D8',
+    fontSize: 8,
+    fontWeight: '800',
+    lineHeight: 10,
+  },
+  profileMetricValue: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+    lineHeight: 11,
   },
   profileModalBody: {
-    gap: 4,
+    gap: 7,
+    paddingBottom: 2,
+  },
+  profilePlayerMeta: {
+    color: '#C4D3E4',
+    fontSize: 9,
+    fontWeight: '800',
+    lineHeight: 11,
+  },
+  profilePlayerName: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '900',
+    lineHeight: 17,
+  },
+  profilePotentialPill: {
+    backgroundColor: 'rgba(145,185,225,0.16)',
+    borderColor: 'rgba(145,185,225,0.38)',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  profilePotentialValue: {
+    color: '#EAF3FF',
+    fontSize: 9,
+    fontWeight: '900',
+    lineHeight: 11,
+  },
+  profileQuickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  profileRatingPill: {
+    backgroundColor: '#8DEB2F',
+    borderColor: '#C7FF8C',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+  },
+  profileRatingRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  profileRatingValue: {
+    color: '#071524',
+    fontSize: 10,
+    fontWeight: '900',
+    lineHeight: 12,
+  },
+  profileScroll: {
+    maxHeight: 282,
   },
   roundButton: {
     alignItems: 'center',
@@ -1654,6 +2296,16 @@ const styles = StyleSheet.create({
     gap: 5,
     height: 31,
   },
+  saveDock: {
+    alignItems: 'center',
+    bottom: 14,
+    flexDirection: 'row',
+    gap: 5,
+    height: 31,
+    position: 'absolute',
+    right: 14,
+    zIndex: 4,
+  },
   screen: {
     flex: 1,
     overflow: 'hidden',
@@ -1694,16 +2346,16 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     borderWidth: 1,
     flexDirection: 'row',
-    height: 20,
+    height: 19,
     justifyContent: 'space-between',
-    minWidth: 116,
-    paddingHorizontal: 7,
+    minWidth: 102,
+    paddingHorizontal: 6,
   },
   selectText: {
     color: '#8DEB2F',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '900',
-    lineHeight: 12,
+    lineHeight: 11,
   },
   selectedPill: {
     backgroundColor: 'rgba(141,235,47,0.1)',
@@ -1718,18 +2370,28 @@ const styles = StyleSheet.create({
   },
   shirtIcon: {
     alignItems: 'center',
-    height: 25,
+    backgroundColor: 'rgba(238,248,255,0.9)',
+    borderColor: '#8DEB2F',
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 40,
     justifyContent: 'center',
-    width: 30,
+    overflow: 'visible',
+    position: 'relative',
+    shadowColor: '#8DEB2F',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.7,
+    shadowRadius: 8,
+    width: 40,
   },
   sideColumn: {
-    flex: 0.38,
+    flex: 0.3,
     gap: 5,
     minWidth: 0,
   },
   subName: {
     color: '#FFFFFF',
-    fontSize: 8,
+    fontSize: 8.5,
     fontWeight: '900',
     lineHeight: 10,
   },
@@ -1750,24 +2412,51 @@ const styles = StyleSheet.create({
   },
   subPosition: {
     color: '#C4D3E4',
-    fontSize: 8,
+    fontSize: 8.5,
     fontWeight: '800',
     lineHeight: 10,
   },
   subRow: {
     alignItems: 'center',
-    backgroundColor: 'rgba(8,30,50,0.72)',
-    borderColor: 'rgba(145,185,225,0.34)',
+    backgroundColor: 'rgba(5,24,42,0.84)',
+    borderColor: 'rgba(141,235,47,0.28)',
     borderRadius: 7,
     borderWidth: 1,
     flexDirection: 'row',
-    gap: 6,
-    height: 31,
+    gap: 4,
+    height: 35,
     paddingHorizontal: 5,
+    paddingRight: 5,
   },
   subRowContent: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 5,
+  },
+  subMoveHandle: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subActions: {
+    alignItems: 'center',
     flexDirection: 'row',
     gap: 6,
+  },
+  subOverallBadge: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,235,47,0.14)',
+    borderColor: 'rgba(141,235,47,0.48)',
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 22,
+    justifyContent: 'center',
+    width: 22,
+  },
+  subOverallText: {
+    color: '#DDFBCB',
+    fontSize: 8,
+    fontWeight: '900',
+    lineHeight: 10,
   },
   subsPanel: {
     backgroundColor: 'rgba(4,21,36,0.82)',
@@ -1780,7 +2469,7 @@ const styles = StyleSheet.create({
     padding: 6,
     position: 'absolute',
     top: 8,
-    width: 114,
+    width: 158,
     zIndex: 2,
   },
   subsScroll: {
@@ -1793,6 +2482,109 @@ const styles = StyleSheet.create({
   subTextBlock: {
     flex: 1,
     minWidth: 0,
+    paddingRight: 2,
+  },
+  substitutesCard: {
+    flex: 0.28,
+    minWidth: 0,
+  },
+  subsPanelInline: {
+    flex: 1,
+    gap: 6,
+    minHeight: 0,
+  },
+  starterIdentity: {
+    flex: 1,
+    gap: 1,
+    minWidth: 0,
+  },
+  starterMeta: {
+    color: '#AFC7D8',
+    fontSize: 7.5,
+    fontWeight: '800',
+    lineHeight: 9,
+  },
+  starterName: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+    lineHeight: 11,
+  },
+  starterOrder: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,235,47,0.12)',
+    borderColor: 'rgba(141,235,47,0.4)',
+    borderRadius: 6,
+    borderWidth: 1,
+    height: 24,
+    justifyContent: 'center',
+    width: 24,
+  },
+  starterOrderText: {
+    color: '#8DEB2F',
+    fontSize: 8,
+    fontWeight: '900',
+    lineHeight: 10,
+  },
+  starterOverall: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,235,47,0.14)',
+    borderColor: 'rgba(141,235,47,0.5)',
+    borderRadius: 999,
+    borderWidth: 1,
+    height: 25,
+    justifyContent: 'center',
+    width: 25,
+  },
+  starterOverallText: {
+    color: '#DDFBCB',
+    fontSize: 8,
+    fontWeight: '900',
+    lineHeight: 10,
+  },
+  starterPositionBadge: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.86)',
+    borderColor: 'rgba(145,185,225,0.38)',
+    borderRadius: 5,
+    borderWidth: 1,
+    height: 24,
+    justifyContent: 'center',
+    width: 34,
+  },
+  starterPositionText: {
+    color: '#8DEB2F',
+    fontSize: 7,
+    fontWeight: '900',
+    lineHeight: 9,
+  },
+  starterRow: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(5,24,42,0.78)',
+    borderColor: 'rgba(145,185,225,0.22)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 6,
+  },
+  starterRowSelected: {
+    backgroundColor: 'rgba(141,235,47,0.12)',
+    borderColor: '#8DEB2F',
+  },
+  startersPanel: {
+    flex: 0.42,
+    gap: 6,
+    minWidth: 0,
+  },
+  startersScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  startersScrollContent: {
+    gap: 5,
+    paddingBottom: 4,
   },
   titleLine: {
     backgroundColor: '#8DEB2F',
@@ -1814,6 +2606,20 @@ const styles = StyleSheet.create({
     maxWidth: 390,
     padding: 10,
     width: '48%',
+  },
+  playerProfileModal: {
+    backgroundColor: 'rgba(4,21,36,0.97)',
+    borderColor: 'rgba(141,235,47,0.46)',
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 9,
+    maxWidth: 540,
+    padding: 10,
+    shadowColor: '#8DEB2F',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+    width: '64%',
   },
   workspace: {
     alignItems: 'stretch',

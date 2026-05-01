@@ -1,33 +1,72 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
+import { AppError } from '../../http/app-error.js';
+import { generateDoubleRoundRobinFixtures, getScheduledAtForFixture, REQUIRED_CLUB_COUNT } from '../competitions/schedule-generator.js';
+import { buildWilayaDivisionCode } from '../football-data/seed-plan.js';
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
 import { calculatePlayerOverall } from '../squad/player-overall.js';
 import { calculateTeamOverall } from '../squad/team-overall.js';
-import type { Club, ClubRepository } from './club.types.js';
+import type { Club, ClubRepository, CreateClubInput } from './club.types.js';
+
+type TransactionClient = Prisma.TransactionClient;
 
 export function createClubRepository(prisma: PrismaClient): ClubRepository {
   return {
     async createForUser(userId, input) {
-      const club = await prisma.club.create({
-        data: {
-          awayKitId: input.awayKitId,
-          city: input.city,
-          crestId: input.crestId,
-          homeKitId: input.homeKitId,
-          name: input.name,
-          ownerId: userId,
-          stadiumName: input.stadiumName,
-          ultrasName: input.ultrasName,
-          wilaya: input.wilaya,
-        },
+      return prisma.$transaction(async (tx) => {
+        const activeSeason = await tx.season.findFirst({
+          where: {
+            isActive: true,
+          },
+        });
+        if (!activeSeason) {
+          throw new AppError(
+            'La saison active est introuvable. Relance le seed football.',
+            503,
+            'GAME_DATA_NOT_READY',
+          );
+        }
+
+        const wilaya = await tx.wilaya.findUnique({
+          include: {
+            region: true,
+          },
+          where: {
+            name: input.wilaya,
+          },
+        });
+        if (!wilaya) {
+          throw new AppError(
+            `Wilaya inconnue: ${input.wilaya}. Choisis une wilaya proposée par le jeu.`,
+            400,
+            'WILAYA_NOT_FOUND',
+          );
+        }
+
+        const division = await findOrCreateWilayaDivision(tx, activeSeason.code, activeSeason.id, wilaya);
+        await ensureDivisionBots(tx, division.id, wilaya);
+        await ensureDivisionStandings(tx, activeSeason.id, division.id);
+        await ensureDivisionFixtures(tx, activeSeason.id, division.id);
+
+        const botToReplace = await findBestReplaceableBot(tx, division.id);
+        if (!botToReplace) {
+          const nextDivision = await createNextWilayaDivision(tx, activeSeason.code, activeSeason.id, wilaya);
+          await ensureDivisionBots(tx, nextDivision.id, wilaya);
+          await ensureDivisionStandings(tx, activeSeason.id, nextDivision.id);
+          await ensureDivisionFixtures(tx, activeSeason.id, nextDivision.id);
+          const fallbackBot = await findBestReplaceableBot(tx, nextDivision.id);
+          if (!fallbackBot) {
+            throw new Error('No replaceable bot slot could be created.');
+          }
+          return replaceBotWithHumanClub(tx, fallbackBot.id, userId, input, wilaya, nextDivision.id);
+        }
+
+        return replaceBotWithHumanClub(tx, botToReplace.id, userId, input, wilaya, division.id);
       });
-      return mapClub(club);
     },
     async findByOwnerId(userId) {
       const club = await prisma.club.findUnique({
-        include: {
-          players: true,
-        },
+        include: clubInclude,
         where: {
           ownerId: userId,
         },
@@ -37,43 +76,337 @@ export function createClubRepository(prisma: PrismaClient): ClubRepository {
   };
 }
 
-function mapClub(club: {
-  awayKitId: string;
-  city: string;
-  createdAt: Date;
-  crestId: string;
-  homeKitId: string;
-  id: string;
-  name: string;
-  ownerId: string | null;
-  players?: Array<{
-    agility: number;
-    crossing: number;
-    decisions: number;
-    dribbling: number;
-    finishing: number;
-    handling: number;
-    heading: number;
-    id: string;
-    leadership: number;
-    pace: number;
-    passing: number;
-    positioning: number;
-    reflexes: number;
-    setPieces: number;
-    stamina: number;
-    strength: number;
-    tackling: number;
-    technique: number;
-    vision: number;
-    workRate: number;
-    position: ClubPlayerPosition;
-  }>;
-  stadiumName: string;
-  ultrasName: string;
-  updatedAt: Date;
-  wilaya: string;
-}): Club {
+async function findOrCreateWilayaDivision(
+  tx: TransactionClient,
+  seasonCode: string,
+  seasonId: string,
+  wilaya: WilayaWithRegion,
+) {
+  const divisions = await tx.division.findMany({
+    include: {
+      clubs: true,
+    },
+    orderBy: {
+      groupNumber: 'asc',
+    },
+    where: {
+      level: 'WILAYA',
+      seasonId,
+      wilayaId: wilaya.id,
+    },
+  });
+  const divisionWithBot = divisions.find((division) => division.clubs.some((club) => club.kind === 'BOT'));
+  if (divisionWithBot) {
+    return divisionWithBot;
+  }
+  const divisionWithSpace = divisions.find((division) => division.clubs.length < REQUIRED_CLUB_COUNT);
+  if (divisionWithSpace) {
+    return divisionWithSpace;
+  }
+  if (divisions[0]) {
+    return divisions[0];
+  }
+
+  return createWilayaDivision(tx, seasonCode, seasonId, wilaya, 1);
+}
+
+async function createNextWilayaDivision(
+  tx: TransactionClient,
+  seasonCode: string,
+  seasonId: string,
+  wilaya: WilayaWithRegion,
+) {
+  const existing = await tx.division.findFirst({
+    orderBy: {
+      groupNumber: 'desc',
+    },
+    where: {
+      level: 'WILAYA',
+      seasonId,
+      wilayaId: wilaya.id,
+    },
+  });
+
+  return createWilayaDivision(tx, seasonCode, seasonId, wilaya, (existing?.groupNumber ?? 0) + 1);
+}
+
+async function createWilayaDivision(
+  tx: TransactionClient,
+  seasonCode: string,
+  seasonId: string,
+  wilaya: WilayaWithRegion,
+  groupNumber: number,
+) {
+  const wilayaLeague = await tx.leagueLevel.findUnique({
+    select: {
+      id: true,
+    },
+    where: {
+      code: 'ligue-wilaya',
+    },
+  });
+  if (!wilayaLeague) {
+    throw new AppError(
+      'La Ligue Wilaya est introuvable. Relance le seed football.',
+      503,
+      'GAME_DATA_NOT_READY',
+    );
+  }
+
+  return tx.division.create({
+    data: {
+      code: buildWilayaDivisionCode(wilaya.code, seasonCode, groupNumber),
+      groupNumber,
+      leagueLevelId: wilayaLeague.id,
+      level: 'WILAYA',
+      maxClubs: REQUIRED_CLUB_COUNT,
+      name: `Ligue Wilaya ${wilaya.name} — Groupe ${groupNumber}`,
+      regionId: wilaya.regionId,
+      seasonId,
+      sector: wilaya.sector,
+      wilayaId: wilaya.id,
+    },
+  });
+}
+
+async function ensureDivisionBots(tx: TransactionClient, divisionId: string, wilaya: WilayaWithRegion) {
+  const clubCount = await tx.club.count({
+    where: {
+      divisionId,
+    },
+  });
+  const missingCount = REQUIRED_CLUB_COUNT - clubCount;
+  if (missingCount <= 0) {
+    return;
+  }
+
+  const profiles = await tx.botClubProfile.findMany({
+    orderBy: {
+      slug: 'asc',
+    },
+    take: missingCount,
+    where: {
+      wilayaId: wilaya.id,
+    },
+  });
+  if (profiles.length < missingCount) {
+    throw new AppError(
+      `Données clubs insuffisantes pour ${wilaya.name}. Relance le seed football.`,
+      503,
+      'GAME_DATA_NOT_READY',
+    );
+  }
+
+  await tx.club.createMany({
+    data: profiles.map((profile) => ({
+      awayKitId: 'away-01',
+      city: profile.city,
+      crestId: 'crest-01',
+      divisionId,
+      homeKitId: 'home-01',
+      kind: 'BOT',
+      managerName: profile.managerName,
+      name: profile.name,
+      ownerId: null,
+      regionId: wilaya.regionId,
+      sector: wilaya.sector,
+      stadiumName: profile.stadiumName,
+      ultrasName: profile.ultrasName,
+      wilaya: wilaya.name,
+      wilayaId: wilaya.id,
+    })),
+  });
+}
+
+async function ensureDivisionStandings(tx: TransactionClient, seasonId: string, divisionId: string) {
+  const clubs = await tx.club.findMany({
+    select: {
+      id: true,
+    },
+    where: {
+      divisionId,
+    },
+  });
+  const existing = await tx.standing.findMany({
+    select: {
+      clubId: true,
+    },
+    where: {
+      divisionId,
+    },
+  });
+  const existingIds = new Set(existing.map((standing) => standing.clubId));
+  const missing = clubs.filter((club) => !existingIds.has(club.id));
+  if (missing.length === 0) {
+    return;
+  }
+
+  await tx.standing.createMany({
+    data: missing.map((club) => ({
+      clubId: club.id,
+      divisionId,
+      seasonId,
+    })),
+  });
+}
+
+async function ensureDivisionFixtures(tx: TransactionClient, seasonId: string, divisionId: string) {
+  const fixtureCount = await tx.fixture.count({
+    where: {
+      divisionId,
+    },
+  });
+  if (fixtureCount > 0) {
+    return;
+  }
+
+  const clubIds = await tx.club.findMany({
+    orderBy: {
+      createdAt: 'asc',
+    },
+    select: {
+      id: true,
+    },
+    where: {
+      divisionId,
+    },
+  });
+  if (clubIds.length !== REQUIRED_CLUB_COUNT) {
+    return;
+  }
+
+  const fixtures = generateDoubleRoundRobinFixtures(clubIds.map((club) => club.id));
+  const slotIndexesByMatchday = new Map<number, number>();
+
+  await tx.fixture.createMany({
+    data: fixtures.map((fixture) => {
+      const slotIndex = slotIndexesByMatchday.get(fixture.matchday) ?? 0;
+      slotIndexesByMatchday.set(fixture.matchday, slotIndex + 1);
+
+      return {
+      awayClubId: fixture.awayClubId,
+      divisionId,
+      homeClubId: fixture.homeClubId,
+      matchday: fixture.matchday,
+      scheduledAt: getScheduledAtForFixture(fixture.matchday, slotIndex),
+      seasonId,
+      status: 'SCHEDULED',
+      };
+    }),
+  });
+}
+
+async function findBestReplaceableBot(tx: TransactionClient, divisionId: string) {
+  const bots = await tx.club.findMany({
+    include: {
+      standings: true,
+    },
+    where: {
+      divisionId,
+      kind: 'BOT',
+    },
+  });
+
+  return bots.sort((left, right) => {
+    const leftStanding = left.standings[0];
+    const rightStanding = right.standings[0];
+    return (
+      (rightStanding?.points ?? 0) - (leftStanding?.points ?? 0) ||
+      (rightStanding?.goalDifference ?? 0) - (leftStanding?.goalDifference ?? 0) ||
+      (rightStanding?.goalsFor ?? 0) - (leftStanding?.goalsFor ?? 0) ||
+      left.createdAt.getTime() - right.createdAt.getTime()
+    );
+  })[0] ?? null;
+}
+
+async function replaceBotWithHumanClub(
+  tx: TransactionClient,
+  clubId: string,
+  userId: string,
+  input: CreateClubInput,
+  wilaya: WilayaWithRegion,
+  divisionId: string,
+) {
+  await tx.player.deleteMany({
+    where: {
+      clubId,
+    },
+  });
+  await tx.tactic.deleteMany({
+    where: {
+      clubId,
+    },
+  });
+  const previousClub = await tx.club.findUnique({
+    select: {
+      name: true,
+    },
+    where: {
+      id: clubId,
+    },
+  });
+
+  const club = await tx.club.update({
+    data: {
+      awayKitId: input.awayKitId,
+      city: input.city,
+      crestId: input.crestId,
+      divisionId,
+      homeKitId: input.homeKitId,
+      kind: 'HUMAN',
+      name: input.name,
+      ownerId: userId,
+      regionId: wilaya.regionId,
+      sector: wilaya.sector,
+      managerName: null,
+      stadiumName: input.stadiumName,
+      ultrasName: input.ultrasName,
+      wilaya: wilaya.name,
+      wilayaId: wilaya.id,
+    },
+    include: clubInclude,
+    where: {
+      id: clubId,
+    },
+  });
+
+  await tx.user.update({
+    data: {
+      wilayaId: wilaya.id,
+    },
+    where: {
+      id: userId,
+    },
+  });
+
+  return mapClub(club, previousClub?.name ?? null);
+}
+
+const clubInclude = {
+  _count: {
+    select: {
+      newsArticles: {
+        where: {
+          type: 'INTERVIEW_MANAGER',
+        },
+      },
+    },
+  },
+  players: true,
+  region: true,
+} satisfies Prisma.ClubInclude;
+
+type ClubWithRelations = Prisma.ClubGetPayload<{
+  include: typeof clubInclude;
+}>;
+
+type WilayaWithRegion = Prisma.WilayaGetPayload<{
+  include: {
+    region: true;
+  };
+}>;
+
+function mapClub(club: ClubWithRelations, previousBotName: string | null = null): Club {
   const players = club.players ?? [];
   const overalls = players.map((player) =>
     calculatePlayerOverall(player.position, mapPlayerAttributes(player)),
@@ -84,10 +417,16 @@ function mapClub(club: {
     city: club.city,
     createdAt: club.createdAt,
     crestId: club.crestId,
+    divisionId: club.divisionId,
     homeKitId: club.homeKitId,
     id: club.id,
+    kind: club.kind,
     name: club.name,
+    needsInterview: club._count.newsArticles === 0,
     ownerId: club.ownerId,
+    previousBotName,
+    regionName: club.region?.name ?? null,
+    sector: club.sector,
     squadAverageOverall: overalls.length > 0
       ? Math.round(overalls.reduce((sum, overall) => sum + overall, 0) / overalls.length)
       : 0,
@@ -104,19 +443,3 @@ function mapClub(club: {
     wilaya: club.wilaya,
   };
 }
-
-type ClubPlayerPosition =
-  | 'GK'
-  | 'RB'
-  | 'CB'
-  | 'LB'
-  | 'RWB'
-  | 'LWB'
-  | 'DM'
-  | 'CM'
-  | 'AM'
-  | 'RM'
-  | 'LM'
-  | 'RW'
-  | 'LW'
-  | 'ST';

@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, Gamepad2, Link, UserRound } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ImageBackground, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/core/network/api-client';
@@ -12,6 +12,8 @@ import { continueAsGuest } from '@/features/auth/api/auth-api';
 import { guestSchema, type GuestFormValues } from '@/features/auth/validation/guest-schema';
 import { AppText } from '@/shared/components/app-text';
 import { useViewportLayout } from '@/shared/layout/orientation-layout';
+
+const guestBackground = require('../../../../assets/background.png');
 
 export function GuestScreen() {
   const layout = useViewportLayout();
@@ -73,273 +75,275 @@ export function GuestScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.pitchLayer}>
-        <View style={styles.pitchLine} />
-        <View style={styles.pitchCircle} />
-        <View style={styles.penaltyBox} />
-      </View>
+    <ImageBackground
+      testID="guest-background"
+      resizeMode="cover"
+      source={guestBackground}
+      style={styles.background}>
+      <View style={styles.backdrop} />
+      <SafeAreaView style={styles.screen}>
+        <View
+          testID="guest-fixed-layout"
+          style={[
+            styles.content,
+            {
+              maxWidth: layout.prefersTwoColumn ? 1180 : layout.maxContentWidth,
+              paddingHorizontal: layout.horizontalPadding,
+              paddingVertical: layout.isLandscape ? 8 : 18,
+            },
+          ]}>
+          <Pressable
+            accessibilityLabel="Retour connexion"
+            accessibilityRole="button"
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.backButton, pressed && styles.pressedSoft]}>
+            <ArrowLeft color="#E8FFF0" size={20} />
+          </Pressable>
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {
-            maxWidth: layout.maxContentWidth,
-            paddingHorizontal: layout.horizontalPadding,
-            paddingVertical: layout.verticalPadding,
-          },
-        ]}>
-        <Pressable
-          accessibilityLabel="Retour connexion"
-          accessibilityRole="button"
-          onPress={() => router.back()}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-          <ArrowLeft color="#E8FFF0" size={20} strokeWidth={2.5} />
-        </Pressable>
-
-        <View style={[styles.mainLayout, layout.prefersTwoColumn && styles.mainLayoutLandscape]}>
-          <View style={[styles.header, layout.prefersTwoColumn && styles.headerLandscape]}>
-            <View style={styles.badge}>
-              <UserRound color="#FFFFFF" size={34} strokeWidth={2.4} />
-            </View>
-            <AppText style={styles.kicker}>Entrée rapide</AppText>
-            <AppText style={styles.title}>Mode invité</AppText>
-            <AppText style={styles.subtitle}>
-              Choisis ton nom de manager pour commencer tout de suite.
-            </AppText>
-          </View>
-
-          <View style={[styles.panel, layout.prefersTwoColumn && styles.panelLandscape]}>
-            <View style={styles.notice}>
-              <Link color="#F7D64A" size={18} strokeWidth={2.6} />
-              <AppText style={styles.noticeText}>
-                Tu pourras lier ce profil à un email à tout moment pour garder ta progression.
+          <View style={[styles.mainLayout, layout.prefersTwoColumn && styles.mainLayoutLandscape]}>
+            <View style={[styles.header, layout.prefersTwoColumn && styles.headerLandscape]}>
+              <UserRound color="#8DFF1A" size={42} strokeWidth={2.4} />
+              <AppText style={styles.kicker}>Entrée rapide</AppText>
+              <AppText style={styles.title}>Mode invité</AppText>
+              <AppText style={styles.subtitle}>
+                Choisis ton nom de manager pour commencer tout de suite.
               </AppText>
             </View>
 
-            <View style={styles.fieldBlock}>
-              <View style={[styles.inputShell, errors.managerName && styles.inputShellError]}>
-                <UserRound color="#B6F4C5" size={19} />
-                <Controller
-                  control={control}
-                  name="managerName"
-                  render={({ field: { onBlur, onChange, value } }) => (
-                    <TextInput
-                      accessibilityLabel="Nom du manager invité"
-                      autoCapitalize="words"
-                      onBlur={onBlur}
-                      onChangeText={onChange}
-                      placeholder="Manager DZ"
-                      placeholderTextColor="#88A998"
-                      style={styles.input}
-                      value={value}
-                    />
-                  )}
-                />
+            <View style={[styles.panel, layout.prefersTwoColumn && styles.panelLandscape]}>
+              <View style={styles.panelHeader}>
+                <AppText style={styles.panelTitle}>Manager invité</AppText>
+                <View style={styles.panelAccent} />
               </View>
-              {errors.managerName && (
-                <AppText style={styles.errorText}>{errors.managerName.message}</AppText>
-              )}
+
+              <View style={styles.notice}>
+                <Link color="#8DFF1A" size={18} strokeWidth={2.5} />
+                <AppText style={styles.noticeText}>
+                  Tu pourras lier ce profil à un email à tout moment pour garder ta progression.
+                </AppText>
+              </View>
+
+              <View style={styles.fieldBlock}>
+                <AppText style={styles.fieldLabel}>Nom du manager</AppText>
+                <View style={[styles.inputShell, errors.managerName && styles.inputShellError]}>
+                  <UserRound color="#9FB0C5" size={19} />
+                  <Controller
+                    control={control}
+                    name="managerName"
+                    render={({ field: { onBlur, onChange, value } }) => (
+                      <TextInput
+                        accessibilityLabel="Nom du manager invité"
+                        autoCapitalize="words"
+                        onBlur={onBlur}
+                        onChangeText={onChange}
+                        placeholder="Manager DZ"
+                        placeholderTextColor="rgba(175,187,205,0.56)"
+                        style={styles.input}
+                        value={value}
+                      />
+                    )}
+                  />
+                </View>
+                {errors.managerName && (
+                  <AppText style={styles.errorText}>{errors.managerName.message}</AppText>
+                )}
+              </View>
+
+              {submitError && <AppText style={styles.errorText}>{submitError}</AppText>}
+
+              <Pressable
+                accessibilityLabel="Entrer en invité"
+                accessibilityRole="button"
+                disabled={isSubmitting}
+                onPress={handleSubmit(onSubmit)}
+                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+                <Gamepad2 color="#FFFFFF" size={20} strokeWidth={2.6} />
+                <AppText style={styles.primaryButtonText}>
+                  {isSubmitting ? 'Entrée...' : 'Entrer en invité'}
+                </AppText>
+              </Pressable>
             </View>
-
-            {submitError && <AppText style={styles.errorText}>{submitError}</AppText>}
-
-            <Pressable
-              accessibilityLabel="Entrer en invité"
-              accessibilityRole="button"
-              disabled={isSubmitting}
-              onPress={handleSubmit(onSubmit)}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-              <Gamepad2 color="#062111" size={20} strokeWidth={2.6} />
-              <AppText style={styles.primaryButtonText}>
-                {isSubmitting ? 'Entrée...' : 'Entrer en invité'}
-              </AppText>
-            </Pressable>
           </View>
         </View>
-      </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </ImageBackground>
   );
 }
 
 const styles = StyleSheet.create({
   backButton: {
     alignItems: 'center',
-    borderColor: 'rgba(232,255,240,0.28)',
+    backgroundColor: 'rgba(6,18,30,0.74)',
+    borderColor: 'rgba(232,255,240,0.36)',
     borderRadius: 8,
     borderWidth: 1,
     height: 42,
     justifyContent: 'center',
     width: 42,
   },
-  badge: {
-    alignItems: 'center',
-    backgroundColor: '#087C3B',
-    borderColor: '#E6FFF0',
-    borderRadius: 8,
-    borderWidth: 2,
-    height: 72,
-    justifyContent: 'center',
-    width: 72,
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,10,20,0.3)',
+  },
+  background: {
+    flex: 1,
   },
   content: {
+    alignItems: 'stretch',
     alignSelf: 'center',
-    flexGrow: 1,
-    gap: 22,
+    flex: 1,
+    gap: 10,
     justifyContent: 'center',
     width: '100%',
   },
   errorText: {
     color: '#FFB4B4',
     fontSize: 12,
+    fontWeight: '700',
     lineHeight: 16,
   },
   fieldBlock: {
     gap: 6,
   },
+  fieldLabel: {
+    color: '#F4F8FF',
+    fontSize: 13,
+    fontWeight: '900',
+    lineHeight: 16,
+  },
   header: {
     alignItems: 'center',
     flex: 1,
-    gap: 8,
+    gap: 5,
   },
   headerLandscape: {
     alignItems: 'flex-start',
-    maxWidth: 430,
+    maxWidth: 360,
   },
   input: {
-    color: '#FFFFFF',
+    color: '#F8FBFF',
     flex: 1,
-    fontSize: 16,
-    minHeight: 50,
+    fontSize: 15,
+    fontWeight: '700',
+    minHeight: 42,
     paddingVertical: 0,
   },
   inputShell: {
     alignItems: 'center',
-    backgroundColor: 'rgba(3, 24, 14, 0.78)',
-    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(7,18,31,0.72)',
+    borderColor: 'rgba(88,124,166,0.9)',
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: 1.5,
     flexDirection: 'row',
-    gap: 10,
-    minHeight: 54,
-    paddingHorizontal: 14,
+    gap: 8,
+    minHeight: 42,
+    paddingHorizontal: 12,
   },
   inputShellError: {
     borderColor: '#F87171',
   },
   kicker: {
-    color: '#F7D64A',
+    color: '#8DFF1A',
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
   },
   mainLayout: {
-    gap: 22,
+    gap: 12,
   },
   mainLayoutLandscape: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 28,
+    gap: 18,
   },
   notice: {
     alignItems: 'center',
-    backgroundColor: 'rgba(247, 214, 74, 0.1)',
-    borderColor: 'rgba(247, 214, 74, 0.34)',
-    borderRadius: 8,
-    borderWidth: 1,
     flexDirection: 'row',
+    gap: 9,
+  },
+  noticeText: {
+    color: 'rgba(232,244,255,0.78)',
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  panel: {
+    backgroundColor: 'rgba(6,18,30,0.88)',
+    borderColor: 'rgba(118,159,205,0.48)',
+    borderRadius: 8,
+    borderWidth: 1.5,
     gap: 10,
     padding: 12,
   },
-  noticeText: {
-    color: '#FFF4B8',
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '700',
-    lineHeight: 18,
+  panelAccent: {
+    backgroundColor: '#65D13A',
+    borderRadius: 999,
+    height: 2,
+    width: 70,
   },
-  panel: {
-    backgroundColor: 'rgba(6, 33, 17, 0.9)',
-    borderColor: 'rgba(220, 255, 230, 0.18)',
-    borderRadius: 8,
-    borderWidth: 1,
-    gap: 16,
-    padding: 18,
+  panelHeader: {
+    alignItems: 'center',
+    gap: 5,
   },
   panelLandscape: {
     flex: 1,
-    maxWidth: 470,
-    minWidth: 360,
+    maxWidth: 440,
+    minWidth: 340,
   },
-  penaltyBox: {
-    alignSelf: 'center',
-    borderColor: 'rgba(255,255,255,0.16)',
-    borderTopWidth: 0,
-    borderWidth: 2,
-    bottom: 0,
-    height: 92,
-    position: 'absolute',
-    width: '58%',
-  },
-  pitchCircle: {
-    alignSelf: 'center',
-    borderColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 999,
-    borderWidth: 2,
-    height: 138,
-    position: 'absolute',
-    top: '42%',
-    width: 138,
-  },
-  pitchLayer: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#061E12',
-    pointerEvents: 'none',
-  },
-  pitchLine: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    height: 2,
-    position: 'absolute',
-    top: '50%',
-    width: '100%',
+  panelTitle: {
+    color: '#F7FAFF',
+    fontSize: 20,
+    fontWeight: '900',
+    lineHeight: 24,
+    textAlign: 'center',
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.82,
     transform: [{ scale: 0.99 }],
+  },
+  pressedSoft: {
+    opacity: 0.72,
   },
   primaryButton: {
     alignItems: 'center',
-    backgroundColor: '#F7D64A',
+    backgroundColor: '#64C934',
+    borderColor: '#99E36B',
     borderRadius: 8,
+    borderWidth: 1,
     flexDirection: 'row',
     gap: 10,
     justifyContent: 'center',
-    minHeight: 54,
+    minHeight: 46,
+    shadowColor: '#58CF30',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.34,
+    shadowRadius: 10,
   },
   primaryButtonText: {
-    color: '#062111',
+    color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '900',
     letterSpacing: 0,
+    lineHeight: 21,
     textTransform: 'uppercase',
   },
   screen: {
-    backgroundColor: '#061E12',
     flex: 1,
   },
   subtitle: {
     color: '#D6F6DE',
-    fontSize: 15,
-    lineHeight: 21,
-    maxWidth: 310,
+    fontSize: 13,
+    lineHeight: 18,
+    maxWidth: 300,
     textAlign: 'center',
   },
   title: {
     color: '#FFFFFF',
-    fontSize: 34,
+    fontSize: 24,
     fontWeight: '900',
-    lineHeight: 39,
+    lineHeight: 29,
     textAlign: 'center',
   },
 });

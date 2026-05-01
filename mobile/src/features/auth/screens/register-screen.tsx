@@ -4,7 +4,7 @@ import { ArrowLeft, Mail, ShieldCheck, UserRound } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { Controller, type Control, useForm } from 'react-hook-form';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ImageBackground, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/core/network/api-client';
@@ -15,6 +15,8 @@ import {
 } from '@/features/auth/validation/register-schema';
 import { AppText } from '@/shared/components/app-text';
 import { useViewportLayout } from '@/shared/layout/orientation-layout';
+
+const authBackground = require('../../../../assets/background.png');
 
 export function RegisterScreen() {
   const layout = useViewportLayout();
@@ -59,91 +61,99 @@ export function RegisterScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.pitchLayer}>
-        <View style={styles.pitchLine} />
-        <View style={styles.pitchCircle} />
-      </View>
+    <ImageBackground
+      testID="register-background"
+      resizeMode="cover"
+      source={authBackground}
+      style={styles.background}>
+      <View style={styles.backdrop} />
+      <SafeAreaView style={styles.screen}>
+        <View
+          testID="register-fixed-layout"
+          style={[
+            styles.content,
+            {
+              maxWidth: layout.maxContentWidth,
+              paddingHorizontal: layout.horizontalPadding,
+              paddingVertical: Math.min(layout.verticalPadding, 12),
+            },
+          ]}>
+          <Pressable
+            accessibilityLabel="Retour"
+            accessibilityRole="button"
+            onPress={() => router.back()}
+            style={styles.backButton}>
+            <ArrowLeft color="#E8FFF0" size={20} />
+          </Pressable>
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {
-            maxWidth: layout.maxContentWidth,
-            paddingHorizontal: layout.horizontalPadding,
-            paddingVertical: layout.verticalPadding,
-          },
-        ]}>
-        <Pressable
-          accessibilityLabel="Retour"
-          accessibilityRole="button"
-          onPress={() => router.back()}
-          style={styles.backButton}>
-          <ArrowLeft color="#E8FFF0" size={20} />
-        </Pressable>
+          <View style={[styles.mainLayout, layout.prefersTwoColumn && styles.mainLayoutLandscape]}>
+            <View style={[styles.header, layout.prefersTwoColumn && styles.headerLandscape]}>
+              <ShieldCheck color="#8DFF1A" size={42} strokeWidth={2.4} />
+              <AppText style={styles.kicker}>Nouveau manager</AppText>
+              <AppText style={styles.title}>Créer votre compte</AppText>
+              <AppText style={styles.subtitle}>Entrez vos informations pour créer votre club.</AppText>
+            </View>
 
-        <View style={[styles.mainLayout, layout.prefersTwoColumn && styles.mainLayoutLandscape]}>
-          <View style={[styles.header, layout.prefersTwoColumn && styles.headerLandscape]}>
-            <ShieldCheck color="#F7D64A" size={42} strokeWidth={2.4} />
-            <AppText style={styles.kicker}>Nouveau manager</AppText>
-            <AppText style={styles.title}>Créer ton club</AppText>
-            <AppText style={styles.subtitle}>
-              Inscris ton manager, confirme l’email par OTP et entre dans le championnat.
-            </AppText>
-          </View>
+            <View style={[styles.panel, layout.prefersTwoColumn && styles.panelLandscape]}>
+              <AuthInput
+                accessibilityLabel="Nom d'utilisateur"
+                control={control}
+                error={errors.managerName?.message}
+                icon={<UserRound color="#9FB0C5" size={19} />}
+                name="managerName"
+                placeholder="Nom d'utilisateur"
+              />
+              <AuthInput
+                accessibilityLabel="Email"
+                autoCapitalize="none"
+                control={control}
+                error={errors.email?.message}
+                icon={<Mail color="#9FB0C5" size={19} />}
+                keyboardType="email-address"
+                name="email"
+                placeholder="Email"
+              />
+              <AuthInput
+                accessibilityLabel="Mot de passe"
+                control={control}
+                error={errors.password?.message}
+                name="password"
+                placeholder="Mot de passe"
+                secureTextEntry
+              />
+              <AuthInput
+                accessibilityLabel="Confirmer le mot de passe"
+                control={control}
+                error={errors.confirmPassword?.message}
+                name="confirmPassword"
+                placeholder="Confirmer le mot de passe"
+                secureTextEntry
+              />
+              {submitError && <AppText style={styles.errorText}>{submitError}</AppText>}
 
-          <View style={[styles.panel, layout.prefersTwoColumn && styles.panelLandscape]}>
-            <AuthInput
-              accessibilityLabel="Nom du manager"
-              control={control}
-              error={errors.managerName?.message}
-              icon={<UserRound color="#B6F4C5" size={19} />}
-              name="managerName"
-              placeholder="Nom du manager"
-            />
-            <AuthInput
-              accessibilityLabel="Email"
-              autoCapitalize="none"
-              control={control}
-              error={errors.email?.message}
-              icon={<Mail color="#B6F4C5" size={19} />}
-              keyboardType="email-address"
-              name="email"
-              placeholder="manager@club.dz"
-            />
-            <AuthInput
-              accessibilityLabel="Mot de passe"
-              control={control}
-              error={errors.password?.message}
-              name="password"
-              placeholder="Mot de passe"
-              secureTextEntry
-            />
-            <AuthInput
-              accessibilityLabel="Confirmation du mot de passe"
-              control={control}
-              error={errors.confirmPassword?.message}
-              name="confirmPassword"
-              placeholder="Confirmer le mot de passe"
-              secureTextEntry
-            />
+              <Pressable
+                accessibilityLabel="Créer mon club"
+                accessibilityRole="button"
+                disabled={isSubmitting}
+                onPress={handleSubmit(onSubmit)}
+                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+                <AppText style={styles.primaryButtonText}>
+                  {isSubmitting ? 'Envoi...' : 'Créer mon club'}
+                </AppText>
+              </Pressable>
 
-            {submitError && <AppText style={styles.errorText}>{submitError}</AppText>}
-
-            <Pressable
-              accessibilityLabel="Envoyer le code OTP"
-              accessibilityRole="button"
-              disabled={isSubmitting}
-              onPress={handleSubmit(onSubmit)}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-              <AppText style={styles.primaryButtonText}>
-                {isSubmitting ? 'Envoi...' : 'Envoyer le code OTP'}
-              </AppText>
-            </Pressable>
+              <Pressable
+                accessibilityLabel="Déjà un compte ? Connexion"
+                accessibilityRole="button"
+                onPress={() => router.replace('/login')}
+                style={({ pressed }) => [styles.loginLink, pressed && styles.pressed]}>
+                <AppText style={styles.loginLinkText}>Déjà un compte ? Connexion</AppText>
+              </Pressable>
+            </View>
           </View>
         </View>
-      </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </ImageBackground>
   );
 }
 
@@ -199,17 +209,26 @@ function AuthInput({
 const styles = StyleSheet.create({
   backButton: {
     alignItems: 'center',
-    borderColor: 'rgba(232,255,240,0.26)',
+    backgroundColor: 'rgba(6,18,30,0.74)',
+    borderColor: 'rgba(232,255,240,0.36)',
     borderRadius: 8,
     borderWidth: 1,
     height: 42,
     justifyContent: 'center',
     width: 42,
   },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,10,20,0.34)',
+  },
+  background: {
+    flex: 1,
+  },
   content: {
+    alignItems: 'stretch',
     alignSelf: 'center',
-    flexGrow: 1,
-    gap: 20,
+    flex: 1,
+    gap: 10,
     justifyContent: 'center',
     width: '100%',
   },
@@ -219,64 +238,65 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   fieldBlock: {
-    gap: 6,
+    gap: 4,
   },
   header: {
     alignItems: 'center',
     flex: 1,
-    gap: 8,
+    gap: 5,
   },
   headerLandscape: {
     alignItems: 'flex-start',
-    maxWidth: 420,
+    maxWidth: 360,
   },
   input: {
     color: '#FFFFFF',
     flex: 1,
-    fontSize: 16,
-    minHeight: 50,
+    fontSize: 14,
+    minHeight: 42,
+    paddingVertical: 0,
   },
   inputShell: {
     alignItems: 'center',
-    backgroundColor: 'rgba(3, 24, 14, 0.78)',
-    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(7,18,31,0.72)',
+    borderColor: 'rgba(88,124,166,0.9)',
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: 1.5,
     flexDirection: 'row',
-    gap: 10,
-    minHeight: 54,
-    paddingHorizontal: 14,
+    gap: 8,
+    minHeight: 42,
+    paddingHorizontal: 12,
   },
   inputShellError: {
     borderColor: '#F87171',
   },
   kicker: {
-    color: '#F7D64A',
+    color: '#8DFF1A',
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
   },
   mainLayout: {
-    gap: 20,
+    gap: 12,
   },
   mainLayoutLandscape: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 28,
+    gap: 18,
   },
   panel: {
-    backgroundColor: 'rgba(6, 33, 17, 0.9)',
-    borderColor: 'rgba(220, 255, 230, 0.18)',
+    backgroundColor: 'rgba(6,18,30,0.88)',
+    borderColor: 'rgba(118,159,205,0.48)',
     borderRadius: 8,
-    borderWidth: 1,
-    gap: 14,
-    padding: 18,
+    borderWidth: 1.5,
+    gap: 8,
+    padding: 12,
   },
   panelLandscape: {
     flex: 1,
-    maxWidth: 480,
-    minWidth: 380,
+    maxWidth: 440,
+    minWidth: 340,
   },
   pitchCircle: {
     alignSelf: 'center',
@@ -306,34 +326,47 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     alignItems: 'center',
-    backgroundColor: '#F7D64A',
+    backgroundColor: '#64C934',
+    borderColor: '#99E36B',
     borderRadius: 8,
+    borderWidth: 1,
     justifyContent: 'center',
-    minHeight: 54,
+    minHeight: 42,
   },
   primaryButtonText: {
-    color: '#062111',
-    fontSize: 16,
+    color: '#FFFFFF',
+    fontSize: 14,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
   },
   screen: {
-    backgroundColor: '#061E12',
     flex: 1,
   },
   subtitle: {
     color: '#D6F6DE',
-    fontSize: 15,
-    lineHeight: 21,
-    maxWidth: 320,
+    fontSize: 13,
+    lineHeight: 18,
+    maxWidth: 300,
     textAlign: 'center',
   },
   title: {
     color: '#FFFFFF',
-    fontSize: 32,
+    fontSize: 24,
     fontWeight: '900',
-    lineHeight: 38,
+    lineHeight: 29,
     textAlign: 'center',
+  },
+  loginLink: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 20,
+  },
+  loginLinkText: {
+    color: 'rgba(232,244,255,0.78)',
+    fontSize: 12,
+    fontWeight: '800',
+    lineHeight: 15,
+    textTransform: 'uppercase',
   },
 });

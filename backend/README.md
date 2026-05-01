@@ -16,6 +16,16 @@ No raw SQL is used. Database access goes through Prisma Client only.
 
 Every database schema change must ship with a Prisma migration. After editing `prisma/schema.prisma`, run `npm run prisma:migrate -- --name <change_name>` before starting the API.
 
+## Local World Reset
+
+To delete all users, clubs, players, tactics, fixtures, matches, standings, bot profiles, seasons, regions, wilayas, and generated game data, then reseed the Algerian pyramid:
+
+```bash
+npm run db:reset-world
+```
+
+Run this only locally or in a controlled admin environment. It is not exposed as a public production action.
+
 ## Auth Endpoints
 
 Base URL: `http://localhost:4000/api`

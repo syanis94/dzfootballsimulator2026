@@ -7,7 +7,16 @@ import morgan from 'morgan';
 import { corsOrigins, env } from '../config/env.js';
 import { authRoutes } from '../modules/auth/auth.routes.js';
 import { clubRoutes } from '../modules/clubs/club.routes.js';
-import { competitionRoutes } from '../modules/competitions/competition.routes.js';
+import {
+  competitionRoutes,
+  divisionRoutes,
+  homeRoutes,
+  standingRoutes,
+} from '../modules/competitions/competition.routes.js';
+import { footballDataRoutes } from '../modules/football-data/football-data.routes.js';
+import { matchSimulationRoutes } from '../modules/match-engine/match-simulation.routes.js';
+import { newsRoutes } from '../modules/news/news.routes.js';
+import { gameAdminRoutes, seasonAdminRoutes } from '../modules/seasons/season-admin.routes.js';
 import { squadRoutes } from '../modules/squad/squad.routes.js';
 import { tacticsRoutes } from '../modules/tactics/tactics.routes.js';
 import { apiRateLimiter } from '../security/rate-limiters.js';
@@ -44,6 +53,14 @@ export function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/clubs', clubRoutes);
   app.use('/api/competitions', competitionRoutes);
+  app.use('/api/divisions', divisionRoutes);
+  app.use('/api/football-data', footballDataRoutes);
+  app.use('/api/game', gameAdminRoutes);
+  app.use('/api/home', homeRoutes);
+  app.use('/api/matches', matchSimulationRoutes);
+  app.use('/api/news', newsRoutes);
+  app.use('/api/seasons', seasonAdminRoutes);
+  app.use('/api/standings', standingRoutes);
   app.use('/api/squad', squadRoutes);
   app.use('/api/tactics', tacticsRoutes);
   app.use(errorHandler);

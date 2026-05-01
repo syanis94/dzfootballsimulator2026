@@ -44,6 +44,7 @@ describe('ClubTabScreen', () => {
         homeKitId: 'home',
         id: 'club-1',
         name: 'Bejaia FC',
+        needsInterview: false,
         squadAverageOverall: 61,
         stadiumName: 'Stade de Bejaia',
         teamOverall: 63,

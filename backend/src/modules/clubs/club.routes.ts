@@ -9,3 +9,4 @@ export const clubRoutes = Router();
 clubRoutes.use(authenticate);
 clubRoutes.get('/me', asyncHandler(getMyClub));
 clubRoutes.post('/', asyncHandler(createMyClub));
+clubRoutes.post('/create', asyncHandler(createMyClub));
