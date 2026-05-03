@@ -1,660 +1,266 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Football Simulator DZ — Roadmap Prompts</title>
+<title>Football Simulator DZ — Prompts Roadmap v4</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-
   :root {
-    --bg-deep:        #000A14;
-    --bg-base:        #011627;
-    --bg-surface:     rgba(2,20,35,0.78);
-    --bg-panel:       rgba(2,22,37,0.86);
-    --bg-card:        rgba(4,21,36,0.74);
-    --bg-elevated:    rgba(8,30,50,0.76);
-    --bg-input:       rgba(3,18,31,0.72);
-    --bg-modal:       rgba(0,5,15,0.64);
-
-    --green:          #8DFF1A;
-    --green-dim:      rgba(141,255,26,0.18);
-    --green-border:   rgba(141,255,26,0.48);
-    --green-glow:     rgba(141,255,26,0.12);
-    --green-btn:      #68C92D;
-    --green-btn-b:    #A6F16B;
-
-    --cyan:           rgb(120,210,255);
-    --cyan-border:    rgba(120,210,255,0.25);
-    --cyan-dim:       rgba(120,210,255,0.12);
-    --cyan-border-2:  rgba(132,203,247,0.32);
-
-    --gold:           #F7D57A;
-    --gold-dim:       rgba(255,193,7,0.15);
-    --gold-border:    rgba(247,213,122,0.58);
-    --cup-gold:       #FFC107;
-
-    --red:            #FF4D3D;
-    --red-dim:        rgba(255,77,61,0.13);
-
-    --purple:         #A855F7;
-    --purple-dim:     rgba(168,85,247,0.12);
-
-    --text-primary:   #EAF3FF;
-    --text-white:     #FFFFFF;
-    --text-muted:     #AFC7D8;
-    --text-dim:       #9FB2C7;
-    --text-green:     #8DFF1A;
-    --text-gold:      #F7D57A;
+    --bg-deep:#000A14;--bg-surface:rgba(2,20,35,0.78);--bg-panel:rgba(2,22,37,0.86);
+    --bg-card:rgba(4,21,36,0.74);--bg-elevated:rgba(8,30,50,0.76);
+    --green:#8DFF1A;--green-dim:rgba(141,255,26,0.18);--green-border:rgba(141,255,26,0.48);
+    --green-btn:#68C92D;--green-btn-b:#A6F16B;
+    --cyan:rgb(120,210,255);--cyan-border:rgba(120,210,255,0.25);--cyan-dim:rgba(120,210,255,0.12);
+    --cyan-border-2:rgba(132,203,247,0.32);
+    --gold:#F7D57A;--gold-dim:rgba(255,193,7,0.15);--gold-border:rgba(247,213,122,0.58);
+    --text-primary:#EAF3FF;--text-white:#FFFFFF;--text-muted:#AFC7D8;--text-dim:#9FB2C7;
   }
-
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-
-  body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    background: var(--bg-deep);
-    color: var(--text-primary);
-    line-height: 1.6;
-    min-height: 100vh;
-  }
-
-  /* ── Hero ── */
-  .hero {
-    position: relative;
-    padding: 60px 24px 48px;
-    text-align: center;
-    background:
-      radial-gradient(ellipse 60% 40% at 50% 0%, rgba(141,255,26,0.06) 0%, transparent 70%),
-      linear-gradient(180deg, #001020 0%, var(--bg-deep) 100%);
-    border-bottom: 1px solid var(--green-border);
-    overflow: hidden;
-  }
-  .hero::before {
-    content: '';
-    position: absolute;
-    top: -2px; left: 0; right: 0;
-    height: 3px;
-    background: linear-gradient(90deg, transparent, var(--green), transparent);
-  }
-  .hero-badge {
-    display: inline-block;
-    padding: 5px 16px;
-    border-radius: 20px;
-    border: 1px solid var(--green-border);
-    background: var(--green-dim);
-    color: var(--green);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-    margin-bottom: 20px;
-  }
-  .hero h1 {
-    font-size: clamp(28px, 5vw, 48px);
-    font-weight: 900;
-    color: var(--text-white);
-    letter-spacing: -1px;
-    margin-bottom: 10px;
-  }
-  .hero h1 span { color: var(--green); }
-  .hero p {
-    font-size: 15px;
-    color: var(--text-muted);
-    max-width: 600px;
-    margin: 0 auto;
-  }
-
-  /* ── Stats bar ── */
-  .stats-bar {
-    display: flex;
-    justify-content: center;
-    gap: 32px;
-    flex-wrap: wrap;
-    padding: 24px;
-    margin: -1px 0 0;
-    background: var(--bg-surface);
-    border-bottom: 1px solid var(--cyan-border);
-  }
-  .stat-item {
-    text-align: center;
-  }
-  .stat-value {
-    font-size: 28px;
-    font-weight: 900;
-    color: var(--green);
-  }
-  .stat-label {
-    font-size: 10px;
-    font-weight: 600;
-    color: var(--text-dim);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-  }
-
-  /* ── Legend ── */
-  .legend {
-    display: flex;
-    justify-content: center;
-    gap: 24px;
-    flex-wrap: wrap;
-    padding: 16px 24px;
-    background: rgba(1,13,23,0.5);
-    border-bottom: 1px solid var(--cyan-dim);
-  }
-  .legend-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-muted);
-  }
-  .legend-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-  }
-  .legend-dot.done    { background: var(--green); box-shadow: 0 0 6px var(--green); }
-  .legend-dot.partial { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
-  .legend-dot.todo    { background: var(--text-dim); border: 1px solid var(--cyan-border); }
-
-  /* ── Container ── */
-  .container {
-    max-width: 1100px;
-    margin: 0 auto;
-    padding: 32px 20px 80px;
-  }
-
-  /* ── Phase Header ── */
-  .phase {
-    margin-bottom: 48px;
-  }
-  .phase-header {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 18px 24px;
-    background: var(--bg-panel);
-    border: 1px solid var(--cyan-border-2);
-    border-radius: 10px;
-    margin-bottom: 20px;
-    position: relative;
-    overflow: hidden;
-  }
-  .phase-header::before {
-    content: '';
-    position: absolute;
-    left: 0; top: 0; bottom: 0;
-    width: 4px;
-  }
-  .phase-header.done::before    { background: var(--green); box-shadow: 0 0 12px var(--green); }
-  .phase-header.partial::before { background: var(--gold); box-shadow: 0 0 12px var(--gold); }
-  .phase-header.todo::before    { background: var(--text-dim); }
-
-  .phase-number {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    font-size: 18px;
-    font-weight: 900;
-    flex-shrink: 0;
-  }
-  .phase-header.done .phase-number    { background: var(--green-dim); color: var(--green); border: 1px solid var(--green-border); }
-  .phase-header.partial .phase-number { background: var(--gold-dim); color: var(--gold); border: 1px solid var(--gold-border); }
-  .phase-header.todo .phase-number    { background: var(--bg-elevated); color: var(--text-dim); border: 1px solid var(--cyan-border); }
-
-  .phase-info { flex: 1; min-width: 0; }
-  .phase-title {
-    font-size: 18px;
-    font-weight: 800;
-    color: var(--text-white);
-  }
-  .phase-subtitle {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-top: 2px;
-  }
-
-  .phase-status {
-    padding: 4px 14px;
-    border-radius: 20px;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    flex-shrink: 0;
-  }
-  .phase-status.done    { background: var(--green-dim); color: var(--green); border: 1px solid var(--green-border); }
-  .phase-status.partial { background: var(--gold-dim); color: var(--gold); border: 1px solid var(--gold-border); }
-  .phase-status.todo    { background: rgba(159,178,199,0.08); color: var(--text-dim); border: 1px solid var(--cyan-border); }
-
-  /* ── Prompt Card ── */
-  .prompt-card {
-    background: var(--bg-card);
-    border: 1px solid var(--cyan-border);
-    border-radius: 8px;
-    margin-bottom: 14px;
-    overflow: hidden;
-    transition: border-color 0.2s, box-shadow 0.2s;
-  }
-  .prompt-card:hover {
-    border-color: rgba(120,210,255,0.4);
-    box-shadow: 0 4px 20px rgba(0,18,34,0.5);
-  }
-  .prompt-card.done    { border-left: 3px solid var(--green); }
-  .prompt-card.partial { border-left: 3px solid var(--gold); }
-  .prompt-card.todo    { border-left: 3px solid var(--text-dim); }
-
-  .prompt-header {
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 16px 20px;
-    cursor: pointer;
-    user-select: none;
-  }
-  .prompt-header:hover { background: rgba(120,210,255,0.03); }
-
-  .prompt-icon {
-    width: 34px;
-    height: 34px;
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 15px;
-    flex-shrink: 0;
-    margin-top: 2px;
-  }
-  .prompt-card.done .prompt-icon    { background: var(--green-dim); border: 1px solid var(--green-border); }
-  .prompt-card.partial .prompt-icon { background: var(--gold-dim); border: 1px solid var(--gold-border); }
-  .prompt-card.todo .prompt-icon    { background: var(--bg-elevated); border: 1px solid var(--cyan-border); }
-
-  .prompt-meta { flex: 1; min-width: 0; }
-  .prompt-number {
-    font-size: 10px;
-    font-weight: 700;
-    color: var(--text-dim);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    margin-bottom: 2px;
-  }
-  .prompt-title {
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--text-white);
-    margin-bottom: 4px;
-  }
-  .prompt-summary {
-    font-size: 12px;
-    color: var(--text-muted);
-    line-height: 1.5;
-  }
-
-  .prompt-toggle {
-    color: var(--text-dim);
-    font-size: 18px;
-    flex-shrink: 0;
-    margin-top: 6px;
-    transition: transform 0.2s;
-  }
-  .prompt-card.open .prompt-toggle { transform: rotate(180deg); }
-
-  /* ── Prompt Body ── */
-  .prompt-body {
-    display: none;
-    padding: 0 20px 20px;
-    border-top: 1px solid var(--cyan-dim);
-  }
-  .prompt-card.open .prompt-body { display: block; }
-
-  .prompt-section {
-    margin-top: 16px;
-  }
-  .prompt-section-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--green);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    margin-bottom: 8px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--green-dim);
-  }
-  .prompt-section-title .dot {
-    width: 6px; height: 6px;
-    border-radius: 50%;
-    background: var(--green);
-  }
-
-  .prompt-body ul {
-    list-style: none;
-    padding: 0;
-  }
-  .prompt-body ul li {
-    position: relative;
-    padding: 5px 0 5px 18px;
-    font-size: 13px;
-    color: var(--text-primary);
-    line-height: 1.5;
-  }
-  .prompt-body ul li::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 12px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    border: 1.5px solid var(--cyan);
-    background: transparent;
-  }
-  .prompt-body .check-list li::before {
-    border-color: var(--green);
-    background: var(--green-dim);
-  }
-
-  .prompt-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 14px;
-  }
-  .tag {
-    padding: 3px 10px;
-    border-radius: 12px;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.5px;
-  }
-  .tag.backend  { background: rgba(96,165,250,0.12); color: #60A5FA; border: 1px solid rgba(96,165,250,0.3); }
-  .tag.mobile   { background: rgba(168,85,247,0.12); color: #C084FC; border: 1px solid rgba(168,85,247,0.3); }
-  .tag.prisma   { background: rgba(45,212,191,0.12); color: #2DD4BF; border: 1px solid rgba(45,212,191,0.3); }
-  .tag.tests    { background: rgba(251,191,36,0.12); color: #FCD34D; border: 1px solid rgba(251,191,36,0.3); }
-  .tag.gameplay { background: var(--green-dim); color: var(--green); border: 1px solid var(--green-border); }
-  .tag.infra    { background: rgba(244,114,182,0.12); color: #F472B6; border: 1px solid rgba(244,114,182,0.3); }
-
-  /* ── Responsive ── */
-  @media (max-width: 640px) {
-    .stats-bar { gap: 20px; }
-    .phase-header { flex-wrap: wrap; padding: 14px 16px; }
-    .prompt-header { padding: 14px 14px; gap: 10px; }
-    .prompt-body { padding: 0 14px 16px; }
-    .legend { gap: 14px; padding: 12px 16px; }
-  }
-
-  /* ── Scroll indicator ── */
-  .scroll-top {
-    position: fixed;
-    bottom: 24px;
-    right: 24px;
-    width: 42px;
-    height: 42px;
-    border-radius: 50%;
-    background: var(--green-btn);
-    border: 1px solid var(--green-btn-b);
-    color: #fff;
-    font-size: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.3s;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
-    z-index: 100;
-  }
-  .scroll-top.visible { opacity: 1; }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:'Inter',-apple-system,sans-serif;background:var(--bg-deep);color:var(--text-primary);line-height:1.6;min-height:100vh}
+  .hero{position:relative;padding:60px 24px 48px;text-align:center;background:radial-gradient(ellipse 60% 40% at 50% 0%,rgba(141,255,26,0.06) 0%,transparent 70%),linear-gradient(180deg,#001020 0%,var(--bg-deep) 100%);border-bottom:1px solid var(--green-border);overflow:hidden}
+  .hero::before{content:'';position:absolute;top:-2px;left:0;right:0;height:3px;background:linear-gradient(90deg,transparent,var(--green),transparent)}
+  .hero-badge{display:inline-block;padding:5px 16px;border-radius:20px;border:1px solid var(--green-border);background:var(--green-dim);color:var(--green);font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:20px}
+  .hero h1{font-size:clamp(28px,5vw,48px);font-weight:900;color:var(--text-white);letter-spacing:-1px;margin-bottom:10px}
+  .hero h1 span{color:var(--green)}
+  .hero p{font-size:15px;color:var(--text-muted);max-width:700px;margin:0 auto}
+  .stats-bar{display:flex;justify-content:center;gap:32px;flex-wrap:wrap;padding:24px;margin:-1px 0 0;background:var(--bg-surface);border-bottom:1px solid var(--cyan-border)}
+  .stat-item{text-align:center}
+  .stat-value{font-size:28px;font-weight:900;color:var(--green)}
+  .stat-label{font-size:10px;font-weight:600;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px}
+  .container{max-width:1100px;margin:0 auto;padding:32px 20px 80px}
+  .phase{margin-bottom:48px}
+  .phase-header{display:flex;align-items:center;gap:16px;padding:18px 24px;background:var(--bg-panel);border:1px solid var(--cyan-border-2);border-radius:10px;margin-bottom:20px;position:relative;overflow:hidden}
+  .phase-header::before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--text-dim)}
+  .phase-number{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:10px;font-size:18px;font-weight:900;flex-shrink:0;background:var(--bg-elevated);color:var(--text-dim);border:1px solid var(--cyan-border)}
+  .phase-info{flex:1;min-width:0}
+  .phase-title{font-size:18px;font-weight:800;color:var(--text-white)}
+  .phase-subtitle{font-size:12px;color:var(--text-muted);margin-top:2px}
+  .prompt-card{background:var(--bg-card);border:1px solid var(--cyan-border);border-left:3px solid var(--text-dim);border-radius:8px;margin-bottom:14px;overflow:hidden;transition:border-color .2s,box-shadow .2s}
+  .prompt-card:hover{border-color:rgba(120,210,255,0.4);box-shadow:0 4px 20px rgba(0,18,34,0.5)}
+  .prompt-header{display:flex;align-items:flex-start;gap:14px;padding:16px 20px;cursor:pointer;user-select:none}
+  .prompt-header:hover{background:rgba(120,210,255,0.03)}
+  .prompt-icon{width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;margin-top:2px;background:var(--bg-elevated);border:1px solid var(--cyan-border)}
+  .prompt-meta{flex:1;min-width:0}
+  .prompt-number{font-size:10px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:2px}
+  .prompt-title{font-size:15px;font-weight:700;color:var(--text-white);margin-bottom:4px}
+  .prompt-summary{font-size:12px;color:var(--text-muted);line-height:1.5}
+  .prompt-toggle{color:var(--text-dim);font-size:18px;flex-shrink:0;margin-top:6px;transition:transform .2s}
+  .prompt-card.open .prompt-toggle{transform:rotate(180deg)}
+  .prompt-body{display:none;padding:0 20px 20px;border-top:1px solid var(--cyan-dim)}
+  .prompt-card.open .prompt-body{display:block}
+  .prompt-text{margin-top:14px;padding:16px;border-radius:8px;background:rgba(0,10,20,0.7);border:1px solid var(--cyan-dim);font-size:13px;color:var(--text-primary);line-height:1.75;white-space:pre-wrap;font-family:'Inter',monospace;max-height:700px;overflow-y:auto}
+  .prompt-text::-webkit-scrollbar{width:6px}
+  .prompt-text::-webkit-scrollbar-track{background:transparent}
+  .prompt-text::-webkit-scrollbar-thumb{background:var(--cyan-border);border-radius:3px}
+  .copy-btn{display:inline-flex;align-items:center;gap:6px;margin-top:10px;padding:8px 18px;border-radius:6px;background:var(--green-dim);border:1px solid var(--green-border);color:var(--green);font-size:12px;font-weight:700;cursor:pointer;transition:all .2s;letter-spacing:.5px;text-transform:uppercase}
+  .copy-btn:hover{background:rgba(141,255,26,0.28)}
+  .prompt-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+  .tag{padding:3px 10px;border-radius:12px;font-size:10px;font-weight:600;letter-spacing:.5px}
+  .tag.backend{background:rgba(96,165,250,0.12);color:#60A5FA;border:1px solid rgba(96,165,250,0.3)}
+  .tag.mobile{background:rgba(168,85,247,0.12);color:#C084FC;border:1px solid rgba(168,85,247,0.3)}
+  .tag.prisma{background:rgba(45,212,191,0.12);color:#2DD4BF;border:1px solid rgba(45,212,191,0.3)}
+  .tag.tests{background:rgba(251,191,36,0.12);color:#FCD34D;border:1px solid rgba(251,191,36,0.3)}
+  .tag.gameplay{background:var(--green-dim);color:var(--green);border:1px solid var(--green-border)}
+  .tag.realtime{background:rgba(251,146,60,0.12);color:#FB923C;border:1px solid rgba(251,146,60,0.3)}
+  @media(max-width:640px){.stats-bar{gap:20px}.phase-header{flex-wrap:wrap;padding:14px 16px}.prompt-header{padding:14px;gap:10px}.prompt-body{padding:0 14px 16px}}
+  .scroll-top{position:fixed;bottom:24px;right:24px;width:42px;height:42px;border-radius:50%;background:var(--green-btn);border:1px solid var(--green-btn-b);color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .3s;box-shadow:0 4px 16px rgba(0,0,0,0.4);z-index:100}
+  .scroll-top.visible{opacity:1}
 </style>
 </head>
 <body>
 
-<!-- ══════════════════ HERO ══════════════════ -->
 <header class="hero">
-  <div class="hero-badge">Roadmap Prompts v3</div>
+  <div class="hero-badge">Prompts Roadmap v4 — English</div>
   <h1>Football Simulator <span>DZ</span></h1>
-  <p>Liste ordonnee de tous les prompts a executer. Chaque carte = 1 prompt a copier dans Claude Code. Respecter l'ordre, ne pas sauter d'etape.</p>
+  <p>17 detailed prompts to copy-paste into Claude Code. Each prompt is a complete English text block (1k-3k+ characters). Execute in order.</p>
 </header>
 
-<!-- ══════════════════ STATS ══════════════════ -->
 <div class="stats-bar">
-  <div class="stat-item">
-    <div class="stat-value">28</div>
-    <div class="stat-label">Prompts total</div>
-  </div>
-  <div class="stat-item">
-    <div class="stat-value">10</div>
-    <div class="stat-label">Termines</div>
-  </div>
-  <div class="stat-item">
-    <div class="stat-value">3</div>
-    <div class="stat-label">Partiels</div>
-  </div>
-  <div class="stat-item">
-    <div class="stat-value">15</div>
-    <div class="stat-label">A faire</div>
-  </div>
-  <div class="stat-item">
-    <div class="stat-value">12</div>
-    <div class="stat-label">Phases</div>
-  </div>
+  <div class="stat-item"><div class="stat-value">17</div><div class="stat-label">Total Prompts</div></div>
+  <div class="stat-item"><div class="stat-value">12</div><div class="stat-label">Phases</div></div>
 </div>
 
-<div class="legend">
-  <div class="legend-item"><div class="legend-dot done"></div> Termine</div>
-  <div class="legend-item"><div class="legend-dot partial"></div> Partiel / A completer</div>
-  <div class="legend-item"><div class="legend-dot todo"></div> A faire</div>
-</div>
-
-<!-- ══════════════════ CONTENT ══════════════════ -->
 <div class="container">
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 1 — ALIGNEMENT & DONNEES CORE       -->
-<!-- ════════════════════════════════════════════ -->
+<!-- ═══ PHASE 1 — INSTALLATIONS ═══ -->
 <div class="phase">
-  <div class="phase-header done">
+  <div class="phase-header">
     <div class="phase-number">1</div>
     <div class="phase-info">
-      <div class="phase-title">Alignement & Donnees Core</div>
-      <div class="phase-subtitle">Stabiliser la doc, poser les donnees football algerien, seed reproductible</div>
+      <div class="phase-title">Club Installations & Facilities</div>
+      <div class="phase-subtitle">Upgrade mechanics, construction timers, gameplay effects per level</div>
     </div>
-    <div class="phase-status done">Termine</div>
   </div>
 
-  <!-- Prompt 01 -->
-  <div class="prompt-card done" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
-      <div class="prompt-icon">&#9989;</div>
+      <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 01</div>
-        <div class="prompt-title">Audit & alignement architecture</div>
-        <div class="prompt-summary">Audite l'architecture existante, verifie la coherence entre backend et mobile, documente l'etat actuel dans ARCHITECTURE.md et DOMAIN_MODEL.md.</div>
+        <div class="prompt-title">Complete Club Facilities System</div>
+        <div class="prompt-summary">Enhance ClubFacility with real upgrade mechanics, construction timers, condition/maintenance, and gameplay effects per level for all 5 facilities.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Inspecte tous les fichiers existants du backend et du mobile</li>
-          <li>Verifie la coherence des modules, routes, et imports</li>
-          <li>Genere docs/ARCHITECTURE.md et docs/DOMAIN_MODEL.md</li>
-          <li>Identifie les problemes et incoherences a corriger</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt01">Enhance the existing ClubFacility system (Prisma model with type STADIUM/TRAINING_CENTER/ACADEMY/INFIRMARY, level 1-5, condition 0-100). Add a new PARKING facility type. The mobile has a club-installation-detail-screen already.
+
+BACKEND — Facility levels and costs (all in DZD):
+STADIUM: Lv1 2000 seats (free), Lv2 5000 (5M, 3 days), Lv3 12000 (15M, 5 days), Lv4 25000 (40M, 7 days), Lv5 50000 (100M, 10 days). Effects: more capacity = more ticket revenue, +2% home advantage per level, VIP seats at Lv3+.
+TRAINING_CENTER: Lv1 free, Lv2 3M/2d, Lv3 8M/4d, Lv4 20M/6d, Lv5 50M/8d. Effects: +5% training effectiveness per level, advanced drills at Lv3+, +10% attribute growth at Lv5.
+ACADEMY: Lv1 free, Lv2 4M/3d, Lv3 12M/5d, Lv4 30M/7d, Lv5 70M/9d. Effects: better youth OVR (Lv1: 55-65, Lv5: 65-78), more youth per season (Lv1: 1, Lv5: 3-4).
+INFIRMARY: Lv1 free, Lv2 2M/2d, Lv3 6M/3d, Lv4 15M/5d, Lv5 35M/7d. Effects: -10% recovery time per level, Lv3+ reduces match injury probability by 15%, Lv5 adds injury prevention warnings.
+PARKING: Lv1 free, Lv2 1M/1d, Lv3 3M/2d, Lv4 8M/3d, Lv5 15M/4d. Effects: parking revenue per match day, VIP parking at Lv3+.
+
+Add fields to ClubFacility: isUnderConstruction (bool), constructionStartDate, constructionEndDate. Only ONE facility under construction at a time. Budget deducted immediately via FinanceTransaction (category FACILITY_UPGRADE). During construction, facility works at current level. When constructionEndDate reached during day simulation, finalize upgrade.
+
+Condition degrades -1 per week, -2 per home match for stadium. Below 30 condition = operates one level lower. Maintenance cost: weekly auto-expense (Lv1: 50K/week to Lv5: 500K/week). Add POST /api/facilities/repair endpoint — cost = (100-condition) * level * 10000 DZD.
+
+Enhance GET /api/facilities/my-club to return all 5 facilities with computed currentEffects and nextLevelEffects. Add GET /api/facilities/effects for computed gameplay bonuses.
+
+MOBILE — Installations overview: 5 facility cards showing name, level (stars), condition bar (green/yellow/red), key effect. Under construction: progress bar + "En construction" badge. Detail screen: condition section with repair button, current effects list, upgrade section with cost/time/preview, construction countdown. All text in French. Write tests for upgrade flow, condition degradation, repair, gameplay effects, one-construction-at-a-time constraint.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt01')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- Prompt 02 -->
-  <div class="prompt-card done" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9989;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 02</div>
-        <div class="prompt-title">Donnees football core</div>
-        <div class="prompt-summary">Cree les modeles Prisma pour wilayas, villes, regions, secteurs, profils clubs bots, positions, personnalites et attributs joueurs. Seed complet des 58 wilayas algeriennes.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Cree les modeles Region, Wilaya, City, LeagueLevel, BotClubProfile dans Prisma</li>
-          <li>Seed 58 wilayas, 8 regions, 4 secteurs (Nord/Est/Ouest/Sud)</li>
-          <li>Definit les 14 positions, 7 personnalites, 17 attributs joueurs</li>
-          <li>Genere 30 000+ noms de joueurs algeriens realistes</li>
-          <li>Migration Prisma + script de seed reproductible</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
         <span class="tag prisma">Prisma</span>
+        <span class="tag gameplay">Gameplay</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
   </div>
 </div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 2 — COMPETITION                      -->
-<!-- ════════════════════════════════════════════ -->
+<!-- ═══ PHASE 2 — FINANCES ═══ -->
 <div class="phase">
-  <div class="phase-header done">
+  <div class="phase-header">
     <div class="phase-number">2</div>
     <div class="phase-info">
-      <div class="phase-title">Competition</div>
-      <div class="phase-subtitle">Rendre le club jouable dans une division avec calendrier et classement</div>
+      <div class="phase-title">Financial Management</div>
+      <div class="phase-subtitle">Complete club economy in DZD with income, expenses, projections, and budget warnings</div>
     </div>
-    <div class="phase-status done">Termine</div>
   </div>
 
-  <div class="prompt-card done" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
-      <div class="prompt-icon">&#9989;</div>
+      <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
-        <div class="prompt-number">Prompt 03</div>
-        <div class="prompt-title">Saisons, divisions, calendrier & clubs bots</div>
-        <div class="prompt-summary">Cree le systeme de saisons et divisions. Genere un calendrier aller-retour 26 journees pour 14 equipes. Remplit les divisions avec des clubs bots. Affiche saison, division et prochain match dans le menu.</div>
+        <div class="prompt-number">Prompt 02</div>
+        <div class="prompt-title">Complete Financial System & Economy</div>
+        <div class="prompt-summary">Income sources (tickets, sponsors, prizes, TV), expenses (salaries, maintenance, transfers), weekly/monthly reports, budget projections, and debt management.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Cree les modeles Season, Division, Fixture, Standing dans Prisma</li>
-          <li>Algorithme round-robin pour generer 26 journees (aller-retour)</li>
-          <li>Remplit chaque division avec des clubs bots realistes</li>
-          <li>Classement initial a zero pour toutes les equipes</li>
-          <li>Endpoints: /my-season, /divisions/me, /standings/me, /home/me</li>
-          <li>Affichage mobile: saison, division, journee, prochain match</li>
-          <li>Coupe de Wilaya: tirage 6 groupes de 4 + phase eliminatoire</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt02">We have FinanceTransaction model and a finances module with endpoints for sponsors, tickets, bonuses. The mobile has a finances API layer but no dedicated screen.
+
+BACKEND — Income sources (DZD): Match day revenue = attendance * ticketPrice. Attendance = min(capacity, baseFill * importanceMultiplier * formMultiplier). BaseFill by division: D1=80%, D2=65%, Regional=50%, Wilaya=40%. Importance: derby=1.3, top-table=1.2, cup=1.15. Form: win streak 3+ =1.1, lose streak 3+ =0.85. Price elasticity: -5% attendance per 10% price above division average. VIP tickets at stadium Lv3+: 5% of capacity at 3x price. Parking revenue: attendance * fee (50-200 DZD by level).
+
+Sponsors: 5 tiers — LOCAL 500K/mo, REGIONAL 1.5M/mo, NATIONAL 5M/mo, PREMIUM 15M/mo, ELITE 50M/mo. Signing bonus = 2x monthly. Contract: 6mo (LOCAL/REGIONAL), 12mo (NATIONAL+). Max 3 sponsors. Availability depends on division, reputation, stadium level.
+
+Prizes: League champion D1=50M, D2=20M, Regional=5M, Wilaya=2M. Cup winner=30M. Per-match win bonus D1=500K, D2=200K, Regional=100K, Wilaya=50K. Draw=half. TV rights D1 only: 2M per every 3rd home match. Merchandise: reputation * 100K/month.
+
+Expenses: Player salaries paid weekly (auto-deducted). If budget negative: -5 morale entire squad, worst players may demand transfer. Facility maintenance weekly (from Prompt 01). Staff costs: 200K/week (x3 D1, x2 D2, x1.5 Regional). Match costs: away travel 100K D1/50K D2/25K lower, referee 50K/home match, security 30K + 10K per 5000 fans.
+
+Endpoints: GET /api/finances/my-club (enhanced with income/expense breakdown, net cash flow, 30-day projection), GET /api/finances/history?page&limit (paginated with filters), GET /api/finances/report/monthly (P&L by source/category, 6-month trend), GET /api/finances/projection.
+
+Budget warnings: < 3x weekly expenses = warning notification, < 0 = block purchases, < -10M = forced cheapest player sale. All mutations in Prisma transactions.
+
+MOBILE — Finance dashboard screen: current budget (green/red), summary cards (income/expenses/net), breakdown charts, trend line, projection with arrow, warning banner. Transaction history with infinite scroll and filters. Sponsor management: current list, find new, sign flow. Ticket pricing: slider with live attendance/revenue preview. All amounts formatted "12 500 000 DZD". All French. Write tests for revenue calc, sponsor income, salary deduction, warnings, constraints.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt02')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
         <span class="tag prisma">Prisma</span>
+        <span class="tag gameplay">Gameplay</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
   </div>
 </div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 3 — EFFECTIF & JOUEURS               -->
-<!-- ════════════════════════════════════════════ -->
+<!-- ═══ PHASE 3 — NOTIFICATIONS ═══ -->
 <div class="phase">
-  <div class="phase-header done">
+  <div class="phase-header">
     <div class="phase-number">3</div>
     <div class="phase-info">
-      <div class="phase-title">Effectif & Joueurs</div>
-      <div class="phase-subtitle">Donner une equipe complete au manager avec attributs, contrats et roles</div>
+      <div class="phase-title">In-Game Notifications</div>
+      <div class="phase-subtitle">Centralized notification system for all game events, real-time via WebSocket</div>
     </div>
-    <div class="phase-status done">Termine</div>
   </div>
 
-  <div class="prompt-card done" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
-      <div class="prompt-icon">&#9989;</div>
+      <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
-        <div class="prompt-number">Prompt 04</div>
-        <div class="prompt-title">Effectif, joueurs, attributs & contrats</div>
-        <div class="prompt-summary">Genere un effectif de 23 joueurs avec 17 attributs techniques/physiques/mentaux, contrats, salaires, fatigue, moral et statuts. Ecran Effectif mobile avec filtres et detail joueur.</div>
+        <div class="prompt-number">Prompt 03</div>
+        <div class="prompt-title">Notification & Alert System</div>
+        <div class="prompt-summary">Notifications for match results, injuries, transfers, budget warnings, construction completions, youth graduates, contracts, and more. Real-time WebSocket + DB persistence.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Cree Player, PlayerContract, ClubPlayerRoles dans Prisma</li>
-          <li>Generation automatique de 23 joueurs (11 titulaires + 12 remplacants)</li>
-          <li>17 attributs: vitesse, passe, frappe, dribble, tacle, marquage, etc.</li>
-          <li>Calcul overall pondere par poste (GK != ST)</li>
-          <li>Gestion roles: capitaine, tireurs penalties/coups francs/corners</li>
-          <li>Ecran mobile: liste filtrable, detail joueur, modification profil</li>
-          <li>Statuts: disponible, blesse, suspendu, fatigue, reserve</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt03">We have a realtime module at backend/src/realtime/ for WebSocket. The mobile uses Expo/React Native.
+
+BACKEND — Create Notification model: id, userId, clubId (nullable), type (enum: MATCH_RESULT, INJURY, TRANSFER_OFFER, BUDGET_WARNING, CONSTRUCTION_COMPLETE, YOUTH_GRADUATE, CONTRACT_EXPIRING, SPONSOR_OFFER, MATCH_UPCOMING, SEASON_EVENT, DISCIPLINE, MORALE_ALERT, TRAINING_COMPLETE, FRIENDLY_REQUEST, SYSTEM), title (String, French), message (String, French), data (Json?), priority (LOW/NORMAL/HIGH/URGENT), isRead (bool, default false), createdAt.
+
+NotificationService: createNotification (saves to DB + push via WebSocket "notification:new"), markAsRead, markAllAsRead, getUnreadCount, getNotifications (paginated with type filter).
+
+Triggers — wire into existing services: MATCH_UPCOMING 1 day before (HIGH), MATCH_RESULT after simulation (NORMAL), INJURY when player injured (HIGH), CONTRACT_EXPIRING when <30 days left (NORMAL), DISCIPLINE on red card/suspension (HIGH), MORALE_ALERT when morale<20 (HIGH), BUDGET_WARNING when budget < 3x weekly expenses (URGENT), CONSTRUCTION_COMPLETE on facility upgrade done (NORMAL), YOUTH_GRADUATE on academy player (NORMAL), TRAINING_COMPLETE weekly (LOW), FRIENDLY_REQUEST on challenge received (NORMAL), TRANSFER_OFFER on incoming offer (HIGH), SEASON_EVENT on window open/new season (HIGH).
+
+WebSocket events: "notification:new" (full object), "notification:count" (unread count). Endpoints: GET /api/notifications (paginated, filter by type/unreadOnly), GET /api/notifications/unread-count, PATCH /api/notifications/:id/read, POST /api/notifications/read-all, DELETE /api/notifications/:id. Auto-delete >90 days old, max 500 per user.
+
+MOBILE — Bell icon in nav header with red unread badge. Notifications screen: "Mark all read" button, list sorted by recency, each card has priority color border (green/blue/orange/red), type icon, title (bold), message (2-line truncated), time ago ("Il y a 2h"). Tap = mark read + navigate to relevant screen. Filter tabs: All/Matches/Players/Finances/Other. Pull-to-refresh + infinite scroll. Real-time: listen to WebSocket, show toast for HIGH/URGENT (auto-dismiss 5s), update badge live. All French. Write tests for creation, WebSocket delivery, triggers, pagination, mark-read, cleanup.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt03')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
         <span class="tag prisma">Prisma</span>
+        <span class="tag realtime">Realtime</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
   </div>
 </div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 4 — TACTIQUE                         -->
-<!-- ════════════════════════════════════════════ -->
+<!-- ═══ PHASE 4 — TRAINING ═══ -->
 <div class="phase">
-  <div class="phase-header done">
+  <div class="phase-header">
     <div class="phase-number">4</div>
     <div class="phase-info">
-      <div class="phase-title">Tactique</div>
-      <div class="phase-subtitle">Permettre au manager d'influencer le terrain avec formations et consignes</div>
+      <div class="phase-title">Player Training & Development</div>
+      <div class="phase-subtitle">Weekly training with focus, intensity, attribute growth, injury risk</div>
     </div>
-    <div class="phase-status done">Termine</div>
   </div>
 
-  <div class="prompt-card done" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
-      <div class="prompt-icon">&#9989;</div>
+      <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
-        <div class="prompt-number">Prompt 05</div>
-        <div class="prompt-title">Tactiques & consignes individuelles</div>
-        <div class="prompt-summary">Cree le systeme tactique complet: 5 formations, instructions collectives (mentalite, pressing, tempo, largeur), consignes individuelles par poste. Terrain 2D interactif mobile avec drag-and-drop.</div>
+        <div class="prompt-number">Prompt 04</div>
+        <div class="prompt-title">Training System & Attribute Progression</div>
+        <div class="prompt-summary">Weekly training cycle: choose focus (physical/technical/tactical/recovery/cohesion) and intensity (low/medium/high). Affects attribute growth, fatigue, injury risk. Training center level amplifies results.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Cree Tactic, TacticSlot, TacticPlayerInstruction dans Prisma</li>
-          <li>5 formations: 4-4-2, 4-3-3, 4-2-3-1, 3-5-2, 5-3-2</li>
-          <li>Instructions collectives: mentalite, pressing, tempo, largeur, ligne defensive, style de passe</li>
-          <li>6 consignes individuelles par joueur</li>
-          <li>Terrain SVG 2D interactif avec drag-and-drop des joueurs</li>
-          <li>Validation: pas de doublons, joueurs appartiennent au club</li>
-          <li>Tactiques bots automatiques basees sur le profil du club</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt04">Player model has 17 attributes (pace, shooting, passing, dribbling, defending, physical, goalkeeping, positioning, crossing, heading, longShots, marking, tackling, aggression, composure, vision, stamina). ClubFacility TRAINING_CENTER affects effectiveness. Gameplay module at backend/src/modules/gameplay/.
+
+BACKEND — Models: TrainingPlan (id, clubId, weekNumber, seasonId, focus enum PHYSICAL/TECHNICAL/TACTICAL/RECOVERY/COHESION, intensity enum LOW/MEDIUM/HIGH, status PLANNED/IN_PROGRESS/COMPLETED, createdAt, completedAt). TrainingResult (id, trainingPlanId, playerId, attributeChanges Json, fatigueChange Float, injuryOccurred bool, injuryType?, injuryDuration?).
+
+Focus targets: PHYSICAL: pace/physical/stamina/aggression (+0.5 to +1.5). TECHNICAL: shooting/passing/dribbling/crossing/longShots/heading (+0.3 to +1.0). TACTICAL: positioning/vision/composure/marking (+0.3 to +1.0). RECOVERY: no gains, fatigue -15 to -30, near zero injury risk. COHESION: no individual gains, team chemistry +2 to +5.
+
+Intensity: LOW = 60% gains, +5 fatigue, 1% injury risk. MEDIUM = 100% gains, +12 fatigue, 3% injury. HIGH = 140% gains, +22 fatigue, 8% injury.
+
+Modifiers: Training center level: Lv1=+0%, Lv2=+5%, Lv3=+10%, Lv4=+15%, Lv5=+20%. Age: <21 = +30% growth, 21-28 normal, 29-32 = -20%, 33+ = -40%. Fatigue >70: effectiveness halved. Fatigue >90: training skipped (auto-recovery). Injured players excluded. Attributes capped 1-99.
+
+Training injuries: random type (muscle strain, sprain, fatigue-related), set player INJURED, recovery based on severity, infirmary level reduces recovery time, send INJURY notification.
+
+Endpoints: GET /api/training/current, POST /api/training/plan {focus, intensity}, GET /api/training/history (paginated), GET /api/training/player/:id/progress.
+
+MOBILE — Training screen: focus selector (5 icon cards), intensity selector (segmented green/yellow/red), "Expected Effects" preview (attributes, fatigue, injury risk %). Squad readiness: mini player list with fatigue bars, injured greyed out. "Confirmer" button. Results screen: summary card, per-player gains list, injury alerts. Player detail: development tab with progression chart (last 10 sessions). All French. Tests: attribute calcs with all modifiers, intensity effects, training center bonus, age modifier, fatigue threshold, injury flow.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt04')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
@@ -666,47 +272,47 @@
   </div>
 </div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 5 — MATCH ENGINE v1                  -->
-<!-- ════════════════════════════════════════════ -->
+<!-- ═══ PHASE 5 — TACTICS ═══ -->
 <div class="phase">
-  <div class="phase-header done">
+  <div class="phase-header">
     <div class="phase-number">5</div>
     <div class="phase-info">
-      <div class="phase-title">Match Engine v1</div>
-      <div class="phase-subtitle">Simuler un match cote serveur de facon deterministe</div>
+      <div class="phase-title">Advanced Tactics & Set Pieces</div>
+      <div class="phase-subtitle">Set pieces, player roles, game plans, pre-match briefings</div>
     </div>
-    <div class="phase-status done">Termine</div>
   </div>
 
-  <div class="prompt-card done" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
-      <div class="prompt-icon">&#9989;</div>
+      <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
-        <div class="prompt-number">Prompt 06</div>
-        <div class="prompt-title">Moteur de match deterministe</div>
-        <div class="prompt-summary">Cree le moteur de simulation serveur. Meme seed + memes entrees = meme resultat. Produit score, stats, xG, possession, evenements, notes joueurs. Met a jour le classement en transaction.</div>
+        <div class="prompt-number">Prompt 05</div>
+        <div class="prompt-title">Advanced Tactics, Set Pieces & Game Plans</div>
+        <div class="prompt-summary">Enhance existing tactics with set piece strategies (corners, free kicks, penalties, throw-ins), player roles per position, match-specific game plans, and pre-match opponent briefings.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Module match-engine avec RNG deterministe a base de seed</li>
-          <li>Calcul puissance equipe: notes joueurs + moral + fatigue + tactique</li>
-          <li>Distribution possession basee sur puissance + avantage domicile (+5)</li>
-          <li>xG derive de possession + differentiel de puissance</li>
-          <li>Evenements: buts, tirs, cartons, blessures avec minutes realistes</li>
-          <li>Notes individuelles 1-10 par joueur</li>
-          <li>Stats: possession%, tirs, cadres, fautes, cartons, xG</li>
-          <li>Update standings en transaction Prisma</li>
-          <li>Interdiction de resimuler un match termine</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt05">Existing Tactic model has formation, mentality, pressing, tempo, width, defensiveLine, passingStyle. TacticSlot for positions, TacticPlayerInstruction for per-player markingIntensity/pressingIntensity/runsBehind/passingRisk/shootingFrequency/supportDistance. Module at backend/src/modules/tactics/.
+
+BACKEND — Set pieces (add to Tactic or new model): Corner kicks: cornerStyle (INSWINGING/OUTSWINGING/SHORT/NEAR_POST/FAR_POST), left/right takers. Free kicks: freeKickTaker, freeKickDelivery (DIRECT_SHOT/CROSS_IN/SHORT_PASS/CHIP_OVER). Penalties: penaltyTaker, penaltyTakerBackup, penaltyShootoutOrder (5 players). Throw-ins: throwInStyle (LONG_THROW/SHORT/QUICK), longThrowTaker (requires high physical).
+
+Player roles — add role field to TacticPlayerInstruction: GK: SWEEPER_KEEPER/TRADITIONAL. DEF: BALL_PLAYING_CB/STOPPER/FULLBACK_OVERLAP/FULLBACK_STAY/WINGBACK. MID: DEEP_PLAYMAKER/BOX_TO_BOX/DEFENSIVE_MID/ATTACKING_MID/WIDE_PLAYMAKER/MEZZALA. FWD: TARGET_MAN/POACHER/FALSE_NINE/INSIDE_FORWARD/WINGER. Each role modifies base instruction values (e.g., POACHER: +50% runsBehind, +30% shootingFrequency; TARGET_MAN: -50% runsBehind, +30% supportDistance).
+
+Game plan model: GamePlan (id, clubId, fixtureId unique, approach ATTACK/BALANCED/DEFENSIVE/COUNTER_ATTACK/PARK_THE_BUS, targetPlayer playerId, markPlayer string, firstHalfTactic tacticId, secondHalfTactic tacticId?, notes string?).
+
+Pre-match briefing: GET /api/tactics/briefing/:fixtureId returns opponent analysis (recent form, formation, key players top 3 by OVR, weaknesses — low defense avg suggests attacking, low attack suggests possession). Auto-generated from bot profile and stats.
+
+Match engine impact: document how every tactical choice feeds in — formation affects xG/xGA, mentality shifts possession/xG balance, pressing affects ball recovery vs fatigue, set pieces have success probability formulas, roles modify individual contribution, game plan overrides mentality.
+
+Endpoints: GET/PUT /api/tactics/me (now includes set pieces + roles), POST/GET /api/tactics/game-plan/:fixtureId, GET /api/tactics/briefing/:fixtureId.
+
+MOBILE — Enhanced tactics screen: new "Set Pieces" tab (corner/FK/penalty/throw-in settings with player selectors, penalty shootout drag-and-drop order). "Player Roles" tab (role dropdown per positioned player with descriptions). Pre-match briefing screen: opponent info, form, key players, recommended approach, "Set Game Plan" button. Role badges on formation view. All French. Tests: set piece storage, role modifications, game plan per fixture, briefing generation, engine integration.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt05')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
+        <span class="tag prisma">Prisma</span>
         <span class="tag gameplay">Gameplay</span>
         <span class="tag tests">Tests</span>
       </div>
@@ -714,77 +320,181 @@
   </div>
 </div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 6 — LIVE 2D & CHANGEMENTS            -->
-<!-- ════════════════════════════════════════════ -->
+<!-- ═══ PHASE 6 — MEDICAL ═══ -->
 <div class="phase">
-  <div class="phase-header todo">
+  <div class="phase-header">
     <div class="phase-number">6</div>
     <div class="phase-info">
-      <div class="phase-title">Live 2D & Changements Tactiques</div>
-      <div class="phase-subtitle">Visualisation 2D en temps reel du match + substitutions et ajustements tactiques pendant le match</div>
+      <div class="phase-title">Medical Center & Injuries</div>
+      <div class="phase-subtitle">Injury types, recovery, treatment options, injury prevention</div>
     </div>
-    <div class="phase-status todo">A faire</div>
   </div>
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
+    <div class="prompt-header">
+      <div class="prompt-icon">&#9898;</div>
+      <div class="prompt-meta">
+        <div class="prompt-number">Prompt 06</div>
+        <div class="prompt-title">Injury System & Medical Center</div>
+        <div class="prompt-summary">15+ injury types, severity levels, recovery with daily progress, treatment options (standard/intensive/surgery), injury prevention based on infirmary level, medical center mobile screen.</div>
+      </div>
+      <div class="prompt-toggle">&#9660;</div>
+    </div>
+    <div class="prompt-body">
+      <div class="prompt-text" id="prompt06">Player has status (AVAILABLE/INJURED/SUSPENDED). ClubFacility INFIRMARY affects recovery. Match engine generates injury events.
+
+BACKEND — Injury model: id, playerId, clubId, type enum (MUSCLE_STRAIN, HAMSTRING_TEAR, ACL_TEAR, ANKLE_SPRAIN, KNEE_LIGAMENT, GROIN_INJURY, CALF_STRAIN, SHOULDER_DISLOCATION, CONCUSSION, BROKEN_BONE, BACK_INJURY, HIP_INJURY, FOOT_FRACTURE, THIGH_BRUISE, FATIGUE_RELATED), severity (MINOR 1-7d, MODERATE 7-21d, SERIOUS 21-60d, SEVERE 60-180d), bodyPart (LEFT_LEG/RIGHT_LEG/LEFT_ARM/RIGHT_ARM/HEAD/TORSO/BACK), occurredDuring (MATCH/TRAINING/OTHER), occurredAt, estimatedRecoveryDays, actualRecoveryDays?, recoveryProgress (0-100), status (ACTIVE/RECOVERING/HEALED), treatmentType (STANDARD/INTENSIVE/SURGERY), fixtureId?, trainingPlanId?.
+
+Injury probability during match: base 3% per player. Modifiers: fatigue>80 +5%, fatigue>90 +10%, age>32 +2%, opponent aggression>80 +2%, physical<50 +3%, recent injury within 30d +4% re-injury, infirmary Lv3+ -15% risk, Lv5 -30%. High pressing tactic +1%.
+
+Recovery: daily progress = (100/estimatedDays) * modifier. Infirmary modifier: Lv1=1.0, Lv2=1.1, Lv3=1.2, Lv4=1.35, Lv5=1.5. Treatment: STANDARD = normal speed, no cost. INTENSIVE = +30% speed, 500K DZD/week. SURGERY = required for SEVERE, 2M DZD one-time then normal. At 100%: status=HEALED, player=AVAILABLE, notification sent. Returning player: -10% physical attrs for 3 matches (match fitness penalty).
+
+Injury history tracked forever. 3+ injuries in season = "injury prone" flag. Recurring same-type: severity bumps one level.
+
+Endpoints: GET /api/medical/my-club (current injuries + progress), GET /api/medical/player/:id/history, POST /api/medical/treatment/:injuryId (change treatment), GET /api/medical/risk-report (high risk players).
+
+MOBILE — Medical center screen: infirmary level badge, active injuries list (photo, name, type, severity color badge, progress bar, return date, treatment). "Change Treatment" button with cost preview. Risk report section. Empty state: "Aucun joueur blesse!" Player detail: medical history section, injury-prone badge. Squad screen: injured players with red cross icon, "X blesses" count. All French. Tests: probability calc, recovery with infirmary, treatment cost, injury-prone flag, re-injury modifier, notification on recovery.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt06')">&#128203; Copy</button>
+      <div class="prompt-tags">
+        <span class="tag backend">Backend</span>
+        <span class="tag mobile">Mobile</span>
+        <span class="tag prisma">Prisma</span>
+        <span class="tag gameplay">Gameplay</span>
+        <span class="tag tests">Tests</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ PHASE 7 — MORALE & FATIGUE ═══ -->
+<div class="phase">
+  <div class="phase-header">
+    <div class="phase-number">7</div>
+    <div class="phase-info">
+      <div class="phase-title">Morale, Fatigue & Momentum</div>
+      <div class="phase-subtitle">Dynamic systems that directly impact match performance</div>
+    </div>
+  </div>
+
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
       <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 07</div>
-        <div class="prompt-title">Live 2D match viewer</div>
-        <div class="prompt-summary">Cree une visualisation 2D mobile du match basee sur les ticks/evenements. Terrain plein ecran avec joueurs en cercles, ballon, score, minute, commentaires. Controles de vitesse (x1, x2, x4) et pause.</div>
+        <div class="prompt-title">Morale, Fatigue & Momentum System</div>
+        <div class="prompt-summary">Player morale (0-100) affected by results, playing time, manager interactions, personality. Fatigue accumulates from matches/training. Club momentum reflects form. All feed into match engine.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: genere une timeline de ticks/positions depuis le resultat logique</li>
-          <li>Endpoint protege GET /api/matches/:id/live (ownership club)</li>
-          <li>Mobile: ecran Match Live plein ecran, terrain 2D</li>
-          <li>Joueurs en cercles avec numeros, ballon visible</li>
-          <li>Score et minute en temps reel, commentaires textuels</li>
-          <li>Controles: pause, x1, x2, x4</li>
-          <li>Ecran fin de match avec bouton rapport</li>
-          <li>Animations legeres et performantes</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt07">Player has personality (PROFESSIONAL/LEADER/AMBITIOUS/SENSITIVE/REBEL/STAR/PROMISING). Match results and training exist.
+
+BACKEND — Player morale (add to Player, 0-100, default 65). Track via PlayerMoraleLog (date, old, new, reason). Changes: win +3-5, draw -1 to +1, loss -3 to -5, player scores +5, MoTM +8, benched 3+ consecutive -3/match (AMBITIOUS -5, STAR -7), starts after bench +4, manager encourages +3-8 (personality dependent), manager blames -2 to -8, good training +2, injury -5, recovery +3, contract renewal +5, transfer listed -10, winning streak 3+ extra +2/match, losing streak 3+ extra -3/match.
+
+Personality modifiers: PROFESSIONAL: changes halved. LEADER: morale>80 gives +2 to same-line players. AMBITIOUS: extra -3 bench, +3 starting big matches. SENSITIVE: all changes 1.5x. REBEL: 20% chance opposite reaction. STAR: -5 if not captain/key, +5 if top scorer. PROMISING: +3 first team starts, recovers faster +2/week.
+
+Morale impact: 90-100 = +5% match attrs, 70-89 = +2%, 50-69 = 0%, 30-49 = -5%, 10-29 = -10%, 0-9 = -15% + 5% refuse to play.
+
+Fatigue (add to Player, 0-100, default 20). Full 90min = +25, sub before 70min = +15, sub after 70min = +20, benched = -5, rest day = -10, recovery training = -15 to -30, extra time = +10 extra. Impact: 0-30 = +3% physical, 31-50 = normal, 51-70 = -5% physical, 71-85 = -10% physical + 5% injury risk, 86-100 = -15% all + 10% injury risk.
+
+Club momentum (add to Club, 0-100, default 50). Win +5 (higher-ranked +8), draw +1, loss -5 (lower-ranked -8). Decay toward 50 by -2/week. Impact: 80-100 "En feu" +3%, 60-79 "Bonne forme" +1%, 40-59 "Moyenne" 0%, 20-39 "Mauvaise forme" -2%, 0-19 "En crise" -5%.
+
+Endpoints: GET /api/squad/me (enhanced with morale/fatigue), GET /api/morale/overview, GET /api/morale/player/:id/history, GET /api/club/momentum.
+
+MOBILE — Morale overview: team avg bar, player list sorted by morale (lowest first), each row: name, position, morale bar, fatigue bar, personality badge. Attention highlight for morale<30 or fatigue>80. Momentum widget on dashboard: gauge/bar, form string (WWLDW colored circles), label. Player detail: morale chart, fatigue indicator, personality description. All French. Tests: each morale event, personality modifiers, fatigue accumulation/recovery, momentum calc, performance impact.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt07')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
+        <span class="tag prisma">Prisma</span>
         <span class="tag gameplay">Gameplay</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
   </div>
+</div>
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
+<!-- ═══ PHASE 8 — FRIENDS ═══ -->
+<div class="phase">
+  <div class="phase-header">
+    <div class="phase-number">8</div>
+    <div class="phase-info">
+      <div class="phase-title">Friends List & Social</div>
+      <div class="phase-subtitle">Friend requests, online status, club comparison, activity feed</div>
+    </div>
+  </div>
+
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
       <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 08</div>
-        <div class="prompt-title">Changements tactiques & substitutions pendant match</div>
-        <div class="prompt-summary">Permet au manager de faire des remplacements et modifier la tactique pendant le live. Limite de substitutions, journalisation minute par minute, recalcul d'impact en temps reel.</div>
+        <div class="prompt-title">Friends List & Social System</div>
+        <div class="prompt-summary">Add friends, view their clubs, compare stats, challenge to friendlies. Friend requests, online status via WebSocket, activity feed, leaderboard.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modeles TacticalChange et Substitution</li>
-          <li>Limite substitutions selon regles (5 remplacements, 3 fenetres)</li>
-          <li>Journalisation: minute, auteur, ancienne/nouvelle tactique</li>
-          <li>Interdit changement apres match termine</li>
-          <li>Recalcul impact uniquement apres la minute du changement</li>
-          <li>Mobile: panneau tactique depuis le live</li>
-          <li>Changer mentalite, pressing, tempo en cours de match</li>
-          <li>Remplacement joueur avec validation</li>
-          <li>Erreurs en francais: joueur deja sorti, limite atteinte, etc.</li>
-        </ul>
+      <div class="prompt-text" id="prompt08">We have User model (managers) and Club model. WebSocket for real-time.
+
+BACKEND — Friendship model: id, requesterId (FK User), receiverId (FK User), status (PENDING/ACCEPTED/REJECTED/BLOCKED), createdAt, updatedAt. FriendActivity model: id, userId, type (MATCH_WIN/MATCH_LOSS/PROMOTION/TROPHY/TRANSFER/NEW_CLUB), message (French auto-generated), data Json?, createdAt.
+
+Logic: send request, accept (bidirectional), reject (can re-send after 7 days), block, unfriend. Max 50 friends. No self-friend. No duplicate pending. Online status: lastActiveAt on User, updated on any API request via middleware. Online = active <5min. WebSocket presence: broadcast friend online/offline.
+
+Activity feed: auto-generate when friends win/lose ("Le club de [Name] a battu [Opponent] 2-1!"), get promoted, win trophy, sign player. Feed shows last 50 entries across all friends.
+
+Club comparison endpoint: GET /api/friends/:id/compare — budget, squad OVR, league position, recent form, stadium size, trophies.
+
+Endpoints: GET /api/friends (list with online status, club, division), POST /api/friends/request, POST /api/friends/:id/accept, POST /api/friends/:id/reject, DELETE /api/friends/:id, POST /api/friends/:id/block, GET /api/friends/requests, GET /api/friends/activity, GET /api/friends/:id/compare, GET /api/friends/search?q=name.
+
+MOBILE — Friends screen: header "Amis" + count + "Ajouter" button, search bar, friend list (manager name, club, division, online dot green/grey). Friend detail: info, online status, buttons "Defi Amical"/"Comparer"/"Supprimer". Requests tab: pending with Accept/Reject. Activity feed: scrollable, icon + name + description + time. Comparison: side-by-side visual bars. Notifications: friend request = notification. All French. Tests: request flow, duplicate prevention, block, max limit, activity generation, comparison, online status.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt08')">&#128203; Copy</button>
+      <div class="prompt-tags">
+        <span class="tag backend">Backend</span>
+        <span class="tag mobile">Mobile</span>
+        <span class="tag prisma">Prisma</span>
+        <span class="tag realtime">Realtime</span>
+        <span class="tag tests">Tests</span>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ PHASE 9 — FRIENDLY MATCHES ═══ -->
+<div class="phase">
+  <div class="phase-header">
+    <div class="phase-number">9</div>
+    <div class="phase-info">
+      <div class="phase-title">Friendly Matches</div>
+      <div class="phase-subtitle">Challenge friends or bots to non-competitive matches</div>
+    </div>
+  </div>
+
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
+    <div class="prompt-header">
+      <div class="prompt-icon">&#9898;</div>
+      <div class="prompt-meta">
+        <div class="prompt-number">Prompt 09</div>
+        <div class="prompt-title">Friendly Match System</div>
+        <div class="prompt-summary">Challenge friends or bot clubs. Full match engine but no standings impact. Affects fatigue/injuries/morale (reduced). Max 2 per week. Bot auto-accepts. 6 subs allowed.</div>
+      </div>
+      <div class="prompt-toggle">&#9660;</div>
+    </div>
+    <div class="prompt-body">
+      <div class="prompt-text" id="prompt09">We have the match engine, friend system (Prompt 08), and Fixture/Match models.
+
+BACKEND — FriendlyChallenge model: id, challengerClubId, challengedClubId, challengerUserId, challengedUserId (nullable for bot), status (PENDING/ACCEPTED/REJECTED/EXPIRED/COMPLETED), matchId? (FK Match), isBotMatch bool, createdAt, expiresAt (24h from creation).
+
+Flow: manager challenges friend's club or any bot in their division. Friend has 24h to accept (then EXPIRED). Bot auto-accepts after 1-5min random delay. On accept, create Fixture with competitionType=FRIENDLY. Can simulate immediately (no calendar scheduling). Max 2 friendlies per in-game week. Cannot challenge during active competitive match day.
+
+Friendly rules: full match engine simulation. Result does NOT affect league standings. DOES affect: fatigue (+25 normal), injury risk (normal), morale (reduced: +1 win/-1 loss vs +3/-3). Momentum: no effect. Ratings calculated but not in season averages. 6 subs allowed (vs 5 competitive). Can test new formations/players.
+
+Bot matches: auto-generate tactic from BotClubProfile. Available bots: same division + one above/below. Bot acceptance is automatic.
+
+Endpoints: POST /api/friendlies/challenge {targetClubId, isBotMatch?}, POST /api/friendlies/:id/accept, POST /api/friendlies/:id/reject, POST /api/friendlies/:id/play (simulate), GET /api/friendlies/pending, GET /api/friendlies/history.
+
+MOBILE — From friend detail: "Defi Amical" button. Quick match section: bot opponent list. Challenge sent with countdown. Pending: received with Accept/Reject, sent with status. Match: same live viewer, "Match Amical" badge, simplified post-match. History: past results with W/D/L. All French. Tests: challenge flow, expiry, bot auto-accept, standings unaffected, fatigue/injury effects, max 2/week.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt09')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
@@ -796,90 +506,39 @@
   </div>
 </div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 7 — APRES-MATCH & MORAL              -->
-<!-- ════════════════════════════════════════════ -->
+<!-- ═══ PHASE 10 — CALENDAR ═══ -->
 <div class="phase">
-  <div class="phase-header partial">
-    <div class="phase-number">7</div>
+  <div class="phase-header">
+    <div class="phase-number">10</div>
     <div class="phase-info">
-      <div class="phase-title">Apres-match, Moral & Vestiaire</div>
-      <div class="phase-subtitle">Connecter performance sportive et gestion humaine: notes, critique/felicitation, stamina, scenarios vestiaire</div>
-    </div>
-    <div class="phase-status partial">Partiel</div>
-  </div>
-
-  <div class="prompt-card partial" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9888;&#65039;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 09</div>
-        <div class="prompt-title">Apres-match: notes, critique, felicitation & moral</div>
-        <div class="prompt-summary">Rapport post-match avec notes individuelles. Le manager peut critiquer, feliciter ou ignorer chaque joueur. Effets differents selon la personnalite. <strong>Partiel: les notes existent, mais critiquer/feliciter n'est pas encore implemente.</strong></div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modeles PlayerMatchRating, PostMatchReaction</li>
-          <li>Calcul notes selon performance et poste</li>
-          <li>Actions manager: critiquer, feliciter, ignorer (1 par joueur par match)</li>
-          <li>Effets differents selon personnalite (LEADER, SENSITIVE, REBEL, etc.)</li>
-          <li>Mobile: ecran Rapport de match</li>
-          <li>Score, stats, moments forts, notes individuelles</li>
-          <li>Boutons critiquer/feliciter/ignorer avec feedback francais</li>
-        </ul>
-      </div>
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Deja fait</div>
-        <ul class="check-list">
-          <li>Notes individuelles calculees par le moteur de match</li>
-          <li>Stats et evenements affiches dans la fiche de match</li>
-        </ul>
-      </div>
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Reste a faire</div>
-        <ul>
-          <li>Actions critiquer/feliciter/ignorer avec effets moral</li>
-          <li>Ecran rapport post-match dedie avec interface de reaction</li>
-          <li>Logique personnalite joueur sur les effets</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
-        <span class="tag prisma">Prisma</span>
-        <span class="tag gameplay">Gameplay</span>
-        <span class="tag tests">Tests</span>
-      </div>
+      <div class="phase-title">Dynamic Season Calendar</div>
+      <div class="phase-subtitle">Interactive calendar with all matches, training, events, day advancement</div>
     </div>
   </div>
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
       <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 10</div>
-        <div class="prompt-title">Stamina, momentum & moral systemique</div>
-        <div class="prompt-summary">Relie stamina, momentum et moral au gameplay avec des formules documentees et testables. Fatigue evolue avec matchs/entrainement/repos. Moral evolue avec resultats/temps de jeu/reactions.</div>
+        <div class="prompt-title">Dynamic Calendar & Season Timeline</div>
+        <div class="prompt-summary">Interactive calendar showing league fixtures, cup matches, friendlies, training days, transfer windows, contract expiries, construction completions. Day advancement controls with event processing.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Formules documentees pour stamina, fatigue, moral, confiance, momentum</li>
-          <li>Services purs testables pour chaque calcul</li>
-          <li>Fatigue evolue avec matchs, entrainement, repos</li>
-          <li>Moral evolue avec resultats, temps de jeu, reactions, scenarios</li>
-          <li>Momentum influence le match mais reste borne (0-100)</li>
-          <li>Mobile: indicateurs simples dans effectif et menu</li>
-          <li>Explications courtes en francais via labels</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt10">We have Season, Fixture, Match, TrainingPlan models. Match day and standings screens exist.
+
+BACKEND — GET /api/calendar/my-club?month=2026-01 returns all events: league fixtures (opponent, home/away, date, status), cup fixtures (round, opponent), friendlies, training days (focus, intensity if set), transfer window dates, season start/end, sponsor expiry, player contract expiry, construction completion dates.
+
+GET /api/calendar/timeline: season milestones — start date, each matchday number+date, cup round dates, transfer windows (summer: start+30d, winter: mid-season 15d), season end, promotion/relegation.
+
+Day simulation enhancement: on advancing a day, check calendar for all events that day — match day: simulate, training day: apply plan, transfer window open/close: toggle, construction complete: finalize upgrade, contract expires: handle (free agent or auto-renew), sponsor expires: remove + notify.
+
+POST /api/calendar/advance-day: simulate one in-game day. POST /api/calendar/advance-to-next: skip to next event (match, training, construction, etc.), processing all intermediate events. Both return { currentDate, eventsProcessed, nextEvent }.
+
+MOBILE — Calendar screen (major, from tabs/dashboard): monthly grid, each day has event icons (ball=match, dumbbell=training, money=financial). Tap day: event list. Color coding: green=home match, blue=away, yellow=training, grey=rest. Current day pulsing. Month navigation arrows. Upcoming events widget on dashboard: next 3-5 events with countdown "Dans 2 jours". Day advancement: "Jour Suivant" and "Avancer au prochain evenement" buttons with processing animation and result summary. Match day tap navigates to match screen. All French. Tests: calendar includes all types, day advance processes events, skip-to-next, transfer window toggle, contract expiry.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt10')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
@@ -888,173 +547,184 @@
       </div>
     </div>
   </div>
+</div>
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
+<!-- ═══ PHASE 11 — MATCH ENGINE + LIVE ═══ -->
+<div class="phase">
+  <div class="phase-header">
+    <div class="phase-number">11</div>
+    <div class="phase-info">
+      <div class="phase-title">Real-Time Match Engine & 2D Live Viewer</div>
+      <div class="phase-subtitle">Complete football simulation, 2D viewer, real-time tactics, attendance, all rules</div>
+    </div>
+  </div>
+
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
       <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 11</div>
-        <div class="prompt-title">Scenarios narratifs & vestiaire vivant</div>
-        <div class="prompt-summary">Moteur de scenarios narratifs pour donner vie au vestiaire. Categories: discipline, temps de jeu, rivalite, pression media, blessure, star frustree, jeune prometteur. Choix avec effets reels.</div>
+        <div class="prompt-title">Realistic Match Engine — Complete Football Simulation</div>
+        <div class="prompt-summary">Rebuild match engine: minute-by-minute, deterministic. Goals, assists, yellow/red cards, penalties, free kicks, corners, offsides, VAR, extra time, penalty shootouts, injuries. Team strength from tactics, morale, fatigue, momentum, player attributes.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modeles ScenarioTemplate, ScenarioInstance, ScenarioChoice</li>
-          <li>7 categories: discipline, temps de jeu, rivalite, media, blessure, star, jeune</li>
-          <li>Conditions de declenchement: moral, forme, temps de jeu, reputation, seed</li>
-          <li>Cooldowns pour eviter le spam de scenarios</li>
-          <li>Choix avec effets sur moral, reputation, fatigue, relations</li>
-          <li>Endpoints: GET /api/scenarios/pending, POST /api/scenarios/:id/choose</li>
-          <li>Mobile: ecran Vestiaire avec liste scenarios et choix narratifs</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt11">Existing match engine at backend/src/modules/match-engine/ has basic simulation. COMPLETELY REBUILD for realistic minute-by-minute.
+
+TIMING: 90 min (2x45), each game minute = 10 real seconds (900s = 15min total). Half-time = 150s (2.5min). Stoppage time 1-5 extra min per half (more fouls/injuries = more). Extra time (cup only): 2x15min. Penalty shootout after extra time if tied.
+
+TEAM STRENGTH (0-100): Player quality 40% (avg OVR of 11, weighted by position importance), Tactical fit 15% (formation matchup, player-role suitability, set piece quality), Morale and fatigue 15% (avg morale scales +/-15%, avg fatigue scales physical +/-15%), Momentum 10% (0-100 maps to +/-5%), Home advantage 10% (base +5%, stadium level amplifies to +8%, full stadium +2%, neutral=0), Manager instructions 10% (collective + individual).
+
+MINUTE-BY-MINUTE: each minute: determine possession (weighted random by strength/mentality/pressing), generate action (nothing 60-70%, attack 15-25%, set piece 5-10%, card 1-3%, injury 0.5-1%). If attack: shot off target 40%, saved 30%, GOAL 15-25% (modified by xG/finishing/GK), blocked 15%. For each goal: scorer (weighted by position/shooting/instruction), assister (passing/vision), type (OPEN_PLAY/HEADER/LONG_SHOT/PENALTY/FREE_KICK/OWN_GOAL). VAR: 5% of goals reviewed, 20% overturned.
+
+EVENTS: GOAL (minute, scorer, assister, type, VAR), SHOT, CARD (YELLOW/RED/SECOND_YELLOW, reason FOUL/HANDBALL/TIME_WASTING/DANGEROUS/DISSENT), FOUL (FREE_KICK/PENALTY/ADVANTAGE), CORNER, FREE_KICK (DIRECT/INDIRECT/CROSS, outcome), PENALTY (SCORED/SAVED/MISSED/HIT_POST, reason), OFFSIDE, SUBSTITUTION, INJURY, VAR_REVIEW, HALF_TIME, FULL_TIME, EXTRA_TIME_START, PENALTY_SHOOTOUT.
+
+CARDS: 2 yellows = red. 5 accumulated yellows in season = next match suspended. Foul probability from aggression/tackling/pressing. Referee strictness randomly assigned (lenient/normal/strict).
+
+PENALTIES: base 75% conversion, modified by composure (+/-10%), shooting (+/-5%), GK ability (+/-10%), pressure (cup final -5%, home +3%). Save can lead to rebound (20%).
+
+FREE KICKS: within 30m: DIRECT_SHOT (shooting*0.4 + longShots*0.6, ~8% goal), CROSS_IN (crossing attr, header chance). Far: play continues.
+
+CORNERS: strategy from tactics, 3-5% goal base, modified by heading + delivery quality.
+
+VAR: 5% goals reviewed, 80% confirmed / 20% overturned. Can check offside, foul, handball. 3% chance of awarding missed penalty.
+
+OFFSIDE: 3% of attacks, more likely vs high defensive line.
+
+EXTRA TIME (cup only): 2x15min (91-120), +1 extra sub, +10 fatigue/period. Full 30min played (no golden goal).
+
+PENALTY SHOOTOUT: 5 each alternating, use penaltyShootoutOrder from tactics. If tied after 5: sudden death. GK saves 2+ = +15 morale.
+
+SUBS: max 5 in 3 windows (competitive), 6 friendly. Half-time doesn't count as window. Extra time: +1 sub. No auto-sub — if manager doesn't sub fatigued player, they play tired.
+
+RATINGS: base 6.0, goal +1.0, assist +0.5, clean sheet (GK/DEF) +1.0, yellow -0.5, red -2.0, tackles +0.1/3, key passes +0.1/2, saves +0.2, goals conceded (GK) -0.3, penalty saved +1.5, penalty missed -1.0. MoTM = highest.
+
+POST-MATCH: update standings (league only), fatigue, injuries (Injury records), morale, card suspensions, momentum, match notification, news article, prize money, ticket revenue.
+
+Endpoints: POST /api/matches/simulate/:fixtureId, GET /api/matches/:id, GET /api/matches/:id/events, GET /api/matches/:id/stats, GET /api/matches/:id/ratings.
+
+Tests: determinism (same seed = same result), strength calc, minute events, card accumulation, penalty shootout, VAR, extra time cup only, sub limits, ratings, post-match effects, home advantage, attendance.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt11')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
         <span class="tag prisma">Prisma</span>
         <span class="tag gameplay">Gameplay</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
   </div>
-</div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 8 — MEDIA & NARRATION                -->
-<!-- ════════════════════════════════════════════ -->
-<div class="phase">
-  <div class="phase-header partial">
-    <div class="phase-number">8</div>
-    <div class="phase-info">
-      <div class="phase-title">Media & Narration</div>
-      <div class="phase-subtitle">Donner un monde autour du club: presse, interviews, reputation, FanZone</div>
-    </div>
-    <div class="phase-status partial">Partiel</div>
-  </div>
-
-  <div class="prompt-card partial" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
-      <div class="prompt-icon">&#9888;&#65039;</div>
+      <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 12</div>
-        <div class="prompt-title">Presse, journal de division & DZ FanZone</div>
-        <div class="prompt-summary">Medias internes du jeu. Articles auto-generes, interviews avec choix de reponse, reputation manager, FanZone avec reactions fans. <strong>Partiel: news et interviews existent, mais reputation manager et FanZone manquent.</strong></div>
+        <div class="prompt-title">2D Live Match Viewer</div>
+        <div class="prompt-summary">Full-screen 2D pitch with animated player circles in club colors, ball movement, score, live minute (10s=1min), commentary feed, speed controls (x1/x2/x4/pause), event animations (goals, cards, VAR, penalties).</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modeles Interview, InterviewAnswer, FanPost, ManagerReputation</li>
-          <li>Articles auto-generes: choc, surprise, joueur du match, crise, serie</li>
-          <li>Interviews avec 3 choix de reponse (pre/post match)</li>
-          <li>Reputation manager influencee par reponses</li>
-          <li>FanZone: reactions courtes simulees des supporters</li>
-          <li>Mobile: ecran Journal avec onglets Articles, Interviews, FanZone</li>
-          <li>Textes en francais avec ton football algerien</li>
-        </ul>
-      </div>
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Deja fait</div>
-        <ul class="check-list">
-          <li>LeagueNewsArticle avec types (INTERVIEW_MANAGER, PLAYER_MOTM, MANAGER_TAKEOVER)</li>
-          <li>Conference de presse pre/post match avec 3 questions</li>
-          <li>Flux news en temps reel via WebSocket</li>
-          <li>Interview El Heddaf avec publication article</li>
-        </ul>
-      </div>
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Reste a faire</div>
-        <ul>
-          <li>Reputation manager avec score et evolution</li>
-          <li>FanZone avec reactions simulees des supporters</li>
-          <li>Articles automatiques plus varies apres chaque journee</li>
-          <li>Ecran Journal dedie (actuellement integre au dashboard)</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt12">Match engine (Prompt 11) generates minute-by-minute events. Mobile uses React Native/Expo.
+
+BACKEND — Timeline generator: for each minute (1-90+), produce: ballPosition {x,y} (0-100 normalized pitch), playerPositions [{playerId, teamSide HOME/AWAY, x, y, hasBall}] (22 players), events (MatchEvent[]), possession (HOME/AWAY), commentary (French text). Player positions: base from TacticSlot formation, attacking team pushes forward, defending falls back, ball attraction +/-3-5 units randomness, GK stays near goal. On events: GOAL = scorer at celebration position, CORNER = players in box + taker at corner, FREE_KICK = wall + taker, PENALTY = taker at spot + GK on line. Ball follows possession, animates on pass/shot/goal/save/corner.
+
+Commentary in French: GOAL "BUUUUT! [Joueur] marque! [Score]", SHOT_SAVED "Arret de [GK]!", YELLOW "Carton jaune pour [Joueur]", RED "CARTON ROUGE! [Joueur] expulse!", CORNER "Corner pour [Equipe]", PENALTY "PENALTY!", VAR "L'arbitre consulte le VAR...", SUB "Changement: [Out] remplace par [In]", INJURY "[Joueur] au sol", HALF_TIME "Mi-temps! [Score]", FULL_TIME "Termine! [Score]", EXTRA_TIME "Prolongations!", PENALTY_SHOOTOUT "Tirs au but!".
+
+Endpoint: GET /api/matches/:id/timeline — full timeline + homeTeam/awayTeam {name, primaryColor, secondaryColor, formation}.
+
+MOBILE — Full-screen green pitch with white lines (center circle, penalty boxes, goal areas, corner arcs, halfway line). SVG or react-native-skia. Players = colored circles (14px), home team primary color, away team primary color, number next to circle, ball carrier slightly larger with ball icon. GK = double border circle. Ball = small white circle (8px), smooth movement.
+
+Score overlay (top): [Home] [Score]-[Score] [Away]. Minute: "[X]'" updating every 10s at x1. Half indicator: "1ere MT"/"2eme MT"/"Prolongation"/"Tirs au But". Stoppage: "45+2'".
+
+Speed controls (bottom): x1 (10s/min), x2 (5s/min), x4 (2.5s/min), Pause. Current highlighted. Instant change.
+
+Commentary feed (bottom overlay): scrolling text, auto-scroll, color coded (gold=goals, yellow/red=cards, blue=subs). Expandable.
+
+Animations: GOAL = screen flash in team color + "BUUUT!" 3s. YELLOW = card icon flash. RED = card icon, player exits. CORNER = repositioning. PENALTY = highlight penalty area. VAR = "VAR" overlay spinning. SUB = arrow swap. INJURY = red cross.
+
+Half-time screen: stats summary (possession, shots, cards), score, 150s countdown (scales with speed). Full-time: final score, stats, MoTM, "Voir Rapport" button. Extra time: "Prolongations!" overlay. Penalty shootout: special view, taker/GK, running X/check score.
+
+Performance: requestAnimationFrame, interpolate positions between minutes, preload timeline (or chunk-load). All French.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt12')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
-        <span class="tag prisma">Prisma</span>
         <span class="tag gameplay">Gameplay</span>
+        <span class="tag realtime">Realtime</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
   </div>
-</div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 9 — ENTRAINEMENT & PROGRESSION        -->
-<!-- ════════════════════════════════════════════ -->
-<div class="phase">
-  <div class="phase-header todo">
-    <div class="phase-number">9</div>
-    <div class="phase-info">
-      <div class="phase-title">Entrainement, Relations & Progression</div>
-      <div class="phase-subtitle">Structurer la progression sportive: plans d'entrainement, blessures, relations joueurs, chimie tactique</div>
-    </div>
-    <div class="phase-status todo">A faire</div>
-  </div>
-
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
       <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 13</div>
-        <div class="prompt-title">Relations joueurs & ententes tactiques</div>
-        <div class="prompt-summary">Ajoute des relations entre joueurs (amitie, rivalite, mentorat, tension) et une chimie tactique entre lignes. Relations evoluent via matchs et scenarios. Impact borne sur le moteur de match.</div>
+        <div class="prompt-title">Real-Time Tactical Changes & Substitutions During Match</div>
+        <div class="prompt-summary">Make subs, change formation, alter instructions, give motivational shouts during live match. Chunked simulation: backend simulates in 5-min chunks, manager changes applied to remaining minutes. Half-time full tactical overhaul.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modeles PlayerRelationship (amitie, rivalite, mentorat, tension)</li>
-          <li>TacticalChemistry entre paires ou lignes (defense, milieu, attaque)</li>
-          <li>Relations evoluent via matchs, scenarios, temps de jeu</li>
-          <li>Impact borne sur le moteur de match</li>
-          <li>Mobile: relations dans fiche joueur, alertes chimie dans tactique</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt13">Match engine (Prompt 11) and live viewer (Prompt 12) exist. Match pre-simulated but viewer plays back on client. For real-time changes: use CHUNKED simulation — backend simulates in 5-minute chunks. When manager makes a change, remaining minutes re-simulated with new input. Client fetches chunks progressively.
+
+BACKEND — POST /api/matches/:id/simulate-chunk {fromMinute, toMinute, tacticalChanges?} returns {minutes: [...timeline], isMatchOver}. First call creates Match, subsequent continue. Keep match state in memory during live play.
+
+LiveTacticalChange model: id, matchId, clubId, minute, changeType (SUBSTITUTION/FORMATION_CHANGE/MENTALITY_CHANGE/PRESSING_CHANGE/TEMPO_CHANGE/WIDTH_CHANGE/DEFENSIVE_LINE_CHANGE/PASSING_STYLE_CHANGE/INDIVIDUAL_INSTRUCTION/MOTIVATIONAL_SHOUT), data Json, appliedAt.
+
+Substitution: POST /api/matches/:id/substitute {playerOutId, playerInId, minute}. Validate: out on pitch (not subbed/sent off), in on bench (not used), window limit (5 subs in 3 windows competitive, 6 friendly, half-time free). Track windows. Effects: sub in gets +10 temporary attr boost for 10 min (freshness).
+
+Tactical change: POST /api/matches/:id/tactical-change {changeType, data, minute}. Types: FORMATION_CHANGE {formation}, MENTALITY_CHANGE, PRESSING_CHANGE, TEMPO_CHANGE, WIDTH_CHANGE, DEFENSIVE_LINE_CHANGE, PASSING_STYLE_CHANGE, INDIVIDUAL_INSTRUCTION {playerId, instruction}. Max 10 per match (excluding subs). All logged, affect remaining simulation.
+
+Motivational shout: POST /api/matches/:id/motivate {type, minute}. ENCOURAGE_TEAM: +3 morale 10min. DEMAND_MORE: +5% attack +3 fatigue 10min. CALM_DOWN: -3 aggression 15min. Each shout ONCE per half max.
+
+Half-time overhaul: POST /api/matches/:id/half-time-changes {substitutions, tacticalChanges, teamTalk}. Unlimited formation/instruction changes. Subs don't count as window. Applied at minute 46.
+
+MOBILE — "Tactique" button on live viewer: slide-up panel (manager must pause first). Substitution panel: current 11 with fatigue bars, bench below with OVR. Tap out player, tap in player, confirm. Shows "3/5 remplacements, 2/3 fenetres". Formation quick-change: 5 formation buttons. Instructions: sliders for mentality/pressing/tempo/width/line. Motivational buttons (always visible): "Encourager!" (green), "Plus d'effort!" (orange), "Du calme!" (blue). Used = disabled for half.
+
+Half-time tactical screen: auto-shown during break. Full formation view, all players, bench. Unlimited changes. Team talk section (Prompt 14). Countdown + "Pret" button. All French. Tests: chunked simulation, sub validation, tactical change mid-match, shout effects/cooldowns, half-time overhaul, re-simulation consistency.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt13')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
         <span class="tag prisma">Prisma</span>
         <span class="tag gameplay">Gameplay</span>
+        <span class="tag realtime">Realtime</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
   </div>
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
       <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 14</div>
-        <div class="prompt-title">Entrainement, recuperation & blessures</div>
-        <div class="prompt-summary">Cycle hebdomadaire d'entrainement. Focus: physique, tactique, technique, recuperation, cohesion. Intensite influence progression, fatigue et risque de blessure. Blessures avec type, duree, severite.</div>
+        <div class="prompt-title">Half-Time Talk & Post-Match Encourage/Blame</div>
+        <div class="prompt-summary">Half-time team talk (motivate/criticize/calm/tactical/aggressive). Post-match: encourage, blame, or ignore each player. Personality determines reaction. Real effects on morale and future performance.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modeles TrainingPlan, TrainingSession, Injury</li>
-          <li>5 focus: physique, tactique, technique, recuperation, cohesion</li>
-          <li>Intensite (basse/moyenne/haute) influence progression et risque</li>
-          <li>Blessures: type, duree, severite, disponibilite joueur</li>
-          <li>Jobs ou services appliquent effets hebdomadaires</li>
-          <li>Mobile: ecran Entrainement avec selection focus/intensite</li>
-          <li>Affichage fatigue globale, risque blessure, progression attendue</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt14">Player has personality (PROFESSIONAL/LEADER/AMBITIOUS/SENSITIVE/REBEL/STAR/PROMISING) and morale (Prompt 07). Live match viewer and real-time tactics exist (Prompts 12-13).
+
+BACKEND — Half-time team talk (choose ONE): MOTIVATE: +5 morale all + 3% intensity. CRITICIZE: +3 pressing, SENSITIVE -5 morale, REBEL 20% chance -8. CALM: -5 aggression, PROFESSIONAL +3. TACTICAL: +5% tactical effectiveness 15min, no morale. AGGRESSIVE: +8% pressing +5 aggression +3 fatigue.
+
+Per-player half-time (up to 3): ENCOURAGE: +5 morale +3% performance. DEMAND_MORE: +5% effort +5 fatigue; AMBITIOUS +8 morale, SENSITIVE -5. WARN: REBEL 50/50 (+5 composure or -8 morale), PROFESSIONAL always +3 composure.
+
+Post-match per player (one action each): PRAISE: base +5 morale. If rating>=7 extra +3. If rating<5 only +1 (undeserved). LEADER: +3 to nearby players. PROMISING: +7. STAR: +3 only if MoTM else +1. BLAME: base -3. If rating<5 only -2 (deserved). If rating>=7 then -8 (unfair). PROFESSIONAL: -2 but +2% next match. SENSITIVE: -8, risk transfer request if morale<20. REBEL: 30% confrontation (-3 entire squad). LEADER: -5. AMBITIOUS: -4 but +3% next match. IGNORE: STAR who played well -3, PROMISING who scored -2, others no effect.
+
+Models: MatchInteraction (id, matchId, playerId, managerId, interactionType PRAISE/BLAME/IGNORE, timing HALF_TIME/POST_MATCH, playerReaction String French, moraleEffect Int, createdAt). HalfTimeTalk (id, matchId, clubId, talkType, playerInstructions Json, effects Json, createdAt).
+
+Player reactions in French per personality*interaction: PRAISE+PROFESSIONAL: "hoche la tete, 'Merci coach'". BLAME+REBEL: "furieux! 'C'est pas juste!'". BLAME+SENSITIVE: "baisse la tete, visiblement affecte". PRAISE+PROMISING: "sourit, 'Merci coach! Ca me motive!'". BLAME+STAR: "fronce les sourcils, 'Je suis le meilleur ici'". 3-4 variants each.
+
+Endpoints: POST /api/matches/:id/half-time-talk {talkType, playerInstructions}, POST /api/matches/:id/player-interaction {playerId, interactionType}, GET /api/matches/:id/interactions, GET /api/matches/:id/post-match-report.
+
+MOBILE — Half-time: 5 talk buttons with icons/descriptions, per-player instructions (mini ratings, tap to ENCOURAGE/DEMAND/WARN, max 3). Post-match: all players who played, each card with rating, 3 buttons "Feliciter" (green)/"Critiquer" (red)/"Ignorer" (grey). After action: speech bubble reaction with personality icon. Cannot change after confirm. Result summary: "X joueurs motives, Y affectes". Animations: green glow praise, red flash blame, screen shake confrontation. All French. Tests: half-time effects by type, personality modifiers, praise/blame with rating thresholds, REBEL confrontation, STAR ignore penalty, one per player constraint.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt14')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
@@ -1064,44 +734,36 @@
       </div>
     </div>
   </div>
-</div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 10 — MERCATO & ECONOMIE              -->
-<!-- ════════════════════════════════════════════ -->
-<div class="phase">
-  <div class="phase-header partial">
-    <div class="phase-number">10</div>
-    <div class="phase-info">
-      <div class="phase-title">Mercato & Economie</div>
-      <div class="phase-subtitle">Marche des transferts et gestion financiere complete en DZD</div>
-    </div>
-    <div class="phase-status partial">Partiel</div>
-  </div>
-
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
       <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 15</div>
-        <div class="prompt-title">Mercato, contrats & anti-abus</div>
-        <div class="prompt-summary">Cree le marche des transferts securise. Lister, offrir, accepter, refuser des joueurs. Anti-abus: prix min/max, spam offres limite, auto-transfert bloque. Transactions Prisma pour joueur + budget + contrat.</div>
+        <div class="prompt-title">Realistic Attendance & Match Day Revenue</div>
+        <div class="prompt-summary">Attendance depends on importance, form, ticket price, stadium level, derby status. Price elasticity. Cup final at Stade 5 Juillet (100K, 500 DZD, 50/50 split). Atmosphere affects home advantage. Full revenue breakdown.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modeles TransferListing, TransferOffer, ContractOffer, TransferWindow</li>
-          <li>Budget verifie avant chaque offre</li>
-          <li>Ownership vendeur/acheteur verifie</li>
-          <li>Anti-abus: prix trop bas/haut flagge, spam offres limite, auto-transfert bloque</li>
-          <li>Transaction Prisma atomique: transfert joueur + budget + contrat + audit</li>
-          <li>Endpoints: lister, offrir, accepter, refuser</li>
-          <li>Mobile: ecran Marche avec recherche joueur, filtre poste/prix, detail offre</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt15">Stadium facility with capacity per level, ticket pricing in finances, match engine exist.
+
+BACKEND — Attendance = min(capacity, floor(base * multipliers)). Base = capacity * fillRate (D1=80%, D2=65%, Regional=50%, Wilaya=40%). Multipliers (multiplicative): Importance: normal=1.0, derby same wilaya=1.35, top-3 clash=1.25, relegation battle=1.15, cup=1.20, cup semi=1.40. Form: win streak 3+=1.10, 5+=1.20, lose streak 3+=0.85, 5+=0.75. Ticket price: at/below avg=1.0, +10% above=-0.95, +20%=0.90, +30%+=0.80, -20% below=1.10 bargain. Season: Ramadan=0.70, summer=0.85. Stadium condition: >80=1.0, 50-80=0.95, <50=0.85. Opponent: top-3 visiting=1.15, bottom-3=0.90. Min attendance = max(200, capacity*0.10).
+
+CUP FINAL: Stade 5 Juillet, 100,000 capacity. 50,000 per finalist. Fixed 500 DZD. Always sold out. Revenue: 50K * 500 = 25M DZD each. VIP: 5000 seats at 2000 DZD, split equally. No home advantage (neutral). Special atmosphere = 100.
+
+Cup semi: higher-seeded team home. Same seed = random.
+
+Revenue: tickets = attendance * price. VIP (stadium Lv3+) = min(vipCap, attendance*0.05) * vipPrice. Parking = min(parkCap, attendance*0.3) * parkFee. Concessions = attendance * 50 DZD. Costs: security 30K + attendance/5000 * 10K, maintenance 20K, referee 50K, away travel if away.
+
+Atmosphere (0-100): attendance/capacity * 50, winning form +20, losing -10, derby/cup +15, stadium level +5 each. Impact: >80 = +3% home strength, 60-80 = +2%, 40-60 = +1%, <40 = 0%.
+
+Add to Match model: attendance, ticketRevenue, vipRevenue, parkingRevenue, concessionRevenue, matchDayCosts, netMatchDayRevenue, atmosphereScore.
+
+Endpoints: GET /api/matches/:id/attendance (breakdown), GET /api/matches/attendance-preview/:fixtureId (estimate).
+
+MOBILE — Pre-match preview: "Affluence estimee: ~X" with factor breakdown, ticket price slider with live update. Post-match: "Revenus du match" card with breakdown. Live viewer: crowd density visual around pitch border, atmosphere meter. All French. Tests: each multiplier, cup final rules, price elasticity, revenue breakdown, atmosphere calc, minimum floor, VIP only at Lv3+.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt15')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
@@ -1112,457 +774,75 @@
     </div>
   </div>
 
-  <div class="prompt-card done" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
-      <div class="prompt-icon">&#9989;</div>
+      <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 16</div>
-        <div class="prompt-title">Finances, stade, sponsors & billetterie</div>
-        <div class="prompt-summary">Economie club en DZD. Ledger immuable, revenus (billetterie, sponsors, primes), depenses (salaires, transferts, entretien). Sponsors par tiers, billetterie par competition, primes de match. <strong>Deja fait.</strong></div>
+        <div class="prompt-title">Cup Competition — Bracket, Extra Time, Penalties & 5 Juillet Final</div>
+        <div class="prompt-summary">Complete cup: Coupe de Wilaya, Coupe Regionale, Coupe d'Algerie. Bracket with deterministic draw, single-leg elimination, extra time + penalties if tied. Final always at 5 Juillet (100K). Prize money. Trophy.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul class="check-list">
-          <li>FinanceTransaction avec ledger immuable</li>
-          <li>5 tiers de sponsors (LOCAL a ELITE) avec signing bonus + revenu mensuel</li>
-          <li>Billetterie par competition avec prix plafond par division</li>
-          <li>Primes de match victoire/nul</li>
-          <li>Dashboard financier complet avec projection mensuelle</li>
-          <li>Pression salariale automatique si budget trop bas</li>
-          <li>Mobile: modal finances avec onglets comptabilite/sponsors/billets/primes</li>
-        </ul>
-      </div>
+      <div class="prompt-text" id="prompt16">Fixture has competitionType (CHAMPIONSHIP, WILAYA_CUP, REGIONAL_CUP, NATIONAL_CUP). Match engine supports extra time and penalty shootout (Prompt 11).
+
+BACKEND — Structure: Coupe de Wilaya: all clubs in wilaya, bracket (8 clubs=3 rounds, 16=4), single-leg elimination, winner advances to Regional. Prize: 2M DZD. Coupe Regionale: 4-8 wilaya winners per region (Nord/Est/Ouest/Sud), 2-3 rounds, winner to National. Prize: 5M. Coupe d'Algerie: 4 regional winners + 4 best runners-up = 8 teams. QF, SF, FINAL. QF/SF: higher-seeded home. FINAL: always Stade 5 Juillet (100K, 500 DZD fixed, 50/50, no home advantage, atmosphere=100). Winner: 30M DZD, runner-up: 10M.
+
+Draw (tirage au sort): deterministic using season seed + round number. Higher-ranked seeded to avoid early meeting. Home = higher seed (except final). Draw generated when previous round complete. Published as news article.
+
+Cup match rules: single leg, tied at 90min = extra time 2x15min, still tied = penalty shootout. Yellow accumulation: 3 yellows across cup = 1 match suspension. Red = suspended next cup match. Subs: 5 in normal + 1 in extra time.
+
+Models: CupCompetition (id, seasonId, type, wilayaId?, regionId?, status DRAW_PENDING/IN_PROGRESS/COMPLETED, winnerId?). CupRound (id, cupCompetitionId, roundNumber, roundName "Quart de finale"/"Demi-finale"/"Finale", status). CupFixture (id, cupRoundId, homeClubId, awayClubId, winnerId?, fixtureId FK, isNeutralVenue, venueStadiumName?).
+
+Endpoints: GET /api/cups/my-club, GET /api/cups/:id/bracket, GET /api/cups/:id/draw/:roundId, POST /api/cups/simulate-round/:roundId.
+
+MOBILE — Bracket view: tree showing all rounds, fixture cards with scores, winner highlighted, current round accented. Cup final: golden border, "FINALE" badge, "Stade 5 Juillet" venue. Draw screen: animated reveal, your team highlighted, "Adversaire: [Team]". Extra time UI: "PROLONGATIONS" banner. Penalty shootout: special view with running X/check score, dramatic. Trophy celebration screen with animation. All French. Tests: deterministic draw, bracket advancement, extra time trigger, shootout trigger, neutral final, prize money, yellow accumulation, 5 Juillet rules.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt16')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
         <span class="tag prisma">Prisma</span>
+        <span class="tag gameplay">Gameplay</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
   </div>
-</div>
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 11 — JOBS & ADMIN                    -->
-<!-- ════════════════════════════════════════════ -->
-<div class="phase">
-  <div class="phase-header todo">
-    <div class="phase-number">11</div>
-    <div class="phase-info">
-      <div class="phase-title">Jobs, Admin & Exploitation</div>
-      <div class="phase-subtitle">Automatiser la saison, securiser l'admin, ajouter audit et monitoring</div>
-    </div>
-    <div class="phase-status todo">A faire</div>
-  </div>
-
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
+  <div class="prompt-card" onclick="this.classList.toggle('open')">
     <div class="prompt-header">
       <div class="prompt-icon">&#9898;</div>
       <div class="prompt-meta">
         <div class="prompt-number">Prompt 17</div>
-        <div class="prompt-title">Jobs PostgreSQL & automatisation saison</div>
-        <div class="prompt-summary">Automatise journees, saisons, finances, scenarios et medias. Jobs idempotents avec lock DB pour eviter double execution. Retry limite et logs. Relancer un job ne duplique rien.</div>
+        <div class="prompt-title">Post-Match Integration — Connecting All Systems</div>
+        <div class="prompt-summary">Final integration: after every match, trigger ALL downstream effects in a single transaction — finances, fatigue, morale, injuries, suspensions, standings, notifications, news, momentum, attendance revenue. Idempotent pipeline. Bot match simplified processing.</div>
       </div>
       <div class="prompt-toggle">&#9660;</div>
     </div>
     <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modeles JobRun et JobLock</li>
-          <li>Jobs idempotents: simuler journee, finances hebdo, generer scenarios, journal, avancer saison</li>
-          <li>Lock DB pour empecher double execution</li>
-          <li>Retry limite avec logs d'erreur</li>
-          <li>Endpoint admin pour lancer job manuellement</li>
-          <li>Garantie: relancer un job ne duplique jamais match/article/finance/scenario</li>
-          <li>Mobile: progression saison dans menu, message si journee en traitement</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
-        <span class="tag prisma">Prisma</span>
-        <span class="tag infra">Infra</span>
-        <span class="tag tests">Tests</span>
-      </div>
-    </div>
-  </div>
+      <div class="prompt-text" id="prompt17">All systems from Prompts 01-16 are built. Now connect them through the match engine's post-match pipeline.
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 18</div>
-        <div class="prompt-title">Admin, securite & exploitation</div>
-        <div class="prompt-summary">Outils d'exploitation et durcissement securite. Role admin, routes admin protegees, AuditLog, revue ownership toutes les routes, rate limits renforces, erreurs sans stack trace client.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Role admin sans casser les users existants</li>
-          <li>Routes admin protegees: jobs, saisons, divisions, clubs, matchs, audits</li>
-          <li>AuditLog pour tracer toutes les actions critiques</li>
-          <li>Revue ownership sur toutes les routes club</li>
-          <li>Rate limits renforces sur auth et mutations</li>
-          <li>Erreurs standardisees sans stack trace cote client</li>
-          <li>Tests anti-acces cross-club</li>
-          <li>Mobile: messages session expiree, deconnexion propre</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
-        <span class="tag prisma">Prisma</span>
-        <span class="tag infra">Infra</span>
-        <span class="tag tests">Tests</span>
-      </div>
-    </div>
-  </div>
-</div>
+BACKEND — Post-match pipeline (execute IN ORDER in a Prisma transaction):
 
-<!-- ════════════════════════════════════════════ -->
-<!--  PHASE 12 — PERFORMANCE & BETA              -->
-<!-- ════════════════════════════════════════════ -->
-<div class="phase">
-  <div class="phase-header todo">
-    <div class="phase-number">12</div>
-    <div class="phase-info">
-      <div class="phase-title">Performance, QA & Beta</div>
-      <div class="phase-subtitle">Preparer une beta stable: UX mobile, performance API, pagination, accessibilite, checklist QA</div>
-    </div>
-    <div class="phase-status todo">A faire</div>
-  </div>
+Step 1: Save match record (score, events, stats, ratings, attendance, duration). Step 2 (league only): Update standings (3pts win, 1 draw, GF/GA/GD, rerank). Check promotion/relegation on last matchday. Step 3 (cup only): Set cup fixture winner, advance bracket. If final: set cup winner, distribute prize. Generate next round draw if round complete. Step 4: Financial — credit ticket revenue (home), VIP, parking, concessions. Debit match costs (security, referee, travel). Credit win/draw bonus. Log all as FinanceTransaction. Step 5: Player updates (each who played) — update fatigue by minutes played, create Injury records + set INJURED status, update morale by result + individual performance, process cards (yellow accumulation check, red suspension), update match stats (games/goals/assists). Step 6: Club updates — momentum by result, team chemistry if cohesion events. Step 7: Notifications — MATCH_RESULT to both managers, INJURY for injuries, DISCIPLINE for red/suspension, BUDGET_WARNING if threshold crossed. Step 8: Media — post-match news article (summary, MoTM, special narratives: hat trick/clean sheet/upset/comeback/derby). Pre-match conference for next fixture. Step 9: Sponsor satisfaction — losing streak 5+ triggers concern.
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 19</div>
-        <div class="prompt-title">Performance, UX mobile, accessibilite & beta</div>
-        <div class="prompt-summary">Revue UX de tous les ecrans. Pagination sur listes longues. Skeletons et loading states. Empty states utiles. Accessibilite. Seed demo complet. Checklist QA beta.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Mobile: revue tous les ecrans (login, club, effectif, tactique, match, finances)</li>
-          <li>Mobile-first: pas de texte coupe, pas de chevauchement, boutons accessibles</li>
-          <li>Skeletons/loading states coherents sur chaque ecran</li>
-          <li>Empty states utiles avec messages en francais</li>
-          <li>Accessibilite: labels boutons, contrastes, tailles tactiles</li>
-          <li>Backend: revue N+1 Prisma, select/include optimises</li>
-          <li>Pagination sur listes longues (news, classements)</li>
-          <li>Indexes manquants, logs sans secrets</li>
-          <li>QA: docs/BETA_QA_CHECKLIST.md, seed demo, flux manuel documente</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
-        <span class="tag infra">Infra</span>
-        <span class="tag tests">Tests</span>
-      </div>
-    </div>
-  </div>
-</div>
+Idempotency: postMatchProcessed bool on Match. Running twice = no double standings/revenue/injuries/notifications. Entire pipeline in Prisma transaction.
 
-<!-- ════════════════════════════════════════════ -->
-<!--  BONUS — INFRASTRUCTURE                     -->
-<!-- ════════════════════════════════════════════ -->
-<div class="phase">
-  <div class="phase-header todo">
-    <div class="phase-number">+</div>
-    <div class="phase-info">
-      <div class="phase-title">Infrastructure & DevOps</div>
-      <div class="phase-subtitle">Prompts supplementaires pour CI/CD, Docker, deploiement et documentation</div>
-    </div>
-    <div class="phase-status todo">A faire</div>
-  </div>
+Bot matches: only Step 1 (record) + Step 2 (standings). No notifications, simplified player updates, simplified finances.
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 20</div>
-        <div class="prompt-title">CI/CD GitHub Actions</div>
-        <div class="prompt-summary">Pipeline CI automatise: typecheck, tests, build backend et lint mobile a chaque push. Protection branche main. Notification echec.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Creer .github/workflows/ci.yml</li>
-          <li>Job backend: install, prisma generate, typecheck, build, tests</li>
-          <li>Job mobile: install, typecheck, lint, tests Jest</li>
-          <li>Service PostgreSQL dans le CI pour les tests d'integration</li>
-          <li>Protection branche main: PR obligatoire, CI vert requis</li>
-          <li>Cache node_modules entre les runs</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag infra">Infra</span>
-      </div>
-    </div>
-  </div>
+Day simulation: when advancing a day with matches: simulate ALL (user + bot-vs-bot). Process user match pipeline first. Batch bot matches. Return summary.
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 21</div>
-        <div class="prompt-title">Dockerfile API & docker-compose complet</div>
-        <div class="prompt-summary">Dockerfile multi-stage pour le backend Express. Docker-compose complet avec API + PostgreSQL. Health checks, volumes persistants, variables d'environnement.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Dockerfile multi-stage: build TypeScript puis image legere Node Alpine</li>
-          <li>docker-compose.yml avec service api + postgres + volumes</li>
-          <li>Health check sur /health</li>
-          <li>Variables d'environnement externalisees (.env)</li>
-          <li>Script d'entree: migrations auto + seed au premier demarrage</li>
-          <li>Optimisation taille image (layer caching, .dockerignore)</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag infra">Infra</span>
-        <span class="tag backend">Backend</span>
-      </div>
-    </div>
-  </div>
+Endpoints: POST /api/matches/simulate-day (all matches for current day), GET /api/matches/:id/full-report (complete with all effects).
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 22</div>
-        <div class="prompt-title">Documentation API Swagger/OpenAPI</div>
-        <div class="prompt-summary">Genere une documentation Swagger pour tous les endpoints existants. Schemas de requete/reponse, exemples, codes d'erreur, authentification documentee.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Integrer swagger-ui-express + swagger-jsdoc au backend</li>
-          <li>Documenter chaque endpoint: method, path, params, body, response</li>
-          <li>Schemas Zod convertis en OpenAPI schemas</li>
-          <li>Exemples de requetes et reponses</li>
-          <li>Documentation auth (JWT Bearer token)</li>
-          <li>Route /api/docs pour acceder au Swagger UI</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag infra">Infra</span>
-      </div>
-    </div>
-  </div>
+MOBILE — Match day summary: all division results, your result at top, updated standings one tap away. "Evenements du jour" (injuries, suspensions, transfers). Dashboard updates: new budget, next match, standing position, notification badge. Smooth flow: Calendar > Advance Day > Live Viewer > Post-Match Report > Player Interactions > Dashboard. Loading states, no dead ends — always a clear "next" button. All French.
 
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 23</div>
-        <div class="prompt-title">Types partages backend/mobile</div>
-        <div class="prompt-summary">Cree un package de types partages entre backend et mobile pour eviter la desynchronisation des interfaces API. Source unique de verite pour les DTOs.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Creer un dossier shared/types/ a la racine ou un package interne</li>
-          <li>Extraire les interfaces de reponse API communes</li>
-          <li>DTOs: ClubResponse, SeasonResponse, StandingRow, MatchResult, etc.</li>
-          <li>Enums partages: PlayerPosition, Formation, MatchStatus, etc.</li>
-          <li>Configurer les alias TypeScript dans les deux tsconfig</li>
-          <li>Verifier que les deux projets compilent avec les types partages</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
-        <span class="tag infra">Infra</span>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- ════════════════════════════════════════════ -->
-<!--  BONUS — GAMEPLAY AVANCE                    -->
-<!-- ════════════════════════════════════════════ -->
-<div class="phase">
-  <div class="phase-header todo">
-    <div class="phase-number">+</div>
-    <div class="phase-info">
-      <div class="phase-title">Gameplay Avance</div>
-      <div class="phase-subtitle">Features supplementaires pour enrichir l'experience de jeu</div>
-    </div>
-    <div class="phase-status todo">A faire</div>
-  </div>
-
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 24</div>
-        <div class="prompt-title">Objectifs de saison & evaluation du board</div>
-        <div class="prompt-summary">En debut de saison, le board fixe des objectifs (maintien, milieu de tableau, promotion, titre). Evaluation en fin de saison avec consequences: prolongation, mise sous pression, licenciement.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: modele SeasonObjective avec target et evaluation</li>
-          <li>Objectifs automatiques bases sur budget et division</li>
-          <li>Evaluation fin de saison: objectif atteint/echoue</li>
-          <li>Consequences: confiance board, prolongation contrat, licenciement</li>
-          <li>Mobile: notification objectif en debut de saison</li>
-          <li>Affichage progression vers objectif dans le dashboard</li>
-        </ul>
-      </div>
+Tests: full pipeline match>standings>finances>fatigue>morale>notifications>news, idempotency (twice = same state), bot simplified, day sim with multiple matches, cup bracket advancement, cup final special, negative budget warning, injury creates medical record + notification + status, red card creates suspension + notification + unavailable.</div>
+      <button class="copy-btn" onclick="event.stopPropagation();copyPrompt('prompt17')">&#128203; Copy</button>
       <div class="prompt-tags">
         <span class="tag backend">Backend</span>
         <span class="tag mobile">Mobile</span>
         <span class="tag prisma">Prisma</span>
         <span class="tag gameplay">Gameplay</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 25</div>
-        <div class="prompt-title">Centre de formation & jeunes</div>
-        <div class="prompt-summary">L'academie produit des jeunes joueurs periodiquement. Qualite basee sur le niveau de l'installation Academie. Integration au squad avec contrats jeunes et potentiel eleve.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: generation periodique de jeunes (16-19 ans)</li>
-          <li>Qualite liee au niveau de l'installation Academie</li>
-          <li>Joueurs avec potentiel eleve mais attributs bas</li>
-          <li>Contrat jeune (salaire minimal, duree 3 ans)</li>
-          <li>Notification quand un nouveau jeune emerge</li>
-          <li>Mobile: section jeunes dans l'effectif</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
-        <span class="tag gameplay">Gameplay</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 26</div>
-        <div class="prompt-title">Coupe d'Algerie complete</div>
-        <div class="prompt-summary">Bracket national complet de la Coupe d'Algerie. Tours eliminatoires du regional au national. Tirage au sort, matchs aller simple, prolongations, tirs au but.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: bracket national multi-tours (32e, 16e, 8e, 1/4, 1/2, finale)</li>
-          <li>Tirage au sort automatique avec seed deterministe</li>
-          <li>Matchs aller simple sur terrain neutre ou domicile du plus petit</li>
-          <li>Prolongations et tirs au but si egalite</li>
-          <li>Integration calendrier avec les matchs de championnat</li>
-          <li>Mobile: bracket visualise avec progression du club</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
-        <span class="tag gameplay">Gameplay</span>
-        <span class="tag tests">Tests</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 27</div>
-        <div class="prompt-title">Tutoriel & onboarding</div>
-        <div class="prompt-summary">Guide interactif pour les nouveaux joueurs. Etapes: creer son club, comprendre le dashboard, gerer l'effectif, placer sa tactique, jouer son premier match. Messages en francais.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Systeme de tutoriel etape par etape apres creation du club</li>
-          <li>Highlights visuels sur les elements importants</li>
-          <li>Messages explicatifs en francais adaptes au contexte algerien</li>
-          <li>Progression sauvegardee (ne pas remontrer les etapes deja vues)</li>
-          <li>Option "passer le tutoriel" pour les joueurs experimentes</li>
-          <li>Zustand store pour tracker la progression du tutoriel</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag mobile">Mobile</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="prompt-card todo" onclick="this.classList.toggle('open')">
-    <div class="prompt-header">
-      <div class="prompt-icon">&#9898;</div>
-      <div class="prompt-meta">
-        <div class="prompt-number">Prompt 28</div>
-        <div class="prompt-title">Profil manager complet & historique</div>
-        <div class="prompt-summary">Ecran profil avec vrais stats: matchs joues/gagnes/perdus, trophees, historique des clubs, palmares. Remplace les donnees mock actuelles par de vraies donnees calculees.</div>
-      </div>
-      <div class="prompt-toggle">&#9660;</div>
-    </div>
-    <div class="prompt-body">
-      <div class="prompt-section">
-        <div class="prompt-section-title"><span class="dot"></span> Ce que fait ce prompt</div>
-        <ul>
-          <li>Backend: endpoint /api/profile/me avec stats calculees</li>
-          <li>Matchs joues, victoires, nuls, defaites, % victoire</li>
-          <li>Trophees et palmares (titres, coupes)</li>
-          <li>Historique des saisons avec classement final</li>
-          <li>Meilleur joueur, meilleur buteur de son club</li>
-          <li>Mobile: remplacer les donnees mock par les vraies stats</li>
-          <li>Accomplissements deblocables bases sur les performances</li>
-        </ul>
-      </div>
-      <div class="prompt-tags">
-        <span class="tag backend">Backend</span>
-        <span class="tag mobile">Mobile</span>
         <span class="tag tests">Tests</span>
       </div>
     </div>
@@ -1571,17 +851,11 @@
 
 </div><!-- /container -->
 
-<!-- ══════════════════ SCROLL TOP ══════════════════ -->
 <div class="scroll-top" id="scrollTop" onclick="window.scrollTo({top:0,behavior:'smooth'})">&#8593;</div>
 
 <script>
-// Toggle cards
-// (handled via onclick on each .prompt-card)
-
-// Scroll-to-top button
-window.addEventListener('scroll', () => {
-  document.getElementById('scrollTop').classList.toggle('visible', window.scrollY > 400);
-});
+window.addEventListener('scroll',()=>{document.getElementById('scrollTop').classList.toggle('visible',window.scrollY>400)});
+function copyPrompt(id){const el=document.getElementById(id);if(!el)return;navigator.clipboard.writeText(el.innerText).then(()=>{const btn=el.parentElement.querySelector('.copy-btn');const o=btn.innerHTML;btn.innerHTML='&#10003; Copied!';setTimeout(()=>{btn.innerHTML=o},2000)})}
 </script>
 
 </body>

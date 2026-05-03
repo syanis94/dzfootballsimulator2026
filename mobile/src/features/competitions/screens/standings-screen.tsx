@@ -356,7 +356,7 @@ function CupNotQualifiedState({ divisionName, scale }: { divisionName: string; s
       </View>
       <View style={styles.cupNotQualifiedTextBlock}>
         <AppText style={textStyle(scale, 11, styles.cupNotQualifiedTitle)}>
-          Vous n'êtes pas qualifié pour cette coupe cette saison.
+          Vous n{"'"}êtes pas qualifié pour cette coupe cette saison.
         </AppText>
         <AppText style={textStyle(scale, 8, styles.cupNotQualifiedText)}>
           {divisionName} ne donne pas accès à cette coupe. Qualification réservée aux clubs de Nationale 1, Nationale 2 et Nationale 3.
@@ -951,10 +951,10 @@ function FixtureCard({
           minHeight: scale.s(74),
           padding: scale.s(6),
         },
-        match.isCurrentUserMatch && !isCupMatch && styles.fixtureCardCurrent,
-        match.isCurrentUserMatch && isCupMatch && styles.fixtureCardCup,
         liveStatus === 'live' && styles.fixtureCardLive,
         liveStatus === 'played' && styles.fixtureCardPlayed,
+        match.isCurrentUserMatch && !isCupMatch && styles.fixtureCardCurrent,
+        match.isCurrentUserMatch && isCupMatch && styles.fixtureCardCup,
         pressed && styles.pressed,
       ]}>
       <View style={styles.fixtureTopLine}>
@@ -1180,7 +1180,7 @@ function TeamScorePanel({
               key={`${event.minute}-${event.description}-${index}`}
               numberOfLines={1}
               style={textStyle(scale, 8, styles.heroEventText)}>
-              <AppText style={styles.greenText}>{event.minute}'</AppText> {event.description}
+              <AppText style={styles.greenText}>{event.minute}{"'"}</AppText> {event.description}
             </AppText>
           ))
         ) : (
@@ -1327,7 +1327,7 @@ function TimelinePanel({ match, scale }: { match: ScheduledMatch; scale: GameSca
         <View style={styles.summaryList}>
           {events.map((event, index) => (
             <View key={`${event.minute}-${event.description}-${index}`} style={styles.timelineRow}>
-              <AppText style={textStyle(scale, 8, styles.timelineMinute)}>{event.minute}'</AppText>
+              <AppText style={textStyle(scale, 8, styles.timelineMinute)}>{event.minute}{"'"}</AppText>
               <AppText numberOfLines={1} style={textStyle(scale, 8, styles.summaryText)}>{event.description}</AppText>
             </View>
           ))}
@@ -2058,9 +2058,9 @@ const styles = StyleSheet.create({
     width: '48.8%',
   },
   fixtureCardCurrent: {
-    backgroundColor: 'rgba(141,255,26,0.15)',
-    borderColor: '#8DFF1A',
-    shadowColor: '#8DFF1A',
+    backgroundColor: 'rgba(255,193,7,0.2)',
+    borderColor: '#FFC107',
+    shadowColor: '#FFC107',
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.35,
     shadowRadius: 8,

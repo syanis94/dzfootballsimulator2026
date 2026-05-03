@@ -76,6 +76,12 @@ type FixtureClubPair = {
   homeClubId: string | null;
 };
 
+type MatchdayFixtureState = {
+  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+  matchday: number;
+  status: 'PLAYED' | 'POSTPONED' | 'SCHEDULED';
+};
+
 export function fixturesMatchClubSet(fixtures: readonly FixtureClubPair[], clubIds: readonly string[]) {
   const expectedClubIds = new Set(clubIds);
   const expectedFixtureCount = clubIds.length * (clubIds.length - 1);
@@ -103,6 +109,40 @@ export function fixturesMatchClubSet(fixtures: readonly FixtureClubPair[], clubI
   }
 
   return directedPairs.size === expectedFixtureCount;
+}
+
+export function resolveManagerCurrentMatchday(
+  managerFixtures: readonly MatchdayFixtureState[],
+  divisionCurrentMatchday: number,
+) {
+  const championshipFixtures = managerFixtures
+    .filter((fixture) => fixture.competitionType === 'CHAMPIONSHIP')
+    .slice()
+    .sort((left, right) => left.matchday - right.matchday);
+  const nextUnplayedFixture = championshipFixtures.find((fixture) => fixture.status !== 'PLAYED');
+  if (nextUnplayedFixture) {
+    return nextUnplayedFixture.matchday;
+  }
+
+  const lastMatchday = championshipFixtures.reduce(
+    (highestMatchday, fixture) => Math.max(highestMatchday, fixture.matchday),
+    0,
+  );
+
+  return Math.max(divisionCurrentMatchday, lastMatchday + 1, 1);
+}
+
+export function resolveManagerNextFixture<TFixture extends MatchdayFixtureState>(
+  managerFixtures: readonly TFixture[],
+  managerCurrentMatchday: number,
+) {
+  const unplayedFixtures = managerFixtures.filter((fixture) => fixture.status !== 'PLAYED');
+
+  return (
+    unplayedFixtures.find((fixture) => fixture.matchday >= managerCurrentMatchday) ??
+    unplayedFixtures[0] ??
+    null
+  );
 }
 
 export function createCompetitionRepository(prisma: PrismaClient): CompetitionRepository {
@@ -576,15 +616,13 @@ async function readMySeason(
   const managerFixtures = playableFixtures.filter(
     (fixture) => fixture.homeClubId === humanClubId || fixture.awayClubId === humanClubId,
   );
+  const managerCurrentMatchday = resolveManagerCurrentMatchday(managerFixtures, division.currentMatchday);
   const recentForm = await readRecentForm(tx, divisionId, humanClubId);
-  const nextFixture =
-    managerFixtures.find(
-      (fixture) => fixture.status === 'SCHEDULED' && fixture.matchday >= division.currentMatchday,
-    ) ?? managerFixtures.find((fixture) => fixture.status === 'SCHEDULED') ?? null;
+  const nextFixture = resolveManagerNextFixture(managerFixtures, managerCurrentMatchday);
   const scheduledMatches = playableFixtures.map((fixture) => mapSeasonMatch(fixture, humanClubId));
 
   return {
-    currentMatchday: division.currentMatchday,
+    currentMatchday: managerCurrentMatchday,
     division: {
       clubCount: clubIds.length,
       code: division.code,

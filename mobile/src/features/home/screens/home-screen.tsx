@@ -23,7 +23,9 @@ import {
 import { type PropsWithChildren, useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   ImageBackground,
+  type ImageSourcePropType,
   Modal,
   Pressable,
   ScrollView,
@@ -38,6 +40,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
+import { getMyClubFacilities, type FacilitiesOffice, type FacilityBoostType } from '@/features/facilities/api/facilities-api';
 import { MatchDetailsModal } from '@/features/competitions/screens/standings-screen';
 import {
   formatMatchScore,
@@ -52,6 +55,10 @@ import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
+const boostAttributeImage = require('../../../../assets/images/boosts/boost-attribute.png');
+const boostCareImage = require('../../../../assets/images/boosts/boost-care.png');
+const boostFatigueImage = require('../../../../assets/images/boosts/boost-fatigue.png');
+const boostMoraleImage = require('../../../../assets/images/boosts/boost-morale.png');
 const firstSeasonMatchTimestamp = Date.UTC(2026, 4, 6, 19, 0, 0);
 const millisecondsPerDay = 24 * 60 * 60 * 1000;
 const firstHalfMatchdayCount = 13;
@@ -59,6 +66,7 @@ const returnLegStartMatchday = firstHalfMatchdayCount + 1;
 const finalMatchday = firstHalfMatchdayCount * 2;
 
 type DashboardIcon = typeof Trophy;
+type BoostBalance = FacilitiesOffice['boostBalances'][number];
 
 type HudPanelProps = PropsWithChildren<{
   scale: GameScale;
@@ -93,6 +101,24 @@ const shortcuts: ShortcutItem[] = [
   { icon: RefreshCw, route: '/club', title: 'Transferts' },
   { icon: CircleDollarSign, route: '/club', title: 'Finances' },
   { icon: Dumbbell, route: '/club', title: 'Entraînement' },
+];
+
+const boostImageByType: Record<FacilityBoostType, ImageSourcePropType> = {
+  ATTRIBUTE: boostAttributeImage,
+  CARE: boostCareImage,
+  FATIGUE: boostFatigueImage,
+  MORALE: boostMoraleImage,
+};
+
+const homeBoostPresentation: {
+  image: ImageSourcePropType;
+  label: string;
+  type: FacilityBoostType;
+}[] = [
+  { image: boostImageByType.MORALE, label: 'Boost moral', type: 'MORALE' },
+  { image: boostImageByType.ATTRIBUTE, label: 'Boost attribut', type: 'ATTRIBUTE' },
+  { image: boostImageByType.FATIGUE, label: 'Boost fatigue', type: 'FATIGUE' },
+  { image: boostImageByType.CARE, label: 'Boost soins', type: 'CARE' },
 ];
 
 function textStyle(scale: GameScale, size: number, extra?: StyleProp<TextStyle>) {
@@ -142,6 +168,33 @@ export function buildHomeCalendarItems(matches: ScheduledMatch[]): CalendarItem[
   }
 
   return items;
+}
+
+function resolveHomeNextMatch(matches: ScheduledMatch[], apiNextMatch: ScheduledMatch | null, currentMatchday: number) {
+  const unplayedMatches = matches
+    .filter((match) => !isMatchPlayed(match))
+    .sort(compareMatchesByMatchdayAndDate);
+  const managerNextMatch =
+    unplayedMatches.find((match) => match.matchday >= currentMatchday) ??
+    unplayedMatches[0] ??
+    null;
+
+  if (!managerNextMatch) {
+    return apiNextMatch;
+  }
+  if (!apiNextMatch || isMatchPlayed(apiNextMatch) || apiNextMatch.matchday > managerNextMatch.matchday) {
+    return managerNextMatch;
+  }
+
+  return apiNextMatch;
+}
+
+function compareMatchesByMatchdayAndDate(left: ScheduledMatch, right: ScheduledMatch) {
+  if (left.matchday !== right.matchday) {
+    return left.matchday - right.matchday;
+  }
+
+  return (left.scheduledAt ?? '').localeCompare(right.scheduledAt ?? '');
 }
 
 function createBreakItems(startDay: number, count: number, prefix: string): CalendarItem[] {
@@ -260,7 +313,7 @@ function getNewsIcon(type: LeagueNewsArticle['type']) {
   return Newspaper;
 }
 
-function formatRecentForm(form: Array<'D' | 'N' | 'V'>) {
+function formatRecentForm(form: ('D' | 'N' | 'V')[]) {
   if (form.length === 0) {
     return '-';
   }
@@ -329,6 +382,15 @@ export function HomeScreen() {
     queryKey: ['my-tactic'],
     queryFn: getMyTactic,
   });
+  const {
+    data: facilitiesData,
+    isRefetching: isFacilitiesRefetching,
+    refetch: refetchFacilities,
+  } = useQuery({
+    enabled: Boolean(club),
+    queryFn: getMyClubFacilities,
+    queryKey: ['my-club-facilities'],
+  });
   const handleRealtimeArticle = useCallback((article: LeagueNewsArticle) => {
     setRealtimeNews((current) =>
       [article, ...current.filter((item) => item.id !== article.id)].slice(0, 20),
@@ -358,6 +420,7 @@ export function HomeScreen() {
     if (club) {
       refetchTactic();
       refetchNews();
+      refetchFacilities();
     }
   };
   const newsRows = mergeNewsArticles(realtimeNews, newsData?.articles ?? []);
@@ -397,7 +460,8 @@ export function HomeScreen() {
   const postMatchConferenceMatch = scheduledMatches
     .filter((match) => isPostMatchConferenceWindow(match, nowMs))
     .sort((left, right) => (right.playedAt ?? '').localeCompare(left.playedAt ?? ''))[0] ?? null;
-  const activePanelMatch = postMatchConferenceMatch ?? mySeason?.nextMatch ?? null;
+  const nextTeamMatch = resolveHomeNextMatch(scheduledMatches, mySeason?.nextMatch ?? null, mySeason?.currentMatchday ?? 1);
+  const activePanelMatch = postMatchConferenceMatch ?? nextTeamMatch;
   const activePanelStatus = activePanelMatch ? getMatchLiveStatus(activePanelMatch, nowMs) : 'unknown';
   const primaryMatchActionLabel = postMatchConferenceMatch
     ? 'Conférence après match'
@@ -408,6 +472,7 @@ export function HomeScreen() {
         : 'Conférence de presse';
   const calendarItems = buildHomeCalendarItems(scheduledMatches);
   const startingElevenOverall = getStartingElevenOverall(tacticData?.tactic);
+  const boostBalances = facilitiesData?.facilities.boostBalances ?? [];
   const canOpenMatchDay = Boolean(activePanelMatch);
   const nextMatchDayNumber = activePanelMatch ? getDayNumberForMatchday(activePanelMatch.matchday) : 1;
   const nextMatchDateTime = activePanelMatch
@@ -484,6 +549,8 @@ export function HomeScreen() {
                   </AppText>
 
                 </View>
+
+                <BoostBalanceStrip balances={boostBalances} scale={scale} />
 
                 <View style={[styles.headerStats, { gap: scale.s(4) }]}>
                   <MetricBox icon={WalletCards} label="Budget" scale={scale} value={budgetLabel} />
@@ -738,7 +805,7 @@ export function HomeScreen() {
             </HudPanel>
           )}
 
-          {(isRefetching || isSeasonRefetching || isTacticRefetching || isNewsRefetching) && (
+          {(isRefetching || isSeasonRefetching || isTacticRefetching || isNewsRefetching || isFacilitiesRefetching) && (
             <AppText style={textStyle(scale, 9, styles.syncText)}>Synchronisation...</AppText>
           )}
         </View>
@@ -793,6 +860,53 @@ function MetricBox({ icon: Icon, label, scale, value }: { icon: DashboardIcon; l
         <AppText style={textStyle(scale, 7, styles.metricLabel)}>{label}</AppText>
         <AppText style={textStyle(scale, 10, styles.metricValue)}>{value}</AppText>
       </View>
+    </View>
+  );
+}
+
+function BoostBalanceStrip({ balances, scale }: { balances: BoostBalance[]; scale: GameScale }) {
+  const balanceByType = new Map(balances.map((balance) => [balance.type, balance]));
+
+  return (
+    <View testID="home-boost-balances" style={[styles.boostBalanceStrip, { gap: scale.s(3) }]}>
+      {homeBoostPresentation.map((boost) => (
+        <BoostBalancePill
+          balance={balanceByType.get(boost.type)?.balance ?? 0}
+          image={boost.image}
+          key={boost.type}
+          label={boost.label}
+          scale={scale}
+          type={boost.type}
+        />
+      ))}
+    </View>
+  );
+}
+
+function BoostBalancePill({
+  balance,
+  image,
+  label,
+  scale,
+  type,
+}: {
+  balance: number;
+  image: ImageSourcePropType;
+  label: string;
+  scale: GameScale;
+  type: FacilityBoostType;
+}) {
+  return (
+    <View
+      accessibilityLabel={`${label}: ${balance}`}
+      style={[styles.boostBalancePill, { minHeight: scale.s(26), minWidth: scale.s(34), paddingHorizontal: scale.s(4) }]}>
+      <Image
+        resizeMode="contain"
+        source={image}
+        style={[styles.boostIconImage, { height: scale.s(15), width: scale.s(15) }]}
+        testID={`home-boost-icon-${type}`}
+      />
+      <AppText style={textStyle(scale, 9, styles.boostBalanceValue)}>{balance}</AppText>
     </View>
   );
 }
@@ -1023,7 +1137,7 @@ function MatchSheetModal({
                 {match.summaryEvents.length > 0 ? (
                   match.summaryEvents.slice(0, 5).map((event, index) => (
                     <AppText key={`${match.id}-summary-${event.minute}-${index}`} style={textStyle(scale, 8, styles.matchSheetSummaryText)}>
-                      {event.minute}' {event.description}
+                      {event.minute}{"'"} {event.description}
                     </AppText>
                   ))
                 ) : (
@@ -1320,6 +1434,27 @@ const styles = StyleSheet.create({
     color: '#8DFF1A',
     fontWeight: '900',
     textAlign: 'center',
+  },
+  boostBalancePill: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.76)',
+    borderColor: 'rgba(141,255,26,0.34)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 2,
+    justifyContent: 'center',
+  },
+  boostIconImage: {
+    borderRadius: 4,
+  },
+  boostBalanceStrip: {
+    flexDirection: 'row',
+    flexShrink: 0,
+  },
+  boostBalanceValue: {
+    color: '#FFFFFF',
+    fontWeight: '900',
   },
   calendarBody: {
     flex: 1,

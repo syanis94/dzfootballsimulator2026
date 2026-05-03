@@ -335,6 +335,11 @@ describe('StandingsScreen', () => {
     );
     expect(screen.getAllByText('Journée 20').length).toBeGreaterThan(0);
     expect(screen.getByTestId('current-team-fixture-fixture-20-user')).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByTestId('current-team-fixture-fixture-20-user').props.style)).toEqual(
+      expect.objectContaining({
+        backgroundColor: expect.stringContaining('255,193,7'),
+      }),
+    );
     expect(StyleSheet.flatten(screen.getByTestId('fixture-status-fixture-21-next').props.style)).toEqual(
       expect.objectContaining({
         flexShrink: 0,

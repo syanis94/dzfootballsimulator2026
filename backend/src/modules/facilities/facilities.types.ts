@@ -1,6 +1,13 @@
 import type { Prisma } from '@prisma/client';
 
-import type { FacilityType, FacilityView } from './facilities-engine.js';
+import type { ClubBoostType, FacilityBoostBalanceView, FacilityType, FacilityView } from './facilities-engine.js';
+
+export type BoostBalanceRecord = {
+  balance: number;
+  lastGeneratedAt: Date | null;
+  pending: number;
+  type: ClubBoostType;
+};
 
 export type FacilityRecord = {
   level: number;
@@ -8,6 +15,7 @@ export type FacilityRecord = {
 };
 
 export type FacilitiesClubRecord = {
+  boostBalances: BoostBalanceRecord[];
   budgetMinor: number;
   facilities: FacilityRecord[];
   id: string;
@@ -17,6 +25,7 @@ export type FacilitiesClubRecord = {
 };
 
 export type FacilitiesOffice = {
+  boostBalances: FacilityBoostBalanceView[];
   budgetMinor: number;
   club: {
     id: string;
@@ -27,8 +36,18 @@ export type FacilitiesOffice = {
 };
 
 export type FacilitiesRepository = {
+  claimBoostBalance: (clubId: string, type: ClubBoostType) => Promise<void>;
   ensureDefaultFacilities: (clubId: string) => Promise<void>;
+  ensureDefaultBoostBalances: (clubId: string) => Promise<void>;
   findClubByOwnerId: (userId: string) => Promise<FacilitiesClubRecord | null>;
+  incrementPendingBoosts: (
+    clubId: string,
+    input: Array<{
+      amount: number;
+      generatedAt: Date;
+      type: ClubBoostType;
+    }>,
+  ) => Promise<void>;
   upgradeFacility: (
     club: FacilitiesClubRecord,
     input: {

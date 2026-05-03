@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
 import {
   Bell,
@@ -15,15 +15,26 @@ import {
   Wrench,
 } from 'lucide-react-native';
 import { ActivityIndicator, Image, ImageBackground, Pressable, StyleSheet, View } from 'react-native';
+import type { ImageSourcePropType } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getMyClub, type Club } from '@/features/clubs/api/clubs-api';
-import { getMyClubFacilities, type FacilitiesOffice, type FacilityType } from '@/features/facilities/api/facilities-api';
+import {
+  claimGeneratedBoost,
+  getMyClubFacilities,
+  type FacilitiesOffice,
+  type FacilityBoostType,
+  type FacilityType,
+} from '@/features/facilities/api/facilities-api';
 import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../assets/backgroundnologo.png');
 const managerOfficeImage = require('../../../assets/images/manager-office.png');
+const boostAttributeImage = require('../../../assets/images/boosts/boost-attribute.png');
+const boostCareImage = require('../../../assets/images/boosts/boost-care.png');
+const boostFatigueImage = require('../../../assets/images/boosts/boost-fatigue.png');
+const boostMoraleImage = require('../../../assets/images/boosts/boost-morale.png');
 const clubCustomizeRoute = '/club/customize' as Href;
 const managerOfficeRoute = '/club/manager-office' as Href;
 
@@ -31,6 +42,7 @@ type ClubIcon = typeof Trophy;
 type InstallationId = 'academy' | 'infirmary' | 'stadium' | 'training';
 type ClubEconomySummary = Club['economySummary'];
 type FacilityView = FacilitiesOffice['facilities'][number];
+type FacilityBoostBalance = FacilitiesOffice['boostBalances'][number];
 
 type InstallationStatData = {
   id: string;
@@ -68,12 +80,20 @@ const facilityPresentationByType: Record<FacilityType, { icon: ClubIcon; id: Ins
   },
 };
 
+const boostImageByType: Record<FacilityBoostType, ImageSourcePropType> = {
+  ATTRIBUTE: boostAttributeImage,
+  CARE: boostCareImage,
+  FATIGUE: boostFatigueImage,
+  MORALE: boostMoraleImage,
+};
+
 function installationRoute(id: InstallationId) {
   return `/club/installations/${id}` as Href;
 }
 
 export default function ClubTabScreen() {
   const scale = useGameScale();
+  const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({
     queryFn: getMyClub,
     queryKey: ['my-club'],
@@ -89,9 +109,18 @@ export default function ClubTabScreen() {
     queryFn: getMyClubFacilities,
     queryKey: ['my-club-facilities'],
   });
+  const claimBoostMutation = useMutation({
+    mutationFn: claimGeneratedBoost,
+    onSuccess: (response) => {
+      queryClient.setQueryData(['my-club-facilities'], response);
+    },
+  });
   const facilitiesOffice = facilitiesData?.facilities;
-  const installationButtons = buildInstallationButtons(facilitiesOffice?.facilities ?? [], economy);
-  const facilitiesProgress = calculateFacilitiesProgress(facilitiesOffice);
+  const displayedFacilities = facilitiesOffice?.facilities.length
+    ? facilitiesOffice.facilities
+    : buildFallbackFacilities(economy);
+  const installationButtons = buildInstallationButtons(displayedFacilities, economy);
+  const facilitiesProgress = calculateFacilitiesProgress(displayedFacilities);
   const isScreenLoading = isLoading || (Boolean(club) && isFacilitiesLoading);
 
   return (
@@ -127,6 +156,13 @@ export default function ClubTabScreen() {
                 <AppText style={[styles.sectionHint, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>Niveaux, revenus et ressources générées.</AppText>
               </View>
 
+              <GeneratedBoostsBar
+                boosts={facilitiesOffice?.boostBalances ?? []}
+                isClaiming={claimBoostMutation.isPending}
+                onClaim={(type) => claimBoostMutation.mutate(type)}
+                scale={scale}
+              />
+
               <View testID="club-installation-buttons" style={[styles.buttonGrid, { gap: scale.s(7) }]}>
                 <ManagerOfficeGridCard key="manager-office" scale={scale} testID="club-manager-office-grid-card" />
                 {installationButtons.map((installation) => (
@@ -158,6 +194,64 @@ function buildInstallationButtons(facilities: FacilityView[], economy: ClubEcono
       };
     });
 }
+
+function buildFallbackFacilities(economy: ClubEconomySummary): FacilityView[] {
+  return [
+    {
+      canUpgrade: false,
+      category: 'STADIUM',
+      description: 'Capacité, billetterie et coût d’entretien du stade.',
+      effectLabel: `${formatNumber(economy?.stadiumCapacity ?? 1_500)} places`,
+      label: 'Stade',
+      level: 1,
+      maxLevel: 10,
+      nextEffectLabel: null,
+      sortOrder: 1,
+      type: 'STADIUM',
+      upgradeCostMinor: null,
+    },
+    {
+      canUpgrade: false,
+      category: 'MEDICAL',
+      description: 'Récupération, fatigue et gestion des blessures.',
+      effectLabel: 'Récupération de base',
+      label: 'Infirmerie',
+      level: 1,
+      maxLevel: 10,
+      nextEffectLabel: null,
+      sortOrder: 2,
+      type: 'INFIRMARY',
+      upgradeCostMinor: null,
+    },
+    {
+      canUpgrade: false,
+      category: 'YOUTH',
+      description: 'Développement des jeunes et potentiel futur.',
+      effectLabel: 'Formation locale',
+      label: 'Centre de formation',
+      level: 1,
+      maxLevel: 10,
+      nextEffectLabel: null,
+      sortOrder: 3,
+      type: 'ACADEMY',
+      upgradeCostMinor: null,
+    },
+    {
+      canUpgrade: false,
+      category: 'SPORTING',
+      description: 'Progression quotidienne, forme et travail tactique.',
+      effectLabel: 'Entraînement de base',
+      label: "Centre d'entraînement",
+      level: 1,
+      maxLevel: 10,
+      nextEffectLabel: null,
+      sortOrder: 4,
+      type: 'TRAINING_CENTER',
+      upgradeCostMinor: null,
+    },
+  ];
+}
+
 
 function buildInstallationMetric(facility: FacilityView, economy: ClubEconomySummary) {
   switch (facility.type) {
@@ -210,7 +304,7 @@ function buildInstallationStats(facility: FacilityView, economy: ClubEconomySumm
     }
     case 'INFIRMARY': {
       const recoverySpeed = calculateRecoverySpeed(facility.level);
-      const careCredits = Math.max(1, facility.level);
+      const boostsPerDay = calculateBoostsPerDay(facility.level);
 
       return [
         upgradeStat,
@@ -221,17 +315,23 @@ function buildInstallationStats(facility: FacilityView, economy: ClubEconomySumm
           value: `${recoverySpeed}%`,
         },
         {
-          id: 'care-credits',
-          label: 'Crédits soins/jour',
+          id: 'care-boosts',
+          label: 'Boost soins/jour',
           progress: calculateLevelProgress(facility),
-          value: `${careCredits} jours`,
+          value: `+${boostsPerDay}`,
+        },
+        {
+          id: 'fatigue-boosts',
+          label: 'Boost fatigue/jour',
+          progress: calculateLevelProgress(facility),
+          value: `+${boostsPerDay}`,
         },
       ];
     }
     case 'ACADEMY': {
       const quality = calculateAcademyQuality(facility.level);
       const potential = calculateAcademyPotential(facility.level);
-      const recruitmentTokens = Math.max(1, Math.ceil(facility.level / 2));
+      const moraleBoosts = calculateBoostsPerDay(facility.level);
 
       return [
         upgradeStat,
@@ -248,16 +348,16 @@ function buildInstallationStats(facility: FacilityView, economy: ClubEconomySumm
           value: `${potential}%`,
         },
         {
-          id: 'recruitment-tokens',
-          label: 'Jetons recrutement/jour',
+          id: 'morale-boosts',
+          label: 'Boost moral/jour',
           progress: calculateLevelProgress(facility),
-          value: `+${recruitmentTokens}`,
+          value: `+${moraleBoosts}`,
         },
       ];
     }
     case 'TRAINING_CENTER': {
       const trainingQuality = calculateTrainingQuality(facility.level);
-      const attributeBoost = Math.max(1, facility.level);
+      const attributeBoost = calculateBoostsPerDay(facility.level);
       const physicalRecovery = calculatePhysicalRecovery(facility.level);
 
       return [
@@ -269,24 +369,23 @@ function buildInstallationStats(facility: FacilityView, economy: ClubEconomySumm
           value: `${trainingQuality}%`,
         },
         {
-          id: 'attribute-boosts',
-          label: 'Boosts attribut/jour',
-          progress: calculateLevelProgress(facility),
-          value: `+${attributeBoost}%`,
-        },
-        {
           id: 'physical-recovery',
           label: 'Récupération physique',
           progress: physicalRecovery,
           value: `${physicalRecovery}%`,
+        },
+                {
+          id: 'attribute-boosts',
+          label: 'Boost attribut/jour',
+          progress: calculateLevelProgress(facility),
+          value: `+${attributeBoost}`,
         },
       ];
     }
   }
 }
 
-function calculateFacilitiesProgress(facilitiesOffice: FacilitiesOffice | undefined) {
-  const facilities = facilitiesOffice?.facilities ?? [];
+function calculateFacilitiesProgress(facilities: FacilityView[]) {
   if (facilities.length === 0) {
     return 0;
   }
@@ -301,6 +400,10 @@ function calculateLevelProgress(facility: Pick<FacilityView, 'level' | 'maxLevel
   }
 
   return boundedPercent((facility.level / facility.maxLevel) * 100);
+}
+
+function calculateBoostsPerDay(level: number) {
+  return Math.max(1, Math.min(10, Math.round(level)));
 }
 
 function calculateRecoverySpeed(level: number) {
@@ -351,6 +454,82 @@ function boundedPercent(value: number) {
 function formatStarRating(progress: number) {
   const filledStars = Math.max(0, Math.min(5, Math.round(progress / 20)));
   return `${'★'.repeat(filledStars)}${'☆'.repeat(5 - filledStars)}`;
+}
+
+function GeneratedBoostsBar({
+  boosts,
+  isClaiming,
+  onClaim,
+  scale,
+}: {
+  boosts: FacilityBoostBalance[];
+  isClaiming: boolean;
+  onClaim: (type: FacilityBoostType) => void;
+  scale: GameScale;
+}) {
+  const generatedBoosts = boosts.filter((boost) => boost.pending > 0);
+
+  if (generatedBoosts.length === 0) {
+    return null;
+  }
+
+  return (
+    <View testID="club-generated-boosts" style={[styles.generatedBoostsBar, { gap: scale.s(6), minHeight: scale.s(28), padding: scale.s(5) }]}>
+      <AppText numberOfLines={1} style={[styles.generatedBoostsTitle, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        Boosts générés
+      </AppText>
+      <View style={[styles.generatedBoostsList, { gap: scale.s(5) }]}>
+        {generatedBoosts.map((boost) => (
+          <GeneratedBoostButton
+            boost={boost}
+            disabled={isClaiming}
+            key={boost.type}
+            onClaim={onClaim}
+            scale={scale}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function GeneratedBoostButton({
+  boost,
+  disabled,
+  onClaim,
+  scale,
+}: {
+  boost: FacilityBoostBalance;
+  disabled: boolean;
+  onClaim: (type: FacilityBoostType) => void;
+  scale: GameScale;
+}) {
+  const image = boostImageByType[boost.type];
+
+  return (
+    <Pressable
+      accessibilityLabel={`Récupérer ${boost.label} +${boost.pending}`}
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={() => onClaim(boost.type)}
+      style={({ pressed }) => [
+        styles.generatedBoostButton,
+        { minHeight: scale.s(23), paddingHorizontal: scale.s(7) },
+        pressed && styles.pressedSoft,
+        disabled && styles.disabled,
+      ]}>
+      <Image
+        resizeMode="contain"
+        source={image}
+        style={[styles.generatedBoostIconImage, { height: scale.s(15), width: scale.s(15) }]}
+        testID={`club-generated-boost-icon-${boost.type}`}
+      />
+      <AppText numberOfLines={1} style={[styles.generatedBoostLabel, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        {boost.label}
+      </AppText>
+      <AppText style={[styles.generatedBoostValue, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>+{boost.pending}</AppText>
+    </Pressable>
+  );
 }
 
 function BrandTitle({ scale }: { scale: GameScale }) {
@@ -626,6 +805,14 @@ const styles = StyleSheet.create({
   crest: { alignItems: 'center', backgroundColor: 'rgba(4,28,50,0.9)', borderColor: '#DE9A34', borderRadius: 8, borderWidth: 1.5, justifyContent: 'center' },
   crestBottom: { color: '#5DB4FF', fontWeight: '900', marginTop: -1 },
   crestTop: { color: '#FFFFFF', fontWeight: '900', textTransform: 'uppercase' },
+  disabled: { opacity: 0.48 },
+  generatedBoostButton: { alignItems: 'center', backgroundColor: 'rgba(3,18,30,0.78)', borderColor: 'rgba(153,230,0,0.48)', borderRadius: 6, borderWidth: 1, flex: 1, flexDirection: 'row', gap: 4, minWidth: 0 },
+  generatedBoostIconImage: { borderRadius: 4 },
+  generatedBoostLabel: { color: '#EAF3FF', flex: 1, fontWeight: '900' },
+  generatedBoostsBar: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: 'rgba(4,20,34,0.86)', borderColor: 'rgba(145,185,225,0.32)', borderRadius: 8, borderWidth: 1, flexDirection: 'row', flexShrink: 0 },
+  generatedBoostsList: { flex: 1, flexDirection: 'row', minWidth: 0 },
+  generatedBoostsTitle: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
+  generatedBoostValue: { color: '#99E600', fontWeight: '900' },
   greenText: { color: '#99E600', fontWeight: '900' },
   improveButton: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: '#99E600', borderColor: 'rgba(226,255,189,0.7)', borderRadius: 6, borderWidth: 1, flexDirection: 'row', gap: 5, justifyContent: 'center' },
   improveButtonText: { color: '#0A2408', fontWeight: '900', textTransform: 'uppercase' },

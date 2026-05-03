@@ -281,6 +281,7 @@ model Club {
   newsArticles  LeagueNewsArticle[]
   financeTransactions FinanceTransaction[]
   facilities    ClubFacility[]
+  boostBalances ClubBoostBalance[]
 
   @@index([wilaya])
   @@index([wilayaId])
@@ -297,6 +298,21 @@ model ClubFacility {
   level     Int              @default(1)
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
+
+  @@unique([clubId, type])
+  @@index([clubId])
+}
+
+model ClubBoostBalance {
+  id              String   @id @default(cuid())
+  clubId          String
+  club            Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  type            String
+  balance         Int      @default(0)
+  pending         Int      @default(0)
+  lastGeneratedAt DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@unique([clubId, type])
   @@index([clubId])

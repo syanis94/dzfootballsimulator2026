@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { Children, type PropsWithChildren } from 'react';
 import * as ReactNative from 'react-native';
 
 import { getMyClub } from '@/features/clubs/api/clubs-api';
-import { getMyClubFacilities } from '@/features/facilities/api/facilities-api';
+import { claimGeneratedBoost, getMyClubFacilities } from '@/features/facilities/api/facilities-api';
 
 import ClubTabScreen from '../../../app/(tabs)/club';
 
@@ -20,12 +20,16 @@ jest.mock('@/features/clubs/api/clubs-api', () => ({
 }));
 
 jest.mock('@/features/facilities/api/facilities-api', () => ({
+  claimGeneratedBoost: jest.fn(),
   getMyClubFacilities: jest.fn(),
 }));
 
 function TestProviders({ children }: PropsWithChildren) {
   const queryClient = new QueryClient({
     defaultOptions: {
+      mutations: {
+        gcTime: 0,
+      },
       queries: {
         gcTime: Infinity,
         retry: false,
@@ -79,6 +83,36 @@ describe('ClubTabScreen', () => {
     });
     jest.mocked(getMyClubFacilities).mockResolvedValue({
       facilities: {
+        boostBalances: [
+          {
+            balance: 4,
+            dailyAmount: 5,
+            label: 'Boost attribut',
+            pending: 5,
+            type: 'ATTRIBUTE',
+          },
+          {
+            balance: 2,
+            dailyAmount: 3,
+            label: 'Boost soins',
+            pending: 3,
+            type: 'CARE',
+          },
+          {
+            balance: 1,
+            dailyAmount: 3,
+            label: 'Boost fatigue',
+            pending: 3,
+            type: 'FATIGUE',
+          },
+          {
+            balance: 6,
+            dailyAmount: 6,
+            label: 'Boost moral',
+            pending: 6,
+            type: 'MORALE',
+          },
+        ],
         budgetMinor: 42_500_000,
         club: {
           id: 'club-1',
@@ -141,6 +175,26 @@ describe('ClubTabScreen', () => {
         maintenanceMinor: 1_250_000,
       },
     });
+    jest.mocked(claimGeneratedBoost).mockResolvedValue({
+      facilities: {
+        boostBalances: [
+          {
+            balance: 7,
+            dailyAmount: 3,
+            label: 'Boost soins',
+            pending: 0,
+            type: 'CARE',
+          },
+        ],
+        budgetMinor: 42_500_000,
+        club: {
+          id: 'club-1',
+          name: 'Bejaia FC',
+        },
+        facilities: [],
+        maintenanceMinor: 1_250_000,
+      },
+    });
   });
 
   it('renders a readable installation button grid without facility photos', async () => {
@@ -170,6 +224,19 @@ describe('ClubTabScreen', () => {
     expect(screen.queryByTestId('club-facility-photo')).toBeNull();
   });
 
+  it('keeps installation cards visible when facilities data cannot load yet', async () => {
+    jest.mocked(getMyClubFacilities).mockRejectedValueOnce(new Error('Facilities unavailable'));
+
+    render(<ClubTabScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Bureau de manager')).toBeTruthy();
+    expect(await screen.findByText('Stade')).toBeTruthy();
+    expect(screen.getByText('Infirmerie')).toBeTruthy();
+    expect(screen.getByText('Centre de formation')).toBeTruthy();
+    expect(screen.getByText("Centre d'entraînement")).toBeTruthy();
+    expect(screen.getAllByText('Améliorer')).toHaveLength(4);
+  });
+
   it('shows facility stat graphs inside each installation card', async () => {
     render(<ClubTabScreen />, { wrapper: TestProviders });
 
@@ -182,29 +249,55 @@ describe('ClubTabScreen', () => {
     expect(screen.getByText('Tarif billet championnat')).toBeTruthy();
     expect(screen.getByText('Tarif billet coupe')).toBeTruthy();
     expect(screen.getByText('Vitesse récupération')).toBeTruthy();
-    expect(screen.getByText('Crédits soins/jour')).toBeTruthy();
-    expect(screen.getByText('5 jours')).toBeTruthy();
+    expect(screen.getByText('Boost soins/jour')).toBeTruthy();
+    expect(screen.getByText('Boost fatigue/jour')).toBeTruthy();
+    expect(screen.getAllByText('+5').length).toBeGreaterThan(0);
     expect(screen.queryByText('Joueurs créés/saison')).toBeNull();
     expect(screen.getByText('Qualité joueurs')).toBeTruthy();
     expect(screen.getByText('Potentiel joueurs')).toBeTruthy();
-    expect(screen.getByText('Jetons recrutement/jour')).toBeTruthy();
-    expect(screen.getByText('+3')).toBeTruthy();
+    expect(screen.getByText('Boost moral/jour')).toBeTruthy();
+    expect(screen.queryByText('Jetons recrutement/jour')).toBeNull();
+    expect(screen.getAllByText('+6').length).toBeGreaterThan(0);
     expect(screen.getByText("Qualité d'entraînement")).toBeTruthy();
-    expect(screen.getByText('Boosts attribut/jour')).toBeTruthy();
+    expect(screen.getByText('Boost attribut/jour')).toBeTruthy();
     expect(screen.getByText('Récupération physique')).toBeTruthy();
-    expect(screen.getByText('+7%')).toBeTruthy();
+    expect(screen.getByText('+7')).toBeTruthy();
     expect(screen.queryByText('Joueurs max/session')).toBeNull();
     expect(screen.getByTestId('club-installation-stat-bar-stadium-capacity')).toBeTruthy();
-    expect(screen.getByTestId('club-installation-stat-bar-infirmary-care-credits')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-infirmary-care-boosts')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-infirmary-fatigue-boosts')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stat-bar-infirmary-upgrade')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stat-bar-academy-upgrade')).toBeTruthy();
-    expect(screen.getByTestId('club-installation-stat-bar-academy-recruitment-tokens')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-academy-morale-boosts')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stat-bar-training-upgrade')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stat-bar-training-attribute-boosts')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stats-stadium-first-upgrade')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stats-infirmary-first-upgrade')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stats-academy-first-upgrade')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stats-training-first-upgrade')).toBeTruthy();
+  });
+
+  it('shows generated boosts at the top and claims them into the home balance', async () => {
+    render(<ClubTabScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByTestId('club-generated-boosts')).toBeTruthy();
+    expect(screen.getByText('Boost attribut')).toBeTruthy();
+    expect(screen.getAllByText('+5').length).toBeGreaterThan(0);
+    expect(screen.getByText('Boost soins')).toBeTruthy();
+    expect(screen.getAllByText('+3').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Boost fatigue')).toBeTruthy();
+    expect(screen.getByText('Boost moral')).toBeTruthy();
+    expect(screen.getByTestId('club-generated-boost-icon-ATTRIBUTE').props.source).toBeTruthy();
+    expect(screen.getByTestId('club-generated-boost-icon-CARE').props.source).toBeTruthy();
+    expect(screen.getByTestId('club-generated-boost-icon-FATIGUE').props.source).toBeTruthy();
+    expect(screen.getByTestId('club-generated-boost-icon-MORALE').props.source).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Récupérer Boost soins +3' }));
+
+    await waitFor(() => {
+      expect(claimGeneratedBoost).toHaveBeenCalled();
+    });
+    expect(jest.mocked(claimGeneratedBoost).mock.calls[0][0]).toBe('CARE');
   });
 
   it('places the manager office first in the grid with a professional image', async () => {

@@ -2,11 +2,17 @@ import type { Prisma } from '@prisma/client';
 
 import { AppError } from '../../http/app-error.js';
 import {
+  BOOST_TYPES,
   FACILITY_MAX_LEVEL,
   FACILITY_TYPES,
+  buildBoostBalanceViews,
+  buildFacilityBoostDailyAmounts,
   buildFacilityView,
+  calculateCappedBoostGeneration,
   calculateFacilityUpgrade,
+  countElapsedGenerationDays,
   getFacilityDefinition,
+  type ClubBoostType,
   type FacilityType,
 } from './facilities-engine.js';
 import type {
@@ -18,9 +24,20 @@ import type {
 export class FacilitiesService {
   constructor(private readonly repository: FacilitiesRepository) {}
 
-  async getMyClubFacilities(userId: string): Promise<FacilitiesOffice> {
+  async getMyClubFacilities(userId: string, now = new Date()): Promise<FacilitiesOffice> {
     const club = await this.findClubOrThrow(userId);
-    return buildFacilitiesOffice(club);
+    await this.generatePendingBoosts(club, now);
+    const refreshedClub = await this.findClubOrThrow(userId);
+
+    return buildFacilitiesOffice(refreshedClub);
+  }
+
+  async claimGeneratedBoost(userId: string, type: ClubBoostType, now = new Date()): Promise<FacilitiesOffice> {
+    const club = await this.findClubOrThrow(userId);
+    await this.generatePendingBoosts(club, now);
+    await this.repository.claimBoostBalance(club.id, type);
+
+    return this.getMyClubFacilities(userId, now);
   }
 
   async upgradeFacility(userId: string, type: FacilityType) {
@@ -57,8 +74,9 @@ export class FacilitiesService {
       throw new AppError('Aucun club trouvé pour gérer les installations.', 404, 'CLUB_NOT_FOUND');
     }
 
-    if (initialClub.facilities.length < FACILITY_TYPES.length) {
+    if (initialClub.facilities.length < FACILITY_TYPES.length || initialClub.boostBalances.length < BOOST_TYPES.length) {
       await this.repository.ensureDefaultFacilities(initialClub.id);
+      await this.repository.ensureDefaultBoostBalances(initialClub.id);
       const refreshedClub = await this.repository.findClubByOwnerId(userId);
       if (refreshedClub) {
         return refreshedClub;
@@ -67,10 +85,46 @@ export class FacilitiesService {
 
     return initialClub;
   }
+
+  private async generatePendingBoosts(club: FacilitiesClubRecord, now: Date) {
+    const levelsByType = new Map(club.facilities.map((facility) => [facility.type, facility.level]));
+    const dailyAmounts = buildFacilityBoostDailyAmounts(levelsByType);
+    const balancesByType = new Map(club.boostBalances.map((balance) => [balance.type, balance]));
+    const updates = BOOST_TYPES.flatMap((type) => {
+      const dailyAmount = dailyAmounts[type];
+      if (dailyAmount <= 0) {
+        return [];
+      }
+
+      const currentBalance = balancesByType.get(type);
+      const elapsedDays = countElapsedGenerationDays(currentBalance?.lastGeneratedAt ?? null, now);
+      const generation = calculateCappedBoostGeneration({
+        dailyAmount,
+        elapsedDays,
+        pending: currentBalance?.pending ?? 0,
+      });
+      if (!generation.shouldMarkGenerated) {
+        return [];
+      }
+
+      return [
+        {
+          amount: generation.amount,
+          generatedAt: now,
+          type,
+        },
+      ];
+    });
+
+    if (updates.length > 0) {
+      await this.repository.incrementPendingBoosts(club.id, updates);
+    }
+  }
 }
 
 export function buildFacilitiesOffice(club: FacilitiesClubRecord): FacilitiesOffice {
   const levelsByType = new Map(club.facilities.map((facility) => [facility.type, facility.level]));
+  const dailyAmounts = buildFacilityBoostDailyAmounts(levelsByType);
   const facilities = FACILITY_TYPES
     .map((type) =>
       buildFacilityView({
@@ -82,6 +136,10 @@ export function buildFacilitiesOffice(club: FacilitiesClubRecord): FacilitiesOff
     .sort((left, right) => left.sortOrder - right.sortOrder);
 
   return {
+    boostBalances: buildBoostBalanceViews({
+      balances: club.boostBalances,
+      dailyAmounts,
+    }),
     budgetMinor: club.budgetMinor,
     club: {
       id: club.id,

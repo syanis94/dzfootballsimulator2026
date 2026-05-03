@@ -1,9 +1,12 @@
 import type { Prisma } from '@prisma/client';
 
 export const FACILITY_TYPES = ['STADIUM', 'INFIRMARY', 'TRAINING_CENTER', 'ACADEMY'] as const;
+export const BOOST_TYPES = ['ATTRIBUTE', 'CARE', 'FATIGUE', 'MORALE'] as const;
 export const FACILITY_MAX_LEVEL = 10;
+export const BOOST_PENDING_CAP = 10;
 
 export type FacilityType = typeof FACILITY_TYPES[number];
+export type ClubBoostType = typeof BOOST_TYPES[number];
 export type FacilityCategory = 'MEDICAL' | 'STADIUM' | 'SPORTING' | 'YOUTH';
 
 export type FacilityDefinition = {
@@ -29,6 +32,14 @@ export type FacilityView = {
   sortOrder: number;
   type: FacilityType;
   upgradeCostMinor: number | null;
+};
+
+export type FacilityBoostBalanceView = {
+  balance: number;
+  dailyAmount: number;
+  label: string;
+  pending: number;
+  type: ClubBoostType;
 };
 
 export const FACILITY_DEFINITIONS: Record<FacilityType, FacilityDefinition> = {
@@ -125,6 +136,89 @@ export function calculateUpgradeCost(type: FacilityType, level: number) {
 
   const definition = getFacilityDefinition(type);
   return roundToNearest(definition.baseUpgradeCostMinor * (definition.upgradeGrowth ** (level - 1)), 10_000);
+}
+
+export function buildFacilityBoostDailyAmounts(levelsByType: Map<FacilityType, number>): Record<ClubBoostType, number> {
+  const infirmaryLevel = getLinearLevelAmount(levelsByType.get('INFIRMARY'));
+  const trainingLevel = getLinearLevelAmount(levelsByType.get('TRAINING_CENTER'));
+  const academyLevel = getLinearLevelAmount(levelsByType.get('ACADEMY'));
+
+  return {
+    ATTRIBUTE: trainingLevel,
+    CARE: infirmaryLevel,
+    FATIGUE: infirmaryLevel,
+    MORALE: academyLevel,
+  };
+}
+
+export function calculateCappedBoostGeneration(input: {
+  dailyAmount: number;
+  elapsedDays: number;
+  pending: number;
+}) {
+  if (input.dailyAmount <= 0 || input.elapsedDays <= 0) {
+    return {
+      amount: 0,
+      shouldMarkGenerated: false,
+    };
+  }
+
+  return {
+    amount: Math.max(0, Math.min(input.elapsedDays * input.dailyAmount, BOOST_PENDING_CAP - input.pending)),
+    shouldMarkGenerated: true,
+  };
+}
+
+export function buildBoostBalanceViews(input: {
+  balances: Array<{
+    balance: number;
+    pending: number;
+    type: ClubBoostType;
+  }>;
+  dailyAmounts: Record<ClubBoostType, number>;
+}): FacilityBoostBalanceView[] {
+  const balanceByType = new Map(input.balances.map((balance) => [balance.type, balance]));
+
+  return BOOST_TYPES.map((type) => {
+    const balance = balanceByType.get(type);
+
+    return {
+      balance: balance?.balance ?? 0,
+      dailyAmount: input.dailyAmounts[type],
+      label: getBoostLabel(type),
+      pending: balance?.pending ?? 0,
+      type,
+    };
+  });
+}
+
+export function countElapsedGenerationDays(lastGeneratedAt: Date | null, now: Date) {
+  if (!lastGeneratedAt) {
+    return 1;
+  }
+
+  return Math.max(0, getUtcDayIndex(now) - getUtcDayIndex(lastGeneratedAt));
+}
+
+function getBoostLabel(type: ClubBoostType) {
+  switch (type) {
+    case 'ATTRIBUTE':
+      return 'Boost attribut';
+    case 'CARE':
+      return 'Boost soins';
+    case 'FATIGUE':
+      return 'Boost fatigue';
+    case 'MORALE':
+      return 'Boost moral';
+  }
+}
+
+function getLinearLevelAmount(level: number | undefined) {
+  return Math.max(1, Math.min(FACILITY_MAX_LEVEL, Math.round(level ?? 1)));
+}
+
+function getUtcDayIndex(date: Date) {
+  return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 86_400_000);
 }
 
 function getStadiumCapacity(level: number) {

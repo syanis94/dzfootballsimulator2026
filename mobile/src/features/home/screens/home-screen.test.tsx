@@ -8,9 +8,10 @@ import { StyleSheet } from 'react-native';
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { getMySeason } from '@/features/competitions/api/competitions-api';
+import { getMyClubFacilities } from '@/features/facilities/api/facilities-api';
 import { simulateNextMatch } from '@/features/matches/api/matches-api';
 import { getMyDivisionNews, type LeagueNewsArticle } from '@/features/news/api/news-api';
-import { useFixtureUpdatesSocket, useLeagueNewsSocket } from '@/features/news/api/news-realtime';
+import { useLeagueNewsSocket } from '@/features/news/api/news-realtime';
 import { getMyTactic } from '@/features/tactics/api/tactics-api';
 import { GAME_TAB_BAR_RESERVED_SPACE } from '@/shared/navigation/tab-bar-metrics';
 
@@ -35,6 +36,10 @@ jest.mock('@/features/clubs/api/clubs-api', () => ({
 
 jest.mock('@/features/competitions/api/competitions-api', () => ({
   getMySeason: jest.fn(),
+}));
+
+jest.mock('@/features/facilities/api/facilities-api', () => ({
+  getMyClubFacilities: jest.fn(),
 }));
 
 jest.mock('@/features/matches/api/matches-api', () => ({
@@ -282,6 +287,47 @@ describe('HomeScreen', () => {
     jest.mocked(getMyDivisionNews).mockResolvedValue({
       articles: newsArticles,
     });
+    jest.mocked(getMyClubFacilities).mockResolvedValue({
+      facilities: {
+        boostBalances: [
+          {
+            balance: 8,
+            dailyAmount: 4,
+            label: 'Boost moral',
+            pending: 0,
+            type: 'MORALE',
+          },
+          {
+            balance: 5,
+            dailyAmount: 5,
+            label: 'Boost attribut',
+            pending: 0,
+            type: 'ATTRIBUTE',
+          },
+          {
+            balance: 6,
+            dailyAmount: 3,
+            label: 'Boost fatigue',
+            pending: 2,
+            type: 'FATIGUE',
+          },
+          {
+            balance: 4,
+            dailyAmount: 3,
+            label: 'Boost soins',
+            pending: 1,
+            type: 'CARE',
+          },
+        ],
+        budgetMinor: 42_500_000,
+        club: {
+          id: 'club-1',
+          name: 'DZ United',
+        },
+        facilities: [],
+        maintenanceMinor: 1_250_000,
+      },
+    });
   });
 
   afterEach(() => {
@@ -342,6 +388,15 @@ describe('HomeScreen', () => {
     expect(screen.queryByText('Résumé effectif')).toBeNull();
     expect(await screen.findByText('Note XI')).toBeTruthy();
     expect(await screen.findByText('77')).toBeTruthy();
+    expect(await screen.findByTestId('home-boost-balances')).toBeTruthy();
+    expect(screen.getByLabelText('Boost moral: 8')).toBeTruthy();
+    expect(screen.getByLabelText('Boost attribut: 5')).toBeTruthy();
+    expect(screen.getByLabelText('Boost fatigue: 6')).toBeTruthy();
+    expect(screen.getByLabelText('Boost soins: 4')).toBeTruthy();
+    expect(screen.getByTestId('home-boost-icon-MORALE').props.source).toBeTruthy();
+    expect(screen.getByTestId('home-boost-icon-ATTRIBUTE').props.source).toBeTruthy();
+    expect(screen.getByTestId('home-boost-icon-FATIGUE').props.source).toBeTruthy();
+    expect(screen.getByTestId('home-boost-icon-CARE').props.source).toBeTruthy();
     expect(screen.getByText(/Saison 2026/)).toBeTruthy();
     expect(screen.getAllByText('Ligue Wilaya Alger — Groupe 1').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Journée/).length).toBeGreaterThan(0);
@@ -385,6 +440,37 @@ describe('HomeScreen', () => {
 
     expect(router.push).toHaveBeenCalledWith('/match');
     expect(simulateNextMatch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the home next match on the manager club unplayed matchday', async () => {
+    jest.mocked(getMySeason).mockResolvedValueOnce({
+      currentMatchday: 1,
+      division: {
+        clubCount: 14,
+        code: 'wilaya-16-season-2026-g1',
+        id: 'division-1',
+        level: 'WILAYA',
+        name: 'Ligue Wilaya Alger — Groupe 1',
+        regionName: 'Nord-Centre',
+        sector: 'NORD',
+        wilayaName: 'Alger',
+      },
+      nextMatch: teamScheduledMatches[1],
+      recentForm: [],
+      scheduledMatches: teamScheduledMatches.slice(0, 2),
+      season: {
+        code: 'season-2026',
+        id: 'season-1',
+        name: 'Saison 2026',
+      },
+      standings,
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByRole('button', { name: 'Ouvrir fiche match DZ United - Club 2' })).toBeTruthy();
+    expect(screen.getAllByText('Journée 1').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Ouvrir fiche match Club 3 - DZ United' })).toBeNull();
   });
 
   it('keeps home calendar breaks unique when a full league calendar is passed', () => {

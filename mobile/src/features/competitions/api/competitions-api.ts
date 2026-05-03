@@ -77,7 +77,7 @@ const scheduledMatchSchema = z.object({
     away: teamStatsSchema,
     home: teamStatsSchema,
   }).nullable().optional().default(null),
-  status: z.enum(['PLAYED', 'SCHEDULED']).optional().default('SCHEDULED'),
+  status: z.enum(['PLAYED', 'POSTPONED', 'SCHEDULED']).optional().default('SCHEDULED'),
   substitutions: z.array(substitutionSchema).optional().default([]),
   summaryEvents: z.array(matchSummaryEventSchema).optional().default([]),
 });

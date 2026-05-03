@@ -3,8 +3,11 @@ import { describe, it } from 'node:test';
 
 import {
   FACILITY_TYPES,
+  buildFacilityBoostDailyAmounts,
   buildFacilityView,
+  calculateCappedBoostGeneration,
   calculateFacilityUpgrade,
+  countElapsedGenerationDays,
   getFacilityDefinition,
 } from '../src/modules/facilities/facilities-engine.js';
 
@@ -56,5 +59,64 @@ describe('facilities engine', () => {
       stadiumMaintenanceCostMinor: 30_000,
     });
     assert.deepEqual(training.applyClubUpdate(3), {});
+  });
+
+  it('generates daily boosts from medical, training and academy levels', () => {
+    const dailyAmounts = buildFacilityBoostDailyAmounts(new Map([
+      ['ACADEMY', 4],
+      ['INFIRMARY', 3],
+      ['STADIUM', 6],
+      ['TRAINING_CENTER', 5],
+    ]));
+
+    assert.deepEqual(dailyAmounts, {
+      ATTRIBUTE: 5,
+      CARE: 3,
+      FATIGUE: 3,
+      MORALE: 4,
+    });
+  });
+
+  it('counts at most one boost generation per calendar day', () => {
+    assert.equal(countElapsedGenerationDays(null, new Date('2026-05-03T10:00:00.000Z')), 1);
+    assert.equal(
+      countElapsedGenerationDays(
+        new Date('2026-05-03T08:00:00.000Z'),
+        new Date('2026-05-03T22:00:00.000Z'),
+      ),
+      0,
+    );
+    assert.equal(
+      countElapsedGenerationDays(
+        new Date('2026-05-01T23:00:00.000Z'),
+        new Date('2026-05-03T08:00:00.000Z'),
+      ),
+      2,
+    );
+  });
+
+  it('caps pending boosts at 10 until the manager claims them', () => {
+    assert.deepEqual(
+      calculateCappedBoostGeneration({
+        dailyAmount: 4,
+        elapsedDays: 3,
+        pending: 8,
+      }),
+      {
+        amount: 2,
+        shouldMarkGenerated: true,
+      },
+    );
+    assert.deepEqual(
+      calculateCappedBoostGeneration({
+        dailyAmount: 4,
+        elapsedDays: 2,
+        pending: 10,
+      }),
+      {
+        amount: 0,
+        shouldMarkGenerated: true,
+      },
+    );
   });
 });
