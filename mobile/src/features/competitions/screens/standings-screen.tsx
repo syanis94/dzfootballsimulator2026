@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
   CalendarDays,
@@ -25,19 +25,25 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import * as ReactNative from 'react-native';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
+import { getMatchLiveStatus, getMatchStatusLabel } from '@/features/matches/match-live-status';
+import { useFixtureUpdatesSocket } from '@/features/news/api/news-realtime';
 import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
 const lastUpdatedLabel = "Aujourd'hui, 09:30";
+const ALGERIA_TIME_ZONE = 'Africa/Algiers';
 
 type Standing = MySeason['standings'][number];
 type ScheduledMatch = MySeason['scheduledMatches'][number];
 type SpotlightPlayer = ScheduledMatch['homeStarters'][number] & { clubId: string };
+type CompetitionTabKey = 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+type CupTabKey = 'assists' | 'bracket' | 'goals' | 'matches' | 'ratings' | 'redCards' | 'yellowCards';
 type StatTone = 'green' | 'yellow' | 'red';
 type StandingsTabKey = 'assists' | 'cards' | 'goals' | 'matches' | 'ratings' | 'table';
 type TimelineEvent = {
@@ -69,6 +75,22 @@ const standingsTabs: { key: StandingsTabKey; label: string }[] = [
   { key: 'cards', label: 'Cartons' },
   { key: 'ratings', label: 'Notes' },
   { key: 'matches', label: 'Rencontres' },
+];
+
+const championshipCompetitionTab = { key: 'CHAMPIONSHIP', label: 'Championnat' } as const;
+const algeriaCupCompetitionTab = { key: 'ALGERIA_CUP', label: "Coupe d'Algérie" } as const;
+const regionalCupCompetitionTab = { key: 'REGIONAL_CUP', label: 'Coupe Régionale' } as const;
+const sectorCupCompetitionTab = { key: 'SECTOR_CUP', label: 'Coupe Sectorielle' } as const;
+const wilayaCupCompetitionTab = { key: 'WILAYA_CUP', label: 'Coupe Wilaya' } as const;
+
+const cupTabs: { key: CupTabKey; label: string }[] = [
+  { key: 'matches', label: 'Rencontres' },
+  { key: 'bracket', label: 'Schéma coupe' },
+  { key: 'goals', label: 'Meilleurs buteurs' },
+  { key: 'assists', label: 'Meilleurs passeurs' },
+  { key: 'yellowCards', label: 'Cartons jaunes' },
+  { key: 'redCards', label: 'Cartons rouges' },
+  { key: 'ratings', label: 'Notes' },
 ];
 
 const fallbackClubNames = [
@@ -122,7 +144,11 @@ function textStyle(scale: GameScale, size: number, extra?: StyleProp<TextStyle>)
 
 export function StandingsScreen() {
   const scale = useGameScale();
+  const queryClient = useQueryClient();
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeTab, setActiveTab] = useState<StandingsTabKey>('table');
+  const [activeCompetition, setActiveCompetition] = useState<CompetitionTabKey>('CHAMPIONSHIP');
+  const [activeCupTab, setActiveCupTab] = useState<CupTabKey>('matches');
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const matchesScrollRef = useRef<ScrollView>(null);
   const matchdayOffsets = useRef<Record<number, number>>({});
@@ -130,21 +156,48 @@ export function StandingsScreen() {
     queryKey: ['my-season'],
     queryFn: getMySeason,
   });
+  const handleFixturesUpdated = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['my-season'] });
+    queryClient.invalidateQueries({ queryKey: ['match-press-conference'] });
+  }, [queryClient]);
+  useFixtureUpdatesSocket(data?.division.id, handleFixturesUpdated);
   const standings = data?.standings.length ? data.standings : fallbackStandings;
   const divisionName = data?.division.name ?? 'Nationale 1';
   const seasonName = data?.season.name ?? 'Saison 2026';
   const matchday = data?.currentMatchday ?? standings[0]?.played ?? 18;
   const leaderCards = buildLeaderCards();
   const matches = data?.scheduledMatches ?? [];
-  const matchGroups = useMemo(() => groupMatchesByMatchday(matches), [matches]);
+  const availableCompetitionTabs = useMemo(
+    () => buildCompetitionTabsForDivision(data?.division.level),
+    [data?.division.level],
+  );
+  const filteredMatches = useMemo(
+    () => matches.filter((match) => match.competitionType === activeCompetition),
+    [activeCompetition, matches],
+  );
+  const matchGroups = useMemo(() => groupMatchesByMatchday(filteredMatches), [filteredMatches]);
   const selectedMatch = matches.find((match) => match.id === selectedMatchId) ?? null;
+  const isCupView = activeCompetition !== 'CHAMPIONSHIP';
+  const shouldAutoScrollMatches = isCupView ? activeCupTab === 'matches' : activeTab === 'matches';
   const activeLeader =
-    activeTab === 'table' || activeTab === 'matches'
+    isCupView || activeTab === 'table' || activeTab === 'matches'
       ? undefined
       : leaderCards.find((card) => card.key === activeTab);
 
   useEffect(() => {
-    if (activeTab !== 'matches' || matchGroups.length === 0) {
+    if (!availableCompetitionTabs.some((tab) => tab.key === activeCompetition)) {
+      setActiveCompetition('CHAMPIONSHIP');
+      setActiveCupTab('matches');
+    }
+  }, [activeCompetition, availableCompetitionTabs]);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(intervalId);
+  }, []);
+
+  useEffect(() => {
+    if (!shouldAutoScrollMatches || matchGroups.length === 0) {
       return;
     }
 
@@ -157,7 +210,7 @@ export function StandingsScreen() {
     }, 80);
 
     return () => clearTimeout(timeoutId);
-  }, [activeTab, matchGroups, matchday, scale]);
+  }, [matchGroups, matchday, scale, shouldAutoScrollMatches]);
 
   return (
     <ImageBackground
@@ -224,18 +277,50 @@ export function StandingsScreen() {
             </HudPanel>
           ) : (
             <View testID="standings-main-grid" style={[styles.mainGrid, { gap: scale.s(5) }]}>
-              <TabBar activeTab={activeTab} onChange={setActiveTab} scale={scale} />
+              <CompetitionTabs
+                activeCompetition={activeCompetition}
+                onChange={(nextCompetition) => {
+                  setActiveCompetition(nextCompetition);
+                  if (nextCompetition !== 'CHAMPIONSHIP') {
+                    setActiveTab('matches');
+                    setActiveCupTab('matches');
+                  }
+                }}
+                scale={scale}
+                tabs={availableCompetitionTabs}
+              />
+
+              {isCupView ? (
+                <CupTabBar activeTab={activeCupTab} onChange={setActiveCupTab} scale={scale} />
+              ) : (
+                <TabBar activeTab={activeTab} onChange={setActiveTab} scale={scale} />
+              )}
 
               <HudPanel scale={scale} style={[styles.tablePanel, { padding: scale.s(6) }]}>
                 <PanelTitle
-                  icon={activeTab === 'matches' ? CalendarDays : activeLeader?.icon ?? Trophy}
+                  icon={isCupView || activeTab === 'matches' ? CalendarDays : activeLeader?.icon ?? Trophy}
                   scale={scale}
-                  title={activeTab === 'matches' ? 'Rencontres' : activeLeader?.title ?? 'Classement'}
+                  title={isCupView ? getCupTabLabel(activeCupTab) : activeTab === 'matches' ? 'Rencontres' : activeLeader?.title ?? 'Classement'}
                 />
-                {activeTab === 'matches' ? (
-                  <MatchesCalendar
+                {isCupView ? (
+                  <CupOverview
+                    activeTab={activeCupTab}
+                    competition={activeCompetition}
                     groups={matchGroups}
                     matchday={matchday}
+                    nowMs={nowMs}
+                    onGroupLayout={(groupMatchday, event) => {
+                      matchdayOffsets.current[groupMatchday] = event.nativeEvent.layout.y;
+                    }}
+                    onSelectMatch={setSelectedMatchId}
+                    scale={scale}
+                  />
+                ) : activeTab === 'matches' ? (
+                  <MatchesCalendar
+                    competition={activeCompetition}
+                    groups={matchGroups}
+                    matchday={matchday}
+                    nowMs={nowMs}
                     onGroupLayout={(groupMatchday, event) => {
                       matchdayOffsets.current[groupMatchday] = event.nativeEvent.layout.y;
                     }}
@@ -260,6 +345,24 @@ export function StandingsScreen() {
         </View>
       </SafeAreaView>
     </ImageBackground>
+  );
+}
+
+function CupNotQualifiedState({ divisionName, scale }: { divisionName: string; scale: GameScale }) {
+  return (
+    <View testID="wilaya-cup-not-qualified" style={[styles.cupNotQualified, { gap: scale.s(7), padding: scale.s(12) }]}>
+      <View style={[styles.cupNotQualifiedIcon, { height: scale.s(34), width: scale.s(34) }]}>
+        <Shield color="#FFC107" size={scale.s(18)} strokeWidth={2.5} />
+      </View>
+      <View style={styles.cupNotQualifiedTextBlock}>
+        <AppText style={textStyle(scale, 11, styles.cupNotQualifiedTitle)}>
+          Vous n'êtes pas qualifié pour cette coupe cette saison.
+        </AppText>
+        <AppText style={textStyle(scale, 8, styles.cupNotQualifiedText)}>
+          {divisionName} ne donne pas accès à cette coupe. Qualification réservée aux clubs de Nationale 1, Nationale 2 et Nationale 3.
+        </AppText>
+      </View>
+    </View>
   );
 }
 
@@ -351,6 +454,94 @@ function TabBar({
         );
       })}
     </View>
+  );
+}
+
+function CompetitionTabs({
+  activeCompetition,
+  onChange,
+  scale,
+  tabs,
+}: {
+  activeCompetition: CompetitionTabKey;
+  onChange: (competition: CompetitionTabKey) => void;
+  scale: GameScale;
+  tabs: Array<{ key: CompetitionTabKey; label: string }>;
+}) {
+  return (
+    <View testID="competition-tabs" style={[styles.competitionTabsRow, { gap: scale.s(5) }]}>
+      {tabs.map((tab) => {
+        const isActive = activeCompetition === tab.key;
+
+        return (
+          <Pressable
+            key={tab.key}
+            accessibilityLabel={tab.label}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isActive }}
+            onPress={() => onChange(tab.key)}
+            style={({ pressed }) => [
+              styles.competitionTabButton,
+              {
+                minHeight: scale.s(24),
+                paddingHorizontal: scale.s(12),
+              },
+              isActive && styles.competitionTabButtonActive,
+              tab.key !== 'CHAMPIONSHIP' && isActive && styles.competitionTabButtonCup,
+              pressed && styles.pressed,
+            ]}>
+            <AppText numberOfLines={1} style={textStyle(scale, 9, [styles.competitionTabText, isActive && styles.competitionTabTextActive])}>
+              {tab.label}
+            </AppText>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function CupTabBar({
+  activeTab,
+  onChange,
+  scale,
+}: {
+  activeTab: CupTabKey;
+  onChange: (tab: CupTabKey) => void;
+  scale: GameScale;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.cupTabsScroll}
+      contentContainerStyle={[styles.cupTabsContent, { gap: scale.s(5) }]}
+      testID="cup-tabs">
+      {cupTabs.map((tab) => {
+        const isActive = activeTab === tab.key;
+
+        return (
+          <Pressable
+            key={tab.key}
+            accessibilityLabel={tab.label}
+            accessibilityRole="button"
+            accessibilityState={{ selected: isActive }}
+            onPress={() => onChange(tab.key)}
+            style={({ pressed }) => [
+              styles.cupTabButton,
+              {
+                minHeight: scale.s(25),
+                paddingHorizontal: scale.s(12),
+              },
+              isActive && styles.cupTabButtonActive,
+              pressed && styles.pressed,
+            ]}>
+            <AppText numberOfLines={1} style={textStyle(scale, 9, [styles.tabText, isActive && styles.cupTabTextActive])}>
+              {tab.label}
+            </AppText>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }
 
@@ -453,15 +644,19 @@ function LeaderTable({ card, scale }: { card: LeaderCard; scale: GameScale }) {
 }
 
 function MatchesCalendar({
+  competition,
   groups,
   matchday,
+  nowMs,
   onGroupLayout,
   onSelectMatch,
   scale,
   scrollRef,
 }: {
+  competition: CompetitionTabKey;
   groups: { matchday: number; matches: ScheduledMatch[] }[];
   matchday: number;
+  nowMs: number;
   onGroupLayout: (matchday: number, event: LayoutChangeEvent) => void;
   onSelectMatch: (matchId: string) => void;
   scale: GameScale;
@@ -485,44 +680,263 @@ function MatchesCalendar({
       style={styles.matchesScroll}
       testID="matches-calendar-scroll">
       {groups.map((group) => (
-        <View
+        <MatchdayGroup
+          competition={competition}
           key={`matchday-${group.matchday}`}
-          onLayout={(event) => onGroupLayout(group.matchday, event)}
-          style={[styles.matchdayGroup, { gap: scale.s(6), marginBottom: scale.s(8), padding: scale.s(7) }]}>
-          <View style={styles.matchdayTitleRow}>
-            <View style={styles.matchdayTitleBlock}>
-              <AppText style={textStyle(scale, 10, styles.matchdayTitle)}>Journée {group.matchday}</AppText>
-              <AppText style={textStyle(scale, 7, styles.matchdayCount)}>{group.matches.length} rencontres</AppText>
-            </View>
-            <View style={styles.matchdayBadges}>
-              {group.matchday === matchday && (
-                <View style={[styles.currentMatchdayBadge, { paddingHorizontal: scale.s(7), paddingVertical: scale.s(2) }]}>
-                  <AppText style={textStyle(scale, 7, styles.currentMatchdayText)}>Journée actuelle</AppText>
-                </View>
-              )}
-            </View>
-          </View>
-          <View testID={`matchday-grid-${group.matchday}`} style={[styles.matchdayGrid, { gap: scale.s(5) }]}>
-            {group.matches.map((match) => (
-              <FixtureCard key={match.id} match={match} onSelect={onSelectMatch} scale={scale} />
-            ))}
-          </View>
-        </View>
+          group={group}
+          matchday={matchday}
+          nowMs={nowMs}
+          onGroupLayout={onGroupLayout}
+          onSelectMatch={onSelectMatch}
+          scale={scale}
+        />
       ))}
     </ScrollView>
   );
 }
 
+function CupOverview({
+  activeTab,
+  competition,
+  groups,
+  matchday,
+  nowMs,
+  onGroupLayout,
+  onSelectMatch,
+  scale,
+}: {
+  activeTab: CupTabKey;
+  competition: CompetitionTabKey;
+  groups: { matchday: number; matches: ScheduledMatch[] }[];
+  matchday: number;
+  nowMs: number;
+  onGroupLayout: (matchday: number, event: LayoutChangeEvent) => void;
+  onSelectMatch: (matchId: string) => void;
+  scale: GameScale;
+}) {
+  const cupMatches = groups.flatMap((group) => group.matches);
+  const leaderCard = buildCupLeaderCard(activeTab);
+
+  if (leaderCard) {
+    return <LeaderTable card={leaderCard} scale={scale} />;
+  }
+
+  if (activeTab === 'bracket') {
+    return <CupBracket matches={cupMatches} scale={scale} />;
+  }
+
+  if (groups.length === 0) {
+    return (
+      <View style={styles.emptyCalendar}>
+        <CalendarDays color="#FFC107" size={scale.s(20)} strokeWidth={2.4} />
+        <AppText style={textStyle(scale, 10, styles.zeroStatsText)}>Aucune rencontre programmée</AppText>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      contentContainerStyle={[styles.cupOverviewContent, { gap: scale.s(8), paddingBottom: scale.s(12), paddingTop: scale.s(3) }]}
+      nestedScrollEnabled
+      showsVerticalScrollIndicator={false}
+      style={styles.cupOverviewScroll}
+      testID="wilaya-cup-overview-scroll">
+      {groups.map((group) => (
+        <MatchdayGroup
+          competition={competition}
+          key={`cup-matchday-${group.matchday}`}
+          group={group}
+          matchday={matchday}
+          nowMs={nowMs}
+          onGroupLayout={onGroupLayout}
+          onSelectMatch={onSelectMatch}
+          scale={scale}
+        />
+      ))}
+    </ScrollView>
+  );
+}
+
+function MatchdayGroup({
+  competition,
+  group,
+  matchday,
+  nowMs,
+  onGroupLayout,
+  onSelectMatch,
+  scale,
+}: {
+  competition: CompetitionTabKey;
+  group: { matchday: number; matches: ScheduledMatch[] };
+  matchday: number;
+  nowMs: number;
+  onGroupLayout: (matchday: number, event: LayoutChangeEvent) => void;
+  onSelectMatch: (matchId: string) => void;
+  scale: GameScale;
+}) {
+  return (
+    <View
+      onLayout={(event) => onGroupLayout(group.matchday, event)}
+      style={[styles.matchdayGroup, { gap: scale.s(6), marginBottom: scale.s(8), padding: scale.s(7) }]}>
+      <View style={styles.matchdayTitleRow}>
+        <View style={styles.matchdayTitleBlock}>
+          <AppText style={textStyle(scale, 10, styles.matchdayTitle)}>
+            {getMatchGroupTitle(group, competition)}
+          </AppText>
+          <AppText style={textStyle(scale, 7, styles.matchdayCount)}>{group.matches.length} rencontres</AppText>
+        </View>
+        <View style={styles.matchdayBadges}>
+          {group.matchday === matchday && (
+            <View style={[styles.currentMatchdayBadge, { paddingHorizontal: scale.s(7), paddingVertical: scale.s(2) }]}>
+              <AppText style={textStyle(scale, 7, styles.currentMatchdayText)}>Journée actuelle</AppText>
+            </View>
+          )}
+        </View>
+      </View>
+      <View testID={`matchday-grid-${group.matchday}`} style={[styles.matchdayGrid, { gap: scale.s(5) }]}>
+        {group.matches.map((match) => (
+          <FixtureCard key={match.id} match={match} nowMs={nowMs} onSelect={onSelectMatch} scale={scale} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function CupSectionTitle({ scale, title }: { scale: GameScale; title: string }) {
+  return (
+    <View style={styles.cupSectionTitleRow}>
+      <Trophy color="#FFC107" size={scale.s(12)} strokeWidth={2.4} />
+      <AppText style={textStyle(scale, 10, styles.cupSectionTitle)}>{title}</AppText>
+    </View>
+  );
+}
+
+function CupBracket({ matches, scale }: { matches: ScheduledMatch[]; scale: GameScale }) {
+  const rounds = groupCupMatchesByRound(matches);
+  const userMatch = findCurrentUserCupMatch(matches);
+  const nextUserMatch = userMatch
+    ? matches
+        .filter((match) => match.isCurrentUserMatch && Number(match.cupRound ?? 0) > Number(userMatch.cupRound ?? 0))
+        .sort((left, right) => Number(left.cupRound ?? 0) - Number(right.cupRound ?? 0))[0]
+    : null;
+
+  return (
+    <ScrollView
+      contentContainerStyle={[styles.cupOverviewContent, { gap: scale.s(8), paddingBottom: scale.s(12), paddingTop: scale.s(3) }]}
+      nestedScrollEnabled
+      showsVerticalScrollIndicator={false}
+      style={styles.cupOverviewScroll}
+      testID="cup-bracket-scroll">
+      <View style={[styles.cupSection, { gap: scale.s(7), padding: scale.s(7) }]}>
+        <CupSectionTitle scale={scale} title="Schéma coupe" />
+        <View style={[styles.cupPathCard, { padding: scale.s(7) }]}>
+          <AppText style={textStyle(scale, 8, styles.cupPathLabel)}>Si tu passes</AppText>
+          <AppText numberOfLines={1} style={textStyle(scale, 10, styles.cupPathValue)}>
+            {formatNextCupStep(userMatch, nextUserMatch)}
+          </AppText>
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={[styles.cupBracketGrid, { gap: scale.s(6) }]}>
+            {rounds.map((round) => (
+              <View key={`cup-round-${round.label}`} style={[styles.cupBracketRound, { gap: scale.s(5), width: scale.s(154) }]}>
+                <AppText numberOfLines={1} style={textStyle(scale, 8, styles.cupBracketRoundTitle)}>
+                  {round.label}
+                </AppText>
+                {round.matches.map((match) => (
+                  <View
+                    key={`bracket-${match.id}`}
+                    style={[
+                      styles.cupBracketMatch,
+                      match.isCurrentUserMatch && styles.cupBracketMatchCurrent,
+                      { padding: scale.s(5) },
+                    ]}>
+                    <AppText numberOfLines={1} style={textStyle(scale, 8, styles.cupBracketTeam)}>
+                      {match.homeClubName}
+                    </AppText>
+                    <AppText numberOfLines={1} style={textStyle(scale, 8, styles.cupBracketTeam)}>
+                      {match.awayClubName}
+                    </AppText>
+                    <AppText numberOfLines={1} style={textStyle(scale, 6, styles.cupBracketMeta)}>
+                      {match.isCurrentUserMatch ? 'Ton match' : formatFixtureDate(match)}
+                    </AppText>
+                  </View>
+                ))}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    </ScrollView>
+  );
+}
+
+function buildCupLeaderCard(tab: CupTabKey): LeaderCard | null {
+  switch (tab) {
+    case 'goals':
+      return {
+        icon: Trophy,
+        key: 'goals',
+        rows: [],
+        title: 'Meilleurs buteurs',
+        tone: 'green',
+        valueHeader: 'BUTS',
+      };
+    case 'assists':
+      return {
+        icon: Trophy,
+        key: 'assists',
+        rows: [],
+        title: 'Meilleurs passeurs',
+        tone: 'green',
+        valueHeader: 'PASSES D.',
+      };
+    case 'yellowCards':
+      return {
+        icon: Square,
+        key: 'cards',
+        rows: [],
+        title: 'Cartons jaunes',
+        tone: 'yellow',
+        valueHeader: 'CJ',
+      };
+    case 'redCards':
+      return {
+        icon: Square,
+        key: 'cards',
+        rows: [],
+        title: 'Cartons rouges',
+        tone: 'red',
+        valueHeader: 'CR',
+      };
+    case 'ratings':
+      return {
+        icon: Star,
+        key: 'ratings',
+        rows: [],
+        title: 'Notes',
+        tone: 'green',
+        valueHeader: 'NOTE',
+      };
+    default:
+      return null;
+  }
+}
+
 function FixtureCard({
   match,
+  nowMs,
   onSelect,
   scale,
 }: {
   match: ScheduledMatch;
+  nowMs: number;
   onSelect: (matchId: string) => void;
   scale: GameScale;
 }) {
   const played = isMatchPlayed(match);
+  const isCupMatch = match.competitionType !== 'CHAMPIONSHIP';
+  const liveStatus = getMatchLiveStatus(match, nowMs);
+  const statusLabel = getMatchStatusLabel(match, nowMs);
 
   return (
     <Pressable
@@ -537,26 +951,29 @@ function FixtureCard({
           minHeight: scale.s(74),
           padding: scale.s(6),
         },
-        match.isCurrentUserMatch && styles.fixtureCardCurrent,
+        match.isCurrentUserMatch && !isCupMatch && styles.fixtureCardCurrent,
+        match.isCurrentUserMatch && isCupMatch && styles.fixtureCardCup,
+        liveStatus === 'live' && styles.fixtureCardLive,
+        liveStatus === 'played' && styles.fixtureCardPlayed,
         pressed && styles.pressed,
       ]}>
       <View style={styles.fixtureTopLine}>
         <AppText numberOfLines={1} style={textStyle(scale, 7, styles.fixtureDateText)}>
-          {formatFixtureDate(match)}
+          {formatFixtureDate(match)} - {getCompetitionShortLabel(match)}
         </AppText>
         <View
           testID={`fixture-status-${match.id}`}
           style={[
             styles.fixtureStatusBadge,
             { minWidth: scale.s(48) },
-            played ? styles.playedBadge : styles.scheduledBadge,
+            liveStatus === 'played' ? styles.playedBadge : liveStatus === 'live' ? styles.liveBadge : styles.scheduledBadge,
           ]}>
           <AppText
             adjustsFontSizeToFit
             minimumFontScale={0.76}
             numberOfLines={1}
             style={textStyle(scale, 7, styles.fixtureStatusText)}>
-            {played ? 'Jouée' : 'À venir'}
+            {liveStatus === 'played' ? 'Jouée' : liveStatus === 'live' ? 'En cours' : 'À venir'}
           </AppText>
         </View>
       </View>
@@ -584,7 +1001,7 @@ function FixtureCard({
         <AppText numberOfLines={1} style={textStyle(scale, 7, styles.fixtureMetaText)}>
           {match.homeManagerName ?? 'Manager non défini'}
         </AppText>
-        <AppText style={textStyle(scale, 10, styles.fixtureScore)}>{formatMatchScore(match)}</AppText>
+        <AppText style={textStyle(scale, 10, styles.fixtureScore)}>{statusLabel}</AppText>
         <AppText numberOfLines={1} style={textStyle(scale, 7, [styles.fixtureMetaText, styles.fixtureAwayName])}>
           {match.awayManagerName ?? 'Manager non défini'}
         </AppText>
@@ -604,6 +1021,8 @@ export function MatchDetailsModal({
   onClose: () => void;
   scale: GameScale;
 }) {
+  const modalWindow = ReactNative.useWindowDimensions();
+
   if (!match) {
     return null;
   }
@@ -612,16 +1031,28 @@ export function MatchDetailsModal({
   const homeEvents = getTeamTimelineEvents(match, match.homeClubId).slice(0, 2);
   const awayEvents = getTeamTimelineEvents(match, match.awayClubId).slice(0, 2);
   const spotlight = findSpotlightPlayer(match);
+  const modalWidth = Math.min(720, Math.max(320, modalWindow.width - scale.s(112)));
+  const backdropSize = { height: modalWindow.height, width: modalWindow.width };
 
   return (
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible>
-      <View style={styles.modalBackdrop}>
-        <View style={[styles.matchModal, { padding: scale.s(7) }]}>
+    <Modal
+      animationType="fade"
+      onRequestClose={onClose}
+      presentationStyle="overFullScreen"
+      statusBarTranslucent
+      transparent
+      visible>
+      <View
+        style={[styles.modalBackdrop, backdropSize]}
+        testID="match-details-backdrop">
+        <View
+          style={[styles.matchModal, { padding: scale.s(7), width: modalWidth }]}
+          testID="match-details-card">
           <View style={[styles.modalHeader, { marginBottom: scale.s(5) }]}>
             <View>
               <AppText style={textStyle(scale, 13, styles.modalTitle)}>Fiche rencontre</AppText>
               <AppText style={textStyle(scale, 8, styles.modalSubtitle)}>
-                Journée {match.matchday} - {played ? 'Match joué' : 'Match à venir'}
+                {getMatchStageLabel(match)} - {played ? 'Match joué' : 'Match à venir'}
               </AppText>
             </View>
             <Pressable
@@ -641,8 +1072,15 @@ export function MatchDetailsModal({
             />
             <View style={styles.modalScoreBlock}>
               <AppText style={textStyle(scale, played ? 44 : 24, styles.modalScore)}>{formatMatchScore(match)}</AppText>
-              <View style={[styles.scorePill, { minWidth: scale.s(76), paddingHorizontal: scale.s(10), paddingVertical: scale.s(2) }]}>
-                <AppText style={textStyle(scale, 9, styles.scorePillText)}>{played ? 'Terminé' : 'Programmé'}</AppText>
+              <View style={[styles.scorePill, { minWidth: scale.s(112), paddingHorizontal: scale.s(10), paddingVertical: scale.s(2) }]}>
+                <AppText
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.74}
+                  numberOfLines={1}
+                  style={textStyle(scale, 9, styles.scorePillText)}
+                  testID="match-details-kickoff-pill">
+                  {played ? 'Terminé' : formatFixtureKickoffLabel(match)}
+                </AppText>
               </View>
             </View>
             <TeamScorePanel
@@ -654,11 +1092,9 @@ export function MatchDetailsModal({
           </View>
 
           <View style={[styles.matchInfoRibbon, { gap: scale.s(5), marginTop: scale.s(5), padding: scale.s(6) }]}>
-            <MatchInfoChip icon={Trophy} label="Compétition" scale={scale} value={divisionName} />
-            <MatchInfoChip icon={CalendarDays} label="Journée" scale={scale} value={String(match.matchday)} />
+            <MatchInfoChip icon={Trophy} label="Compétition" scale={scale} value={getCompetitionLabel(match, divisionName)} />
+            <MatchInfoChip icon={CalendarDays} label={match.competitionType === 'CHAMPIONSHIP' ? 'Journée' : 'Tour'} scale={scale} value={getMatchStageValue(match)} />
             <MatchInfoChip icon={Shield} label="Stade" scale={scale} value={`Stade ${match.homeClubName}`} />
-            <MatchInfoChip icon={CalendarDays} label="Date" scale={scale} value={formatFixtureDay(match)} />
-            <MatchInfoChip icon={CalendarDays} label="Heure" scale={scale} value={formatFixtureTime(match)} />
             <MatchInfoChip icon={Star} label="Arbitre" scale={scale} value="M. Benali" />
             <MatchInfoChip icon={Users} label="Affluence" scale={scale} value={played ? '18 420' : 'À venir'} />
             <MatchInfoChip icon={Users} label={`Manager ${match.homeClubName}`} scale={scale} value={match.homeManagerName ?? 'Non défini'} />
@@ -1032,6 +1468,105 @@ function groupMatchesByMatchday(matches: ScheduledMatch[]) {
     }));
 }
 
+function groupCupMatchesByRound(matches: ScheduledMatch[]) {
+  const rounds = new Map<number, ScheduledMatch[]>();
+  for (const match of matches) {
+    rounds.set(Number(match.cupRound ?? match.matchday), [...(rounds.get(Number(match.cupRound ?? match.matchday)) ?? []), match]);
+  }
+
+  return Array.from(rounds.entries())
+    .sort(([leftRound], [rightRound]) => leftRound - rightRound)
+    .map(([round, roundMatches]) => ({
+      label: roundMatches[0]?.cupRoundName ?? `Tour ${round}`,
+      matches: roundMatches.slice().sort((left, right) => {
+        if (left.isCurrentUserMatch !== right.isCurrentUserMatch) {
+          return left.isCurrentUserMatch ? -1 : 1;
+        }
+
+        return (left.scheduledAt ?? '').localeCompare(right.scheduledAt ?? '') || left.homeClubName.localeCompare(right.homeClubName);
+      }),
+    }));
+}
+
+function findCurrentUserCupMatch(matches: ScheduledMatch[]) {
+  const userMatches = matches
+    .filter((match) => match.isCurrentUserMatch)
+    .sort((left, right) => {
+      if (isMatchPlayed(left) !== isMatchPlayed(right)) {
+        return isMatchPlayed(left) ? 1 : -1;
+      }
+
+      return Number(left.cupRound ?? left.matchday) - Number(right.cupRound ?? right.matchday);
+    });
+
+  return userMatches[0] ?? null;
+}
+
+function formatNextCupStep(currentMatch: ScheduledMatch | null, nextMatch: ScheduledMatch | null) {
+  if (nextMatch) {
+    const opponent =
+      nextMatch.homeClubId === currentMatch?.homeClubId || nextMatch.homeClubId === currentMatch?.awayClubId
+        ? nextMatch.awayClubName
+        : nextMatch.homeClubName;
+
+    return `${nextMatch.cupRoundName ?? 'Tour suivant'} contre ${opponent}`;
+  }
+
+  if (!currentMatch) {
+    return 'Tirage après programmation';
+  }
+
+  const opponent = currentMatch.isCurrentUserMatch
+    ? currentMatch.homeManagerName
+      ? currentMatch.homeClubName
+      : currentMatch.awayClubName
+    : null;
+
+  return opponent ? `Tirage suivant après qualification` : 'Tirage suivant après qualification';
+}
+
+function getCupTabLabel(tab: CupTabKey) {
+  return cupTabs.find((item) => item.key === tab)?.label ?? 'Coupe';
+}
+
+function buildCompetitionTabsForDivision(level: MySeason['division']['level'] | null | undefined) {
+  const cupCompetition = getCupCompetitionForDivision(level);
+  const cupTab = cupCompetition ? getCompetitionTab(cupCompetition) : null;
+
+  return [
+    championshipCompetitionTab,
+    ...(cupTab ? [cupTab] : []),
+  ];
+}
+
+function getCupCompetitionForDivision(level: MySeason['division']['level'] | null | undefined): Exclude<CompetitionTabKey, 'CHAMPIONSHIP'> | null {
+  if (level === 'D1' || level === 'D2' || level === 'NATIONAL1' || level === 'NATIONAL2' || level === 'NATIONAL3') {
+    return 'ALGERIA_CUP';
+  }
+  if (level === 'REGIONAL') {
+    return 'REGIONAL_CUP';
+  }
+  if (level === 'SECTOR') return 'SECTOR_CUP';
+  if (level === 'WILAYA') return 'WILAYA_CUP';
+
+  return null;
+}
+
+function getCompetitionTab(competition: Exclude<CompetitionTabKey, 'CHAMPIONSHIP'>) {
+  if (competition === 'ALGERIA_CUP') return algeriaCupCompetitionTab;
+  if (competition === 'REGIONAL_CUP') return regionalCupCompetitionTab;
+  if (competition === 'SECTOR_CUP') return sectorCupCompetitionTab;
+  return wilayaCupCompetitionTab;
+}
+
+function getMatchGroupTitle(group: { matchday: number; matches: ScheduledMatch[] }, competition: CompetitionTabKey) {
+  if (competition !== 'CHAMPIONSHIP') {
+    return group.matches[0]?.cupRoundName ?? getCompetitionName(competition);
+  }
+
+  return `Journée ${group.matchday}`;
+}
+
 function findTargetMatchday(groups: { matchday: number }[], currentMatchday: number) {
   const exactMatchday = groups.find((group) => group.matchday === currentMatchday)?.matchday;
   if (exactMatchday) {
@@ -1047,6 +1582,42 @@ function isMatchPlayed(match: ScheduledMatch) {
 
 function formatMatchScore(match: ScheduledMatch) {
   return isMatchPlayed(match) ? `${match.homeScore} - ${match.awayScore}` : 'vs';
+}
+
+function getCompetitionLabel(match: ScheduledMatch, divisionName: string) {
+  if (match.competitionType === 'ALGERIA_CUP') return "Coupe d'Algérie";
+  if (match.competitionType === 'REGIONAL_CUP') return 'Coupe Régionale';
+  if (match.competitionType === 'SECTOR_CUP') return 'Coupe Sectorielle';
+  if (match.competitionType === 'WILAYA_CUP') return 'Coupe Wilaya';
+  return divisionName;
+}
+
+function getCompetitionShortLabel(match: ScheduledMatch) {
+  if (match.competitionType === 'ALGERIA_CUP') return match.cupRoundName ?? "Coupe d'Algérie";
+  if (match.competitionType === 'REGIONAL_CUP') return match.cupRoundName ?? 'Coupe Régionale';
+  if (match.competitionType === 'SECTOR_CUP') return match.cupRoundName ?? 'Coupe Sectorielle';
+  if (match.competitionType === 'WILAYA_CUP') return match.cupRoundName ?? 'Coupe Wilaya';
+  return `Journée ${match.matchday}`;
+}
+
+function getCompetitionName(competition: CompetitionTabKey) {
+  if (competition === 'ALGERIA_CUP') return "Coupe d'Algérie";
+  if (competition === 'REGIONAL_CUP') return 'Coupe Régionale';
+  if (competition === 'SECTOR_CUP') return 'Coupe Sectorielle';
+  if (competition === 'WILAYA_CUP') return 'Coupe Wilaya';
+  return 'Championnat';
+}
+
+function getMatchStageLabel(match: ScheduledMatch) {
+  if (match.competitionType === 'CHAMPIONSHIP') {
+    return `Journée ${match.matchday}`;
+  }
+
+  return `${getCompetitionShortLabel(match)} - ${getMatchStageValue(match)}`;
+}
+
+function getMatchStageValue(match: ScheduledMatch) {
+  return match.cupRoundName ?? String(match.cupRound ?? match.matchday);
 }
 
 function formatFixtureDate(match: ScheduledMatch) {
@@ -1065,6 +1636,7 @@ function formatFixtureDate(match: ScheduledMatch) {
     hour: '2-digit',
     minute: '2-digit',
     month: 'short',
+    timeZone: ALGERIA_TIME_ZONE,
   }).format(date);
 }
 
@@ -1077,6 +1649,7 @@ function formatFixtureDay(match: ScheduledMatch) {
   return new Intl.DateTimeFormat('fr-FR', {
     day: '2-digit',
     month: 'short',
+    timeZone: ALGERIA_TIME_ZONE,
   }).format(date);
 }
 
@@ -1090,7 +1663,22 @@ function formatFixtureTime(match: ScheduledMatch) {
     hour: '2-digit',
     hour12: false,
     minute: '2-digit',
+    timeZone: ALGERIA_TIME_ZONE,
   }).format(date);
+}
+
+function formatFixtureKickoffLabel(match: ScheduledMatch) {
+  const day = formatFixtureDay(match);
+  const time = formatFixtureTime(match);
+
+  if (day === 'Date à définir') {
+    return day;
+  }
+  if (time === '--:--') {
+    return day;
+  }
+
+  return `${day} • ${time}`;
 }
 
 function getFixtureDate(match: ScheduledMatch) {
@@ -1259,6 +1847,36 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     width: '100%',
   },
+  competitionTabButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(4,21,36,0.72)',
+    borderColor: 'rgba(170,210,245,0.32)',
+    borderRadius: 7,
+    borderWidth: 1,
+    flex: 1,
+    justifyContent: 'center',
+    minWidth: 0,
+  },
+  competitionTabButtonActive: {
+    backgroundColor: 'rgba(141,255,26,0.18)',
+    borderColor: '#8DFF1A',
+  },
+  competitionTabButtonCup: {
+    backgroundColor: 'rgba(255,193,7,0.18)',
+    borderColor: '#FFC107',
+  },
+  competitionTabsRow: {
+    flexDirection: 'row',
+    flexShrink: 0,
+  },
+  competitionTabText: {
+    color: '#BFD0E1',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  competitionTabTextActive: {
+    color: '#FFFFFF',
+  },
   currentMatchdayBadge: {
     backgroundColor: 'rgba(141,255,26,0.16)',
     borderColor: 'rgba(141,255,26,0.62)',
@@ -1269,6 +1887,148 @@ const styles = StyleSheet.create({
     color: '#8DFF1A',
     fontWeight: '900',
     textTransform: 'uppercase',
+  },
+  cupTabButtonActive: {
+    backgroundColor: 'rgba(255,193,7,0.18)',
+    borderColor: '#FFC107',
+  },
+  cupTabButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(4,21,36,0.72)',
+    borderColor: 'rgba(170,210,245,0.32)',
+    borderRadius: 7,
+    borderWidth: 1,
+    justifyContent: 'center',
+    minWidth: 106,
+  },
+  cupTabTextActive: {
+    color: '#FFC107',
+  },
+  cupTabsContent: {
+    paddingRight: 2,
+  },
+  cupTabsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  cupBracketGrid: {
+    flexDirection: 'row',
+  },
+  cupBracketMatch: {
+    backgroundColor: 'rgba(4,21,36,0.76)',
+    borderColor: 'rgba(170,210,245,0.22)',
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  cupBracketMatchCurrent: {
+    backgroundColor: 'rgba(255,193,7,0.18)',
+    borderColor: '#FFC107',
+  },
+  cupBracketMeta: {
+    color: '#FFC107',
+    fontWeight: '900',
+    marginTop: 2,
+    textTransform: 'uppercase',
+  },
+  cupBracketRound: {
+    backgroundColor: 'rgba(1,13,23,0.42)',
+    borderColor: 'rgba(255,193,7,0.22)',
+    borderRadius: 7,
+    borderWidth: 1,
+    padding: 6,
+  },
+  cupBracketRoundTitle: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  cupBracketTeam: {
+    color: '#EAF3FF',
+    fontWeight: '900',
+  },
+  cupNotQualified: {
+    alignItems: 'center',
+    flex: 1,
+    justifyContent: 'center',
+  },
+  cupNotQualifiedIcon: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,193,7,0.13)',
+    borderColor: 'rgba(255,193,7,0.62)',
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  cupNotQualifiedText: {
+    color: '#BFD0E1',
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  cupNotQualifiedTextBlock: {
+    alignItems: 'center',
+    maxWidth: 420,
+  },
+  cupNotQualifiedTitle: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  cupOverviewContent: {
+    paddingHorizontal: 1,
+  },
+  cupOverviewScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  cupPathCard: {
+    backgroundColor: 'rgba(255,193,7,0.1)',
+    borderColor: 'rgba(255,193,7,0.45)',
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  cupPathLabel: {
+    color: '#FFC107',
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  cupPathValue: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
+  cupSection: {
+    backgroundColor: 'rgba(1,13,23,0.44)',
+    borderColor: 'rgba(170,210,245,0.18)',
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  cupSectionTitle: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  cupSectionTitleRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 5,
+  },
+  cupStatCard: {
+    backgroundColor: 'rgba(4,21,36,0.76)',
+    borderColor: 'rgba(170,210,245,0.22)',
+    borderRadius: 6,
+    borderWidth: 1,
+    width: '48.8%',
+  },
+  cupStatEmpty: {
+    color: '#9FB2C7',
+    fontWeight: '800',
+  },
+  cupStatGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  cupStatTitle: {
+    color: '#EAF3FF',
+    fontWeight: '900',
   },
   diffCell: {
     color: '#EAF3FF',
@@ -1304,6 +2064,26 @@ const styles = StyleSheet.create({
     shadowOffset: { height: 0, width: 0 },
     shadowOpacity: 0.35,
     shadowRadius: 8,
+  },
+  fixtureCardCup: {
+    backgroundColor: 'rgba(168,85,247,0.22)',
+    borderColor: '#A855F7',
+    shadowColor: '#A855F7',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.32,
+    shadowRadius: 8,
+  },
+  fixtureCardLive: {
+    backgroundColor: 'rgba(255,193,7,0.2)',
+    borderColor: '#FFC107',
+    shadowColor: '#FFC107',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+  },
+  fixtureCardPlayed: {
+    backgroundColor: 'rgba(141,255,26,0.12)',
+    borderColor: 'rgba(141,255,26,0.62)',
   },
   fixtureClubName: {
     color: '#EAF3FF',
@@ -1599,6 +2379,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   matchModal: {
+    alignSelf: 'center',
     backgroundColor: 'rgba(2,22,37,0.98)',
     borderColor: 'rgba(141,255,26,0.48)',
     borderRadius: 7,
@@ -1656,8 +2437,8 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     alignItems: 'center',
+    alignSelf: 'center',
     backgroundColor: 'rgba(0,8,18,0.74)',
-    flex: 1,
     justifyContent: 'center',
   },
   modalHeader: {
@@ -1786,6 +2567,10 @@ const styles = StyleSheet.create({
   playedBadge: {
     backgroundColor: 'rgba(141,255,26,0.16)',
     borderColor: 'rgba(141,255,26,0.45)',
+  },
+  liveBadge: {
+    backgroundColor: 'rgba(255,193,7,0.18)',
+    borderColor: 'rgba(255,193,7,0.68)',
   },
   posCell: {
     color: '#EAF3FF',

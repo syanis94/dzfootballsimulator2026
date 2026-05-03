@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { postJson } from '@/core/network/api-client';
+import { getJson, postJson } from '@/core/network/api-client';
 
 const teamStatsSchema = z.object({
   fouls: z.number(),
@@ -24,6 +24,7 @@ const matchEventSchema = z.object({
 });
 
 export const matchSimulationResultSchema = z.object({
+  divisionId: z.string().optional(),
   events: z.array(matchEventSchema),
   fixtureId: z.string(),
   matchId: z.string().optional(),
@@ -43,8 +44,98 @@ export const matchSimulationResultSchema = z.object({
   }),
 });
 
+const matchInterviewQuestionSchema = z.object({
+  id: z.string(),
+  prompt: z.string(),
+  stage: z.enum(['PRE_MATCH', 'POST_MATCH']),
+  topic: z.enum([
+    'IMPORTANCE',
+    'OPPONENT',
+    'OPPONENT_PLAYER',
+    'OWN_PLAYER',
+    'OWN_TEAM',
+    'RESULT',
+    'TACTICS',
+  ]),
+});
+
+export const matchPressConferenceResponseSchema = z.object({
+  conference: z.object({
+    canSubmit: z.boolean().optional().default(true),
+    closesAt: z.string().nullable().optional().default(null),
+    fixture: z.object({
+      awayClubName: z.string(),
+      awayScore: z.number().nullable(),
+      divisionName: z.string(),
+      homeClubName: z.string(),
+      homeScore: z.number().nullable(),
+      id: z.string(),
+      managerClubName: z.string(),
+      managerIsHome: z.boolean(),
+      matchday: z.number(),
+      opponentClubName: z.string(),
+      playedAt: z.string().nullable(),
+      scheduledAt: z.string().nullable(),
+      status: z.enum(['PLAYED', 'POSTPONED', 'SCHEDULED']),
+    }),
+    importance: z.object({
+      label: z.string(),
+      level: z.enum(['HIGH', 'LOW', 'NORMAL']),
+      reasons: z.array(z.string()),
+    }),
+    questions: z.array(matchInterviewQuestionSchema).length(3),
+    stage: z.enum(['PRE_MATCH', 'POST_MATCH']),
+    submitted: z.boolean(),
+  }).nullable(),
+});
+
+const matchInterviewArticleSchema = z.object({
+  body: z.string(),
+  clubId: z.string().nullable(),
+  createdAt: z.string(),
+  divisionId: z.string(),
+  id: z.string(),
+  managerName: z.string(),
+  payload: z.record(z.string(), z.unknown()).nullable().optional().default(null),
+  source: z.string(),
+  summary: z.string(),
+  title: z.string(),
+  type: z.enum([
+    'INTERVIEW_MANAGER',
+    'MANAGER_TAKEOVER',
+    'POST_MATCH_INTERVIEW',
+    'PRE_MATCH_INTERVIEW',
+    'PLAYER_MOTM',
+    'PLAYER_TOP_ASSIST',
+    'PLAYER_TOP_SCORER',
+    'RECRUITMENT',
+    'TRANSFER_REQUEST',
+  ]),
+});
+
+const submitMatchInterviewResponseSchema = z.object({
+  article: matchInterviewArticleSchema,
+});
+
 export type MatchSimulationResult = z.infer<typeof matchSimulationResultSchema>;
+export type MatchPressConference = NonNullable<z.infer<typeof matchPressConferenceResponseSchema>['conference']>;
+export type MatchInterviewSubmitInput = {
+  answers: Array<{
+    answer: string;
+    questionId: string;
+  }>;
+  fixtureId: string;
+  stage: MatchPressConference['stage'];
+};
 
 export function simulateNextMatch() {
   return postJson('/matches/simulate-next', matchSimulationResultSchema, {});
+}
+
+export function getMatchPressConference() {
+  return getJson('/matches/press-conference', matchPressConferenceResponseSchema);
+}
+
+export function submitMatchPressConference(input: MatchInterviewSubmitInput) {
+  return postJson('/matches/press-conference', submitMatchInterviewResponseSchema, input);
 }

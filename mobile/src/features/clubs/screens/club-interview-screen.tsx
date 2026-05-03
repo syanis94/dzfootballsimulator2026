@@ -3,8 +3,9 @@ import { ChevronRight, Mic2, Newspaper, Radio, ShieldCheck, SkipForward } from '
 import { useState } from 'react';
 import {
   ImageBackground,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -17,6 +18,7 @@ import {
   type ElHeddafInterviewInput,
 } from '@/features/news/api/news-api';
 import { AppText } from '@/shared/components/app-text';
+import { useViewportLayout } from '@/shared/layout/orientation-layout';
 
 const interviewBackground = require('../../../../assets/background.png');
 
@@ -63,12 +65,14 @@ const questions: Array<{
 ];
 
 export function ClubInterviewScreen() {
+  const layout = useViewportLayout();
   const [answers, setAnswers] = useState(initialAnswers);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const currentQuestion = questions[currentQuestionIndex];
   const isLastQuestion = currentQuestionIndex === questions.length - 1;
+  const isCompactLandscape = layout.isLandscape;
 
   const updateAnswer = (key: keyof ElHeddafInterviewInput, value: string) => {
     setAnswers((current) => ({ ...current, [key]: value }));
@@ -141,120 +145,175 @@ export function ClubInterviewScreen() {
       source={interviewBackground}
       style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView style={styles.screen}>
-        <View style={styles.content}>
-          <View style={styles.hero}>
-            <View style={styles.livePill}>
-              <Radio color="#8DFF1A" size={14} strokeWidth={2.5} />
-              <AppText style={styles.liveText}>El Heddaf TV</AppText>
-            </View>
-            <AppText style={styles.title}>Interview El Heddaf</AppText>
-            <AppText style={styles.subtitle}>Conférence de présentation</AppText>
-          </View>
-
-          <View style={styles.panel}>
-            <View style={styles.panelHeader}>
-              <View style={styles.pressIcon}>
-                <Mic2 color="#8DFF1A" size={22} strokeWidth={2.6} />
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
+        style={styles.keyboardLayout}
+        testID="club-interview-keyboard-layout">
+        <SafeAreaView style={styles.screen}>
+          <View
+            style={[
+              styles.content,
+              {
+                maxWidth: isCompactLandscape ? 680 : layout.maxContentWidth,
+                paddingHorizontal: isCompactLandscape ? 62 : layout.horizontalPadding,
+                paddingVertical: isCompactLandscape ? 6 : 14,
+              },
+              isCompactLandscape && styles.contentLandscape,
+            ]}>
+            <View style={[styles.hero, isCompactLandscape && styles.heroCompact]}>
+              <View style={[styles.livePill, isCompactLandscape && styles.livePillCompact]}>
+                <Radio color="#8DFF1A" size={isCompactLandscape ? 10 : 14} strokeWidth={2.5} />
+                <AppText style={styles.liveText}>El Heddaf TV</AppText>
               </View>
-              <View style={styles.panelHeaderText}>
-                <AppText style={styles.panelTitle}>Questions des journalistes</AppText>
-                <AppText style={styles.panelSubtitle}>
-                  Tes réponses seront transformées en article visible par ta ligue.
-                </AppText>
-              </View>
+              <AppText style={[styles.title, isCompactLandscape && styles.titleCompact]}>Interview El Heddaf</AppText>
+              <AppText style={[styles.subtitle, isCompactLandscape && styles.subtitleCompact]}>
+                Conférence de présentation
+              </AppText>
             </View>
 
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              style={styles.questionsScroll}
-              contentContainerStyle={styles.questionsContent}>
-              <View style={styles.stepHeader}>
-                <AppText style={styles.questionNumber}>Question {currentQuestionIndex + 1} sur {questions.length}</AppText>
-                <View style={styles.stepRail}>
-                  {questions.map((question, index) => (
-                    <View
-                      key={question.key}
-                      style={[
-                        styles.stepDot,
-                        index === currentQuestionIndex && styles.stepDotActive,
-                        index < currentQuestionIndex && styles.stepDotDone,
-                      ]}
-                    />
-                  ))}
+            <View style={[styles.panel, isCompactLandscape && styles.panelLandscape]}>
+              <View style={styles.panelHeader}>
+                <View style={[styles.pressIcon, isCompactLandscape && styles.pressIconCompact]}>
+                  <Mic2 color="#8DFF1A" size={isCompactLandscape ? 16 : 22} strokeWidth={2.6} />
+                </View>
+                <View style={styles.panelHeaderText}>
+                  <AppText style={[styles.panelTitle, isCompactLandscape && styles.panelTitleCompact]}>
+                    Questions des journalistes
+                  </AppText>
+                  <AppText
+                    numberOfLines={1}
+                    style={[styles.panelSubtitle, isCompactLandscape && styles.panelSubtitleCompact]}>
+                    Tes réponses seront transformées en article visible par ta ligue.
+                  </AppText>
                 </View>
               </View>
-              <View style={styles.questionBlock}>
-                <View style={styles.questionHeader}>
-                  <AppText style={styles.questionLabel}>{currentQuestion.label}</AppText>
-                </View>
-                <AppText style={styles.questionPrompt}>{currentQuestion.prompt}</AppText>
-                <TextInput
-                  accessibilityLabel={currentQuestion.label}
-                  multiline
-                  onChangeText={(value) => updateAnswer(currentQuestion.key, value)}
-                  placeholder="Réponse ouverte..."
-                  placeholderTextColor="#88A998"
-                  style={styles.answerInput}
-                  textAlignVertical="top"
-                  value={answers[currentQuestion.key] === skippedAnswer ? '' : answers[currentQuestion.key]}
-                />
-              </View>
-              {errorMessage && <AppText style={styles.errorText}>{errorMessage}</AppText>}
-            </ScrollView>
 
-            <View style={styles.actionsRow}>
-              <Pressable
-                accessibilityLabel="Ignorer la question"
-                accessibilityRole="button"
-                disabled={isSubmitting}
-                onPress={skipQuestion}
-                style={({ pressed }) => [styles.skipButton, pressed && styles.pressed]}>
-                <SkipForward color="#D6F6DE" size={16} strokeWidth={2.5} />
-                <AppText style={styles.skipText}>Ignorer</AppText>
-              </Pressable>
-              <Pressable
-                accessibilityLabel={isLastQuestion ? "Publier l'article" : 'Suivant'}
-                accessibilityRole="button"
-                disabled={isSubmitting}
-                onPress={goNext}
-                style={({ pressed }) => [styles.submitButton, pressed && styles.pressed]}>
-                <Newspaper color="#FFFFFF" size={18} strokeWidth={2.5} />
-                <AppText style={styles.submitText}>
-                  {isSubmitting ? 'Publication...' : isLastQuestion ? "Publier l'article" : 'Suivant'}
-                </AppText>
-                <ChevronRight color="#FFFFFF" size={20} strokeWidth={2.7} />
-              </Pressable>
+              <View
+                style={[styles.interviewStage, isCompactLandscape && styles.interviewStageLandscape]}
+                testID="club-interview-stage">
+                <View style={styles.stepHeader}>
+                  <AppText style={styles.questionNumber}>Question {currentQuestionIndex + 1} sur {questions.length}</AppText>
+                  <View style={styles.stepRail}>
+                    {questions.map((question, index) => (
+                      <View
+                        key={question.key}
+                        style={[
+                          styles.stepDot,
+                          index === currentQuestionIndex && styles.stepDotActive,
+                          index < currentQuestionIndex && styles.stepDotDone,
+                        ]}
+                      />
+                    ))}
+                  </View>
+                </View>
+                <View
+                  style={[styles.questionCard, isCompactLandscape && styles.questionCardLandscape]}
+                  testID="club-interview-question-card">
+                  <View style={styles.questionHeader}>
+                    <AppText style={styles.questionLabel}>{currentQuestion.label}</AppText>
+                  </View>
+                  <AppText style={styles.questionPrompt}>{currentQuestion.prompt}</AppText>
+                </View>
+                <View
+                  style={[styles.answerCard, isCompactLandscape && styles.answerCardLandscape]}
+                  testID="club-interview-answer-card">
+                  <TextInput
+                    accessibilityLabel={currentQuestion.label}
+                    multiline
+                    onChangeText={(value) => updateAnswer(currentQuestion.key, value)}
+                    placeholder="Réponse ouverte..."
+                    placeholderTextColor="#88A998"
+                    scrollEnabled
+                    style={[styles.answerInput, isCompactLandscape && styles.answerInputLandscape]}
+                    testID="club-interview-answer-input"
+                    textAlignVertical="top"
+                    value={answers[currentQuestion.key] === skippedAnswer ? '' : answers[currentQuestion.key]}
+                  />
+                </View>
+                {errorMessage && <AppText style={styles.errorText}>{errorMessage}</AppText>}
+              </View>
+
+              <View style={[styles.actionsRow, isCompactLandscape && styles.actionsRowLandscape]}>
+                <Pressable
+                  accessibilityLabel="Ignorer la question"
+                  accessibilityRole="button"
+                  disabled={isSubmitting}
+                  onPress={skipQuestion}
+                  style={({ pressed }) => [styles.skipButton, isCompactLandscape && styles.actionButtonCompact, pressed && styles.pressed]}>
+                  <SkipForward color="#D6F6DE" size={isCompactLandscape ? 13 : 16} strokeWidth={2.5} />
+                  <AppText style={styles.skipText}>Ignorer</AppText>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={isLastQuestion ? "Publier l'article" : 'Suivant'}
+                  accessibilityRole="button"
+                  disabled={isSubmitting}
+                  onPress={goNext}
+                  style={({ pressed }) => [styles.submitButton, isCompactLandscape && styles.actionButtonCompact, pressed && styles.pressed]}>
+                  <Newspaper color="#FFFFFF" size={isCompactLandscape ? 14 : 18} strokeWidth={2.5} />
+                  <AppText style={styles.submitText}>
+                    {isSubmitting ? 'Publication...' : isLastQuestion ? "Publier l'article" : 'Suivant'}
+                  </AppText>
+                  <ChevronRight color="#FFFFFF" size={isCompactLandscape ? 16 : 20} strokeWidth={2.7} />
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={[styles.footerNote, isCompactLandscape && styles.footerNoteCompact]}>
+              <ShieldCheck color="#8DFF1A" size={15} strokeWidth={2.5} />
+              <AppText style={styles.footerText}>Diffusion automatique dans l'actualité de ta division</AppText>
             </View>
           </View>
-
-          <View style={styles.footerNote}>
-            <ShieldCheck color="#8DFF1A" size={15} strokeWidth={2.5} />
-            <AppText style={styles.footerText}>Diffusion automatique dans l'actualité de ta division</AppText>
-          </View>
-        </View>
-      </SafeAreaView>
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </ImageBackground>
   );
 }
 
 const styles = StyleSheet.create({
+  actionButtonCompact: {
+    minHeight: 34,
+    paddingHorizontal: 10,
+  },
+  actionsRowLandscape: {
+    gap: 6,
+    marginTop: 8,
+  },
   answerInput: {
     backgroundColor: 'rgba(7,18,31,0.78)',
+    color: '#F8FBFF',
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    minHeight: 104,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  answerInputLandscape: {
+    flex: 0,
+    fontSize: 12,
+    height: 14,
+    minHeight: 94,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+  },
+  answerCard: {
     borderColor: 'rgba(88,124,166,0.86)',
     borderRadius: 8,
     borderWidth: 1.5,
-    color: '#F8FBFF',
-    fontSize: 13,
-    fontWeight: '700',
-    minHeight: 62,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    flex: 1,
+    minHeight: 116,
+    overflow: 'hidden',
+  },
+  answerCardLandscape: {
+    flex: 0,
+    height: 96,
+    minHeight: 96,
   },
   actionsRow: {
     flexDirection: 'row',
     gap: 8,
+    paddingTop: 0,
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
@@ -268,9 +327,11 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 10,
     justifyContent: 'center',
-    maxWidth: 520,
-    padding: 14,
     width: '100%',
+  },
+  contentLandscape: {
+    gap: 5,
+    justifyContent: 'flex-start',
   },
   errorText: {
     color: '#FFB4B4',
@@ -289,9 +350,31 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
   },
+  footerNoteCompact: {
+    display: 'none',
+  },
   hero: {
     alignItems: 'center',
     gap: 4,
+  },
+  heroCompact: {
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'center',
+    minHeight: 28,
+  },
+  interviewStage: {
+    flexShrink: 1,
+    gap: 8,
+    minHeight: 250,
+  },
+  interviewStageLandscape: {
+    flexShrink: 1,
+    gap: 5,
+    minHeight: 0,
+  },
+  keyboardLayout: {
+    flex: 1,
   },
   livePill: {
     alignItems: 'center',
@@ -304,6 +387,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
+  livePillCompact: {
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
   liveText: {
     color: '#8DFF1A',
     fontSize: 11,
@@ -315,10 +403,17 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(118,159,205,0.5)',
     borderRadius: 8,
     borderWidth: 1.5,
+    flex: 1,
     flexShrink: 1,
     gap: 10,
-    maxHeight: '82%',
+    minHeight: 0,
     padding: 10,
+  },
+  panelLandscape: {
+    flex: 0,
+    gap: 6,
+    height: 304,
+    padding: 8,
   },
   panelHeader: {
     alignItems: 'center',
@@ -335,10 +430,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 15,
   },
+  panelSubtitleCompact: {
+    fontSize: 9,
+    lineHeight: 12,
+  },
   panelTitle: {
     color: '#F7FAFF',
     fontSize: 16,
     fontWeight: '900',
+  },
+  panelTitleCompact: {
+    fontSize: 13,
   },
   pressIcon: {
     alignItems: 'center',
@@ -350,12 +452,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 40,
   },
+  pressIconCompact: {
+    borderRadius: 7,
+    height: 30,
+    width: 30,
+  },
   pressed: {
     opacity: 0.84,
     transform: [{ scale: 0.99 }],
   },
-  questionBlock: {
+  questionCard: {
+    backgroundColor: 'rgba(9,32,52,0.76)',
+    borderColor: 'rgba(141,255,26,0.24)',
+    borderRadius: 8,
+    borderWidth: 1,
     gap: 6,
+    padding: 10,
+  },
+  questionCardLandscape: {
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
   },
   questionHeader: {
     alignItems: 'center',
@@ -379,13 +496,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     lineHeight: 16,
-  },
-  questionsContent: {
-    gap: 10,
-    paddingBottom: 2,
-  },
-  questionsScroll: {
-    flexShrink: 1,
   },
   screen: {
     flex: 1,
@@ -450,10 +560,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
+  subtitleCompact: {
+    display: 'none',
+    fontSize: 10,
+    lineHeight: 12,
+  },
   title: {
     color: '#FFFFFF',
     fontSize: 24,
     fontWeight: '900',
     textAlign: 'center',
+  },
+  titleCompact: {
+    fontSize: 17,
+    lineHeight: 20,
   },
 });

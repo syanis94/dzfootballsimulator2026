@@ -71,11 +71,45 @@ describe('MatchSimulationService', () => {
       return true;
     });
   });
+
+  it('requires a pre-match interview before simulating a manager match', async () => {
+    const repository = createMemoryRepository({ preMatchInterviewSubmitted: false });
+    const service = new MatchSimulationService(
+      repository,
+      undefined,
+      () => new Date('2026-05-06T18:49:00.000Z'),
+    );
+
+    await assert.rejects(() => service.simulateNextMatch('manager-1'), (error) => {
+      assert.ok(error instanceof AppError);
+      assert.equal(error.code, 'PRE_MATCH_INTERVIEW_REQUIRED');
+      return true;
+    });
+  });
+
+  it('allows simulation after the pre-match conference deadline if it was missed', async () => {
+    const repository = createMemoryRepository({ preMatchInterviewSubmitted: false });
+    const service = new MatchSimulationService(
+      repository,
+      undefined,
+      () => new Date('2026-05-06T18:51:00.000Z'),
+    );
+
+    const result = await service.simulateNextMatch('manager-1');
+
+    assert.equal(result.fixtureId, 'fixture-1');
+    assert.equal(repository.saved?.match.status, 'FINISHED');
+  });
 });
 
 const baseFixture: SimulatableFixture = {
   away: buildClub('away-club', 'Mouloudia de Jijel', 61, 58, 35),
   awayClubId: 'away-club',
+  competitionType: 'CHAMPIONSHIP',
+  cupRound: null,
+  cupRoundName: null,
+  cupTieNumber: null,
+  cupWinnerClubId: null,
   divisionId: 'division-1',
   hasFinishedMatch: false,
   home: buildClub('home-club', 'Union de Béjaïa', 64, 72, 18),
@@ -88,12 +122,18 @@ const baseFixture: SimulatableFixture = {
   status: 'SCHEDULED',
 };
 
-function createMemoryRepository(options: { fixture?: SimulatableFixture } = {}) {
+function createMemoryRepository(options: { fixture?: SimulatableFixture; preMatchInterviewSubmitted?: boolean } = {}) {
   const fixture = options.fixture ?? baseFixture;
   const repository: MatchSimulationRepository & { saved?: StoredMatchSimulation } = {
     async findNextFixtureForManager(userId) {
       assert.equal(userId, 'manager-1');
       return fixture;
+    },
+    async hasSubmittedMatchInterview(clubId, fixtureId, stage) {
+      assert.equal(clubId, fixture.managerClubId);
+      assert.equal(fixtureId, fixture.id);
+      assert.equal(stage, 'PRE_MATCH');
+      return options.preMatchInterviewSubmitted ?? true;
     },
     async saveSimulation(simulation) {
       repository.saved = simulation;

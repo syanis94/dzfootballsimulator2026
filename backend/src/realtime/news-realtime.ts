@@ -26,9 +26,25 @@ export function attachNewsRealtime(httpServer: HttpServer) {
         socket.join(buildDivisionRoom(payload.divisionId));
       }
     });
+
+    socket.on('fixtures:join', (payload: { divisionId?: string }) => {
+      if (payload.divisionId) {
+        socket.join(buildDivisionRoom(payload.divisionId));
+      }
+    });
   });
 
   return realtimeServer;
+}
+
+export function emitFixturesUpdated(input: { divisionId: string; fixtureIds?: string[] }) {
+  realtimeServer
+    ?.to(buildDivisionRoom(input.divisionId))
+    .emit('fixtures:updated', {
+      divisionId: input.divisionId,
+      fixtureIds: input.fixtureIds ?? [],
+      updatedAt: new Date().toISOString(),
+    });
 }
 
 export function emitLeagueNewsArticle(article: LeagueNewsArticle) {

@@ -30,12 +30,30 @@ describe('createSquadRepository', () => {
                   name: 'CR Test',
                 },
               ],
+              level: 'WILAYA',
             },
             id: 'club-1',
             kind: 'HUMAN',
             name: 'JS Test',
           };
         },
+        async findUnique() {
+          return {
+            budgetMinor: 0,
+            monthlyRevenueBase: 0,
+            payrollPressureCycles: 0,
+            sponsorMonthlyIncomeMinor: 0,
+            sponsorTier: 'LOCAL',
+            stadiumAvgAttendanceRate: 0,
+            stadiumCapacity: 0,
+            stadiumConcessionRate: 0,
+            stadiumMaintenanceCostMinor: 0,
+            stadiumName: 'Stade Test',
+            stadiumTicketPriceMinor: 0,
+            transferPressure: 0,
+          };
+        },
+        async update() {},
       },
       player: {
         async count(args: { where?: { clubId?: string | null } }) {

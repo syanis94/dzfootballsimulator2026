@@ -1,0 +1,1 @@
+ALTER TYPE "FixtureCompetition" ADD VALUE IF NOT EXISTS 'SECTOR_CUP';

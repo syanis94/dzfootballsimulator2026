@@ -1,4 +1,4 @@
-import { clubSetupCatalogSchema } from './clubs-api';
+import { clubSetupCatalogSchema, updateClubInputSchema } from './clubs-api';
 
 describe('clubSetupCatalogSchema', () => {
   it('keeps exact wilaya, city and division names returned by the backend', () => {
@@ -28,6 +28,28 @@ describe('clubSetupCatalogSchema', () => {
       name: 'Béjaïa',
       regionName: 'Nord-Centre',
       sector: 'NORD',
+    });
+  });
+});
+
+describe('updateClubInputSchema', () => {
+  it('accepts only the editable club customization fields', () => {
+    const parsed = updateClubInputSchema.parse({
+      awayKitId: 'away-07',
+      crestId: 'crest-09',
+      homeKitId: 'home-04',
+      name: 'JS Akbou',
+      stadiumName: 'Stade Akbou',
+      ultrasName: 'Ultras Soummam',
+    });
+
+    expect(parsed).toEqual({
+      awayKitId: 'away-07',
+      crestId: 'crest-09',
+      homeKitId: 'home-04',
+      name: 'JS Akbou',
+      stadiumName: 'Stade Akbou',
+      ultrasName: 'Ultras Soummam',
     });
   });
 });

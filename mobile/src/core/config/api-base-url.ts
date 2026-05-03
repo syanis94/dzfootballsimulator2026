@@ -17,7 +17,7 @@ export function resolveApiBaseUrl({ configuredUrl, hostUri, platform }: ResolveA
   }
 
   if (platform === 'android') {
-    return replaceLocalhost(configuredUrl, '192.168.1.78');
+    return replaceLocalhost(configuredUrl, '192.168.100.52');
   }
 
   return configuredUrl;

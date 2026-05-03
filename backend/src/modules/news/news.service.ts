@@ -10,6 +10,27 @@ import type {
 
 const ARTICLE_SOURCE = 'El Heddaf';
 
+type MatchInterviewStage = 'POST_MATCH' | 'PRE_MATCH';
+type MatchInterviewArticleAnswer = {
+  answer: string;
+  question: string;
+  questionId: string;
+};
+type MatchInterviewNewsFixture = {
+  awayClubName: string;
+  awayScore: number | null;
+  divisionId: string;
+  divisionName: string;
+  homeClubName: string;
+  homeScore: number | null;
+  id: string;
+  managerClubId: string;
+  managerClubName: string;
+  managerName: string;
+  matchday: number;
+  opponentClubName: string;
+};
+
 export class NewsService {
   constructor(private readonly repository: NewsRepository) {}
 
@@ -88,6 +109,32 @@ export class NewsService {
     });
   }
 
+  async publishMatchInterview(input: {
+    answers: MatchInterviewArticleAnswer[];
+    fixture: MatchInterviewNewsFixture;
+    stage: MatchInterviewStage;
+  }): Promise<LeagueNewsArticle> {
+    const article = buildMatchInterviewArticle(input);
+
+    return this.createAndEmitArticle({
+      ...article,
+      clubId: input.fixture.managerClubId,
+      divisionId: input.fixture.divisionId,
+      managerName: input.fixture.managerName,
+      payload: {
+        awayClubName: input.fixture.awayClubName,
+        awayScore: input.fixture.awayScore,
+        fixtureId: input.fixture.id,
+        homeClubName: input.fixture.homeClubName,
+        homeScore: input.fixture.homeScore,
+        matchday: input.fixture.matchday,
+        stage: input.stage,
+      },
+      source: ARTICLE_SOURCE,
+      type: input.stage === 'PRE_MATCH' ? 'PRE_MATCH_INTERVIEW' : 'POST_MATCH_INTERVIEW',
+    });
+  }
+
   async listMyDivisionNews(userId: string): Promise<LeagueNewsArticle[]> {
     const context = await this.repository.findClubContextByOwnerId(userId);
     if (!context) {
@@ -139,6 +186,38 @@ export function buildManagerTakeoverArticle(
     `${ARTICLE_SOURCE} annonce l'arrivée de ${context.managerName} à la tête de ${previousClubName}.`,
     `Le club évoluera désormais sous le nom ${newClubName}, avec une nouvelle identité portée depuis ${context.city}, ${context.wilaya}.`,
     `Cette reprise intervient en ${context.divisionName}, où chaque point comptera dès les prochaines journées.`,
+  ].join('\n\n');
+
+  return {
+    body,
+    summary,
+    title,
+  };
+}
+
+export function buildMatchInterviewArticle(input: {
+  answers: MatchInterviewArticleAnswer[];
+  fixture: MatchInterviewNewsFixture;
+  stage: MatchInterviewStage;
+}) {
+  const matchup = `${input.fixture.homeClubName} - ${input.fixture.awayClubName}`;
+  const isPreMatch = input.stage === 'PRE_MATCH';
+  const scoreText =
+    input.fixture.homeScore === null || input.fixture.awayScore === null
+      ? null
+      : `${input.fixture.homeScore}-${input.fixture.awayScore}`;
+  const title = isPreMatch
+    ? `${input.fixture.managerName} en conférence avant ${matchup}`
+    : `${input.fixture.managerName} réagit après ${matchup}${scoreText ? ` (${scoreText})` : ''}`;
+  const summary = isPreMatch
+    ? `${ARTICLE_SOURCE} publie les mots de ${input.fixture.managerName} avant la journée ${input.fixture.matchday} en ${input.fixture.divisionName}.`
+    : `${ARTICLE_SOURCE} recueille la réaction de ${input.fixture.managerName} après la journée ${input.fixture.matchday}.`;
+  const intro = isPreMatch
+    ? `${input.fixture.managerName}, manager de ${input.fixture.managerClubName}, s'est présenté devant la presse avant ${matchup}.`
+    : `${input.fixture.managerName}, manager de ${input.fixture.managerClubName}, a répondu après ${matchup}${scoreText ? ` terminé sur ${scoreText}` : ''}.`;
+  const body = [
+    intro,
+    ...input.answers.map((answer) => `Question: ${answer.question}\nRéponse: ${answer.answer}`),
   ].join('\n\n');
 
   return {

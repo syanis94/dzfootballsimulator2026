@@ -1,11 +1,5 @@
-import { GamePlaceholderScreen } from '@/shared/components/game-placeholder-screen';
+import { MatchDayScreen } from '@/features/matches/screens/match-day-screen';
 
 export default function MatchTabScreen() {
-  return (
-    <GamePlaceholderScreen
-      description="Le module match servira à lancer la rencontre, préparer la tactique et suivre le live."
-      eyebrow="Jour de match"
-      title="Match"
-    />
-  );
+  return <MatchDayScreen />;
 }

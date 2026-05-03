@@ -13,6 +13,8 @@ import {
   homeRoutes,
   standingRoutes,
 } from '../modules/competitions/competition.routes.js';
+import { facilitiesRoutes } from '../modules/facilities/facilities.routes.js';
+import { financeRoutes } from '../modules/finances/finance.routes.js';
 import { footballDataRoutes } from '../modules/football-data/football-data.routes.js';
 import { matchSimulationRoutes } from '../modules/match-engine/match-simulation.routes.js';
 import { newsRoutes } from '../modules/news/news.routes.js';
@@ -54,6 +56,8 @@ export function createApp() {
   app.use('/api/clubs', clubRoutes);
   app.use('/api/competitions', competitionRoutes);
   app.use('/api/divisions', divisionRoutes);
+  app.use('/api/facilities', facilitiesRoutes);
+  app.use('/api/finances', financeRoutes);
   app.use('/api/football-data', footballDataRoutes);
   app.use('/api/game', gameAdminRoutes);
   app.use('/api/home', homeRoutes);

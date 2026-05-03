@@ -1,5 +1,7 @@
 import { AppError } from '../../http/app-error.js';
+import { isPreMatchConferenceOpen } from './match-interview.constants.js';
 import { simulateMatch } from './match-engine.js';
+import { getMatchFullTimeAt } from './match-timing.constants.js';
 import type {
   SimulatableFixture,
   MatchSimulationRepository,
@@ -21,6 +23,7 @@ export class MatchSimulationService {
   constructor(
     private readonly repository: MatchSimulationRepository,
     private readonly newsPublisher?: MatchNewsPublisher,
+    private readonly clock: () => Date = () => new Date(),
   ) {}
 
   async simulateNextMatch(userId: string): Promise<PublicMatchSimulationResult> {
@@ -34,6 +37,19 @@ export class MatchSimulationService {
       throw new AppError('Ce match est déjà terminé.', 409, 'MATCH_ALREADY_PLAYED');
     }
 
+    const hasPreMatchInterview = await this.repository.hasSubmittedMatchInterview(
+      fixture.managerClubId,
+      fixture.id,
+      'PRE_MATCH',
+    );
+    if (!hasPreMatchInterview && isPreMatchConferenceOpen(fixture.scheduledAt, this.clock())) {
+      throw new AppError(
+        'La conférence de presse avant-match doit être publiée avant la simulation.',
+        409,
+        'PRE_MATCH_INTERVIEW_REQUIRED',
+      );
+    }
+
     const seed = buildMatchSeed(fixture);
     const engineResult = simulateMatch({
       away: fixture.away,
@@ -43,9 +59,11 @@ export class MatchSimulationService {
     });
     const publicResult = {
       ...engineResult,
+      divisionId: fixture.divisionId,
       fixtureId: fixture.id,
       matchday: fixture.matchday,
     };
+    const finishedAt = getMatchFullTimeAt(fixture.scheduledAt, this.clock());
 
     const savedSimulation = await this.repository.saveSimulation({
       engineResult,
@@ -54,7 +72,7 @@ export class MatchSimulationService {
       match: {
         awayScore: engineResult.score.away,
         homeScore: engineResult.score.home,
-        playedAt: fixture.scheduledAt ?? new Date(),
+        playedAt: finishedAt,
         seed,
         status: 'FINISHED',
       },

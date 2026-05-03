@@ -16,6 +16,8 @@ const leagueNewsArticleSchema = z.object({
   type: z.enum([
     'INTERVIEW_MANAGER',
     'MANAGER_TAKEOVER',
+    'POST_MATCH_INTERVIEW',
+    'PRE_MATCH_INTERVIEW',
     'PLAYER_MOTM',
     'PLAYER_TOP_ASSIST',
     'PLAYER_TOP_SCORER',

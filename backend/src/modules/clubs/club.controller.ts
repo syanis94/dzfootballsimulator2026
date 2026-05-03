@@ -9,7 +9,7 @@ import { NewsService } from '../news/news.service.js';
 import { createSquadRepository } from '../squad/squad.repository.js';
 import { SquadService } from '../squad/squad.service.js';
 import { createClubRepository } from './club.repository.js';
-import { createClubSchema } from './club.schemas.js';
+import { createClubSchema, updateClubSchema } from './club.schemas.js';
 import { ClubService } from './club.service.js';
 
 const clubService = new ClubService(createClubRepository(prisma));
@@ -35,4 +35,11 @@ export async function createMyClub(request: Request, response: Response) {
   const club = await clubService.getMyClub(auth.userId);
 
   response.status(201).json({ club });
+}
+
+export async function updateMyClub(request: Request, response: Response) {
+  const auth = requireAuthContext(request);
+  const club = await clubService.updateMyClub(auth.userId, updateClubSchema.parse(request.body));
+
+  response.json({ club });
 }

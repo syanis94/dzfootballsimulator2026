@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
-import { calculatePlayerOverall } from '../squad/player-overall.js';
+import { resolveVisiblePlayerOverall } from '../squad/player-overall.js';
 import { calculateTeamOverall } from '../squad/team-overall.js';
 import { buildSlotsForFormation } from './tactics.service.js';
 import type {
@@ -139,6 +139,7 @@ function mapClub(club: {
     teamOverall: calculateTeamOverall(players.map((player) => ({
       attributes: player.attributes ?? mapPlayerAttributes(club.players.find((item) => item.id === player.id)!),
       id: player.id,
+      overallCurrent: player.overall,
       position: player.position,
     }))),
   };
@@ -186,7 +187,11 @@ function mapTacticClubPlayer(player: TacticWithRelations['club']['players'][numb
     id: player.id,
     jerseyNumber: player.jerseyNumber,
     morale: player.morale,
-    overall: calculatePlayerOverall(player.position, attributes),
+    overall: resolveVisiblePlayerOverall({
+      attributes,
+      overallCurrent: player.overallCurrent,
+      position: player.position,
+    }),
     personality: player.personality,
     position: player.position,
     potential: player.potential,

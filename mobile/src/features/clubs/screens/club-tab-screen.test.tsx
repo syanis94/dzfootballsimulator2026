@@ -1,14 +1,26 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react-native';
-import { type PropsWithChildren } from 'react';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { Children, type PropsWithChildren } from 'react';
 import * as ReactNative from 'react-native';
 
 import { getMyClub } from '@/features/clubs/api/clubs-api';
+import { getMyClubFacilities } from '@/features/facilities/api/facilities-api';
 
 import ClubTabScreen from '../../../app/(tabs)/club';
 
+jest.mock('expo-router', () => ({
+  router: {
+    push: jest.fn(),
+  },
+}));
+
 jest.mock('@/features/clubs/api/clubs-api', () => ({
   getMyClub: jest.fn(),
+}));
+
+jest.mock('@/features/facilities/api/facilities-api', () => ({
+  getMyClubFacilities: jest.fn(),
 }));
 
 function TestProviders({ children }: PropsWithChildren) {
@@ -33,29 +45,215 @@ describe('ClubTabScreen', () => {
       scale: 1,
       width: 844,
     });
-  });
-
-  it('shows the real team overall from the club payload', async () => {
     jest.mocked(getMyClub).mockResolvedValue({
       club: {
-        awayKitId: 'away',
+        awayKitId: 'away-01',
+        budgetMinor: 42_500_000,
         city: 'Bejaia',
-        crestId: 'crest',
-        homeKitId: 'home',
+        crestId: 'crest-01',
+        economySummary: {
+          budgetMinor: 42_500_000,
+          maintenanceMinor: 1_250_000,
+          monthlyIncomeMinor: 0,
+          monthlyRevenueBase: 0,
+          monthlySalaryBill: 0,
+          netBalanceMinor: 8_400_000,
+          payrollPressureCycles: 0,
+          sponsorIncomeMinor: 0,
+          sponsorTier: 'LOCAL',
+          stadiumCapacity: 21_500,
+          stadiumIncomeMinor: 1_800_000,
+          stadiumTicketPriceMinor: 320,
+          transferPressure: 0,
+        },
+        homeKitId: 'home-01',
         id: 'club-1',
         name: 'Bejaia FC',
         needsInterview: false,
         squadAverageOverall: 61,
         stadiumName: 'Stade de Bejaia',
         teamOverall: 63,
-        ultrasName: 'Ultras',
+        ultrasName: 'Ultras Bejaia',
         wilaya: 'Bejaia',
       },
     });
+    jest.mocked(getMyClubFacilities).mockResolvedValue({
+      facilities: {
+        budgetMinor: 42_500_000,
+        club: {
+          id: 'club-1',
+          name: 'Bejaia FC',
+        },
+        facilities: [
+          {
+            canUpgrade: true,
+            category: 'STADIUM',
+            description: 'Capacité, billetterie et coût d’entretien du stade.',
+            effectLabel: '21 500 places · entretien 1 250 000 DZD',
+            label: 'Stade',
+            level: 6,
+            maxLevel: 10,
+            nextEffectLabel: '23 000 places · entretien 1 350 000 DZD',
+            sortOrder: 1,
+            type: 'STADIUM',
+            upgradeCostMinor: 1_200_000,
+          },
+          {
+            canUpgrade: true,
+            category: 'MEDICAL',
+            description: 'Récupération, fatigue et gestion des blessures.',
+            effectLabel: 'Récupération +15% · risque blessure -10%',
+            label: 'Infirmerie',
+            level: 5,
+            maxLevel: 10,
+            nextEffectLabel: 'Récupération +18% · risque blessure -12%',
+            sortOrder: 2,
+            type: 'INFIRMARY',
+            upgradeCostMinor: 520_000,
+          },
+          {
+            canUpgrade: true,
+            category: 'YOUTH',
+            description: 'Développement des jeunes et potentiel futur.',
+            effectLabel: 'Jeunes +12% · potentiel +2',
+            label: 'Centre de formation',
+            level: 6,
+            maxLevel: 10,
+            nextEffectLabel: 'Jeunes +14% · potentiel +3',
+            sortOrder: 3,
+            type: 'ACADEMY',
+            upgradeCostMinor: 650_000,
+          },
+          {
+            canUpgrade: true,
+            category: 'SPORTING',
+            description: 'Progression quotidienne, forme et travail tactique.',
+            effectLabel: 'Progression +14% · forme +4',
+            label: "Centre d'entraînement",
+            level: 7,
+            maxLevel: 10,
+            nextEffectLabel: 'Progression +16% · forme +4',
+            sortOrder: 4,
+            type: 'TRAINING_CENTER',
+            upgradeCostMinor: 900_000,
+          },
+        ],
+        maintenanceMinor: 1_250_000,
+      },
+    });
+  });
 
+  it('renders a readable installation button grid without facility photos', async () => {
     render(<ClubTabScreen />, { wrapper: TestProviders });
 
+    expect(await screen.findByTestId('club-installations-title')).toBeTruthy();
     expect(await screen.findByText('Bejaia FC')).toBeTruthy();
-    expect(screen.getByText('GEN équipe 63')).toBeTruthy();
+    expect(screen.getByText('Budget club')).toBeTruthy();
+    expect(screen.getByText('42,5 M DZD')).toBeTruthy();
+    expect(screen.getByText('1,25 M DZD')).toBeTruthy();
+    expect(getMyClubFacilities).toHaveBeenCalledTimes(1);
+    const grid = screen.getByTestId('club-installation-buttons');
+    expect(grid).toBeTruthy();
+    expect(ReactNative.StyleSheet.flatten(grid.props.style)).toMatchObject({
+      alignSelf: 'stretch',
+      flexWrap: 'nowrap',
+      width: '100%',
+    });
+    expect(screen.getByText('Bureau de manager')).toBeTruthy();
+    expect(screen.getByText('Stade')).toBeTruthy();
+    expect(screen.getByText('Infirmerie')).toBeTruthy();
+    expect(screen.getByText('Centre de formation')).toBeTruthy();
+    expect(screen.getByText("Centre d'entraînement")).toBeTruthy();
+    expect(screen.queryByText('Transfert et recrutement')).toBeNull();
+    expect(screen.getAllByText('Améliorer')).toHaveLength(4);
+    expect(screen.queryByTestId('club-stadium-photo')).toBeNull();
+    expect(screen.queryByTestId('club-facility-photo')).toBeNull();
+  });
+
+  it('shows facility stat graphs inside each installation card', async () => {
+    render(<ClubTabScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Capacité')).toBeTruthy();
+    expect(screen.getAllByText('Amélioration')).toHaveLength(4);
+    expect(screen.getAllByText('Niv. 6')).toHaveLength(4);
+    expect(screen.getByText('21 500 places')).toBeTruthy();
+    expect(screen.getByText('320 DZD')).toBeTruthy();
+    expect(screen.getByText('400 DZD')).toBeTruthy();
+    expect(screen.getByText('Tarif billet championnat')).toBeTruthy();
+    expect(screen.getByText('Tarif billet coupe')).toBeTruthy();
+    expect(screen.getByText('Vitesse récupération')).toBeTruthy();
+    expect(screen.getByText('Crédits soins/jour')).toBeTruthy();
+    expect(screen.getByText('5 jours')).toBeTruthy();
+    expect(screen.queryByText('Joueurs créés/saison')).toBeNull();
+    expect(screen.getByText('Qualité joueurs')).toBeTruthy();
+    expect(screen.getByText('Potentiel joueurs')).toBeTruthy();
+    expect(screen.getByText('Jetons recrutement/jour')).toBeTruthy();
+    expect(screen.getByText('+3')).toBeTruthy();
+    expect(screen.getByText("Qualité d'entraînement")).toBeTruthy();
+    expect(screen.getByText('Boosts attribut/jour')).toBeTruthy();
+    expect(screen.getByText('Récupération physique')).toBeTruthy();
+    expect(screen.getByText('+7%')).toBeTruthy();
+    expect(screen.queryByText('Joueurs max/session')).toBeNull();
+    expect(screen.getByTestId('club-installation-stat-bar-stadium-capacity')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-infirmary-care-credits')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-infirmary-upgrade')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-academy-upgrade')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-academy-recruitment-tokens')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-training-upgrade')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stat-bar-training-attribute-boosts')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stats-stadium-first-upgrade')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stats-infirmary-first-upgrade')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stats-academy-first-upgrade')).toBeTruthy();
+    expect(screen.getByTestId('club-installation-stats-training-first-upgrade')).toBeTruthy();
+  });
+
+  it('places the manager office first in the grid with a professional image', async () => {
+    render(<ClubTabScreen />, { wrapper: TestProviders });
+
+    const grid = await screen.findByTestId('club-installation-buttons');
+    const firstGridChild = Children.toArray(grid.props.children)[0] as { props: { testID?: string } };
+    expect(firstGridChild.props.testID).toBe('club-manager-office-grid-card');
+
+    const stadiumCard = await screen.findByTestId('club-installation-card-stadium');
+    expect(ReactNative.StyleSheet.flatten(stadiumCard.props.style).minHeight).toBeGreaterThanOrEqual(150);
+
+    const managerOfficeCard = screen.getByTestId('club-manager-office-grid-card');
+    expect(ReactNative.StyleSheet.flatten(managerOfficeCard.props.style)).toMatchObject({
+      flex: 1,
+      minWidth: 0,
+    });
+    expect(ReactNative.StyleSheet.flatten(managerOfficeCard.props.style).width).toBeUndefined();
+    const managerOfficeImage = screen.getByTestId('club-manager-office-image');
+    expect(managerOfficeImage.props.source).toBeTruthy();
+    const managerOfficeImageStyle = ReactNative.StyleSheet.flatten(managerOfficeImage.props.style);
+    expect(managerOfficeImageStyle).toMatchObject({
+      width: '100%',
+    });
+    expect(managerOfficeImageStyle.height).toBeLessThanOrEqual(52);
+    expect(screen.queryByTestId('club-manager-office-drawn-image')).toBeNull();
+  });
+
+  it('opens the active installation screen from each improve button', async () => {
+    render(<ClubTabScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByLabelText('Améliorer Stade'));
+
+    expect(router.push).toHaveBeenCalledWith('/club/installations/stadium');
+  });
+
+  it('opens the manager office from the grid card', async () => {
+    render(<ClubTabScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByLabelText('Bureau de manager'));
+
+    expect(router.push).toHaveBeenCalledWith('/club/manager-office');
+  });
+
+  it('opens customization when the manager presses the club header', async () => {
+    render(<ClubTabScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByLabelText('Personnaliser mon club'));
+
+    expect(router.push).toHaveBeenCalledWith('/club/customize');
   });
 });

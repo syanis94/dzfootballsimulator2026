@@ -102,6 +102,18 @@ export function calculatePlayerOverall(
   return clamp(Math.floor(score + Number.EPSILON * 100), 1, 99);
 }
 
+export function resolveVisiblePlayerOverall(input: {
+  attributes: PlayerAttributes;
+  overallCurrent?: number | null;
+  position: SquadPlayerPosition;
+}): number {
+  if (typeof input.overallCurrent === 'number' && Number.isFinite(input.overallCurrent)) {
+    return clamp(Math.round(input.overallCurrent), 0, 100);
+  }
+
+  return calculatePlayerOverall(input.position, input.attributes);
+}
+
 function fullBackWeights(): AttributeWeight[] {
   return [
     { key: 'pace', weight: 0.18 },

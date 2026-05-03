@@ -100,6 +100,21 @@ enum FixtureStatus {
   POSTPONED
 }
 
+enum FixtureCompetition {
+  CHAMPIONSHIP
+  WILAYA_CUP
+  ALGERIA_CUP
+  REGIONAL_CUP
+  SECTOR_CUP
+}
+
+enum ClubFacilityType {
+  STADIUM
+  INFIRMARY
+  TRAINING_CENTER
+  ACADEMY
+}
+
 enum MatchStatus {
   SCHEDULED
   LIVE
@@ -237,6 +252,24 @@ model Club {
   budgetMinor   Int              @default(12000000)
   salaryLevel   Int              @default(45)
   squadStrength Int              @default(52)
+  monthlyRevenueBase Int         @default(0)
+  monthlySalaryBill  Int         @default(0)
+  sponsorTier        String      @default("LOCAL")
+  sponsorMonthlyIncomeMinor Int  @default(0)
+  sponsorExpiresAt   DateTime?
+  stadiumCapacity    Int         @default(0)
+  stadiumMaintenanceCostMinor Int @default(0)
+  stadiumTicketPriceMinor Int    @default(0)
+  championshipTicketPriceMinor Int @default(0)
+  wilayaCupTicketPriceMinor Int @default(0)
+  algeriaCupTicketPriceMinor Int @default(0)
+  matchWinBonusMinor Int @default(0)
+  matchDrawBonusMinor Int @default(0)
+  stadiumAvgAttendanceRate Float @default(0.35)
+  stadiumConcessionRate Float    @default(0.1)
+  payrollPressureCycles Int      @default(0)
+  transferPressure   Int         @default(0)
+  lastSalarySettlementSeasonId String?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
   players       Player[]
@@ -246,12 +279,27 @@ model Club {
   awayFixtures  Fixture[]        @relation("FixtureAwayClub")
   standings     Standing[]
   newsArticles  LeagueNewsArticle[]
+  financeTransactions FinanceTransaction[]
+  facilities    ClubFacility[]
 
   @@index([wilaya])
   @@index([wilayaId])
   @@index([regionId])
   @@index([sector])
   @@index([divisionId])
+}
+
+model ClubFacility {
+  id        String           @id @default(cuid())
+  clubId    String
+  club      Club             @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  type      ClubFacilityType
+  level     Int              @default(1)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([clubId, type])
+  @@index([clubId])
 }
 
 model Region {
@@ -310,6 +358,7 @@ model Season {
   fixtures  Fixture[]
   matches   Match[]
   standings Standing[]
+  financeTransactions FinanceTransaction[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
@@ -409,6 +458,26 @@ model LeagueNewsArticle {
   @@index([divisionId, type, createdAt])
 }
 
+model FinanceTransaction {
+  id          String   @id @default(cuid())
+  clubId      String
+  club        Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  seasonId    String?
+  season      Season?  @relation(fields: [seasonId], references: [id], onDelete: SetNull)
+  fixtureId   String?
+  type        String
+  label       String
+  amountMinor Int
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([clubId, createdAt])
+  @@index([clubId, type, createdAt])
+  @@index([seasonId])
+  @@index([fixtureId])
+}
+
 model Player {
   id            String                    @id @default(cuid())
   clubId        String?
@@ -421,6 +490,14 @@ model Player {
   personality   PlayerPersonality
   status        PlayerStatus              @default(AVAILABLE)
   potential     Int                       @default(60)
+  overallCurrent Int                      @default(55)
+  overallBase    Int                      @default(55)
+  agePeakBand    String                   @default("PRIME")
+  form           Int                      @default(50)
+  adaptationScore Int                     @default(100)
+  matchesPlayedThisDivisionCycle Int      @default(0)
+  matchesSincePromotion Int?
+  ratingTrendTags String[]                @default([])
   morale        Int                       @default(70)
   fatigue       Int                       @default(10)
   finishing     Int                       @default(50)
@@ -542,7 +619,12 @@ model Fixture {
   division    Division      @relation(fields: [divisionId], references: [id], onDelete: Cascade)
   seasonId    String
   season      Season        @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  competitionType FixtureCompetition @default(CHAMPIONSHIP)
   matchday    Int
+  cupRound    Int?
+  cupRoundName String?
+  cupTieNumber Int?
+  cupWinnerClubId String?
   homeClubId  String?
   homeClub    Club?         @relation("FixtureHomeClub", fields: [homeClubId], references: [id], onDelete: Cascade)
   awayClubId  String?
@@ -554,7 +636,9 @@ model Fixture {
   updatedAt   DateTime      @updatedAt
 
   @@index([divisionId, matchday])
+  @@index([divisionId, competitionType, cupRound])
   @@index([seasonId])
+  @@index([seasonId, competitionType])
   @@index([homeClubId])
   @@index([awayClubId])
 }

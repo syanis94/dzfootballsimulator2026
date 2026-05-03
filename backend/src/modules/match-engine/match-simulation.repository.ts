@@ -1,8 +1,21 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { AppError } from '../../http/app-error.js';
+import {
+  advanceWilayaCupAfterFixture,
+  ALGERIA_CUP_ELIGIBLE_DIVISIONS,
+  isCupFixtureEligibleForDivision,
+  isManagedCupCompetition,
+  REGIONAL_CUP_ELIGIBLE_DIVISIONS,
+  resolveCupWinner,
+  SECTOR_CUP_ELIGIBLE_DIVISIONS,
+  toCompetitionFinanceType,
+  WILAYA_CUP_ELIGIBLE_DIVISIONS,
+} from '../competitions/wilaya-cup.js';
+import { applyMatchFinanceUpdates } from '../finances/prisma-finance-service.js';
+import { applyPostMatchGameplayUpdates } from '../gameplay/prisma-gameplay-service.js';
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
-import { calculatePlayerOverall } from '../squad/player-overall.js';
+import { resolveVisiblePlayerOverall } from '../squad/player-overall.js';
 import type { MatchEngineTeam } from './match-engine.types.js';
 import type {
   MatchSimulationRepository,
@@ -24,6 +37,11 @@ const fixtureInclude = {
     include: {
       players: true,
       tactics: true,
+    },
+  },
+  division: {
+    select: {
+      level: true,
     },
   },
   match: true,
@@ -66,12 +84,57 @@ export function createMatchSimulationRepository(prisma: PrismaClient): MatchSimu
           homeClubId: {
             not: null,
           },
-          OR: [
+          AND: [
             {
-              homeClubId: club.id,
+              OR: [
+                {
+                  homeClubId: club.id,
+                },
+                {
+                  awayClubId: club.id,
+                },
+              ],
             },
             {
-              awayClubId: club.id,
+              OR: [
+                {
+                  competitionType: {
+                    equals: 'CHAMPIONSHIP',
+                  },
+                },
+                {
+                  competitionType: 'ALGERIA_CUP',
+                  division: {
+                    level: {
+                      in: [...ALGERIA_CUP_ELIGIBLE_DIVISIONS],
+                    },
+                  },
+                },
+                {
+                  competitionType: 'REGIONAL_CUP',
+                  division: {
+                    level: {
+                      in: [...REGIONAL_CUP_ELIGIBLE_DIVISIONS],
+                    },
+                  },
+                },
+                {
+                  competitionType: 'SECTOR_CUP',
+                  division: {
+                    level: {
+                      in: [...SECTOR_CUP_ELIGIBLE_DIVISIONS],
+                    },
+                  },
+                },
+                {
+                  competitionType: 'WILAYA_CUP',
+                  division: {
+                    level: {
+                      in: [...WILAYA_CUP_ELIGIBLE_DIVISIONS],
+                    },
+                  },
+                },
+              ],
             },
           ],
           status: 'SCHEDULED',
@@ -86,6 +149,19 @@ export function createMatchSimulationRepository(prisma: PrismaClient): MatchSimu
           }
         : null;
     },
+    async hasSubmittedMatchInterview(clubId, fixtureId, stage) {
+      const articles = await prisma.leagueNewsArticle.findMany({
+        select: {
+          payload: true,
+        },
+        where: {
+          clubId,
+          type: stage === 'PRE_MATCH' ? 'PRE_MATCH_INTERVIEW' : 'POST_MATCH_INTERVIEW',
+        },
+      });
+
+      return articles.some((article) => isMatchInterviewPayload(article.payload, fixtureId, stage));
+    },
     async saveSimulation(simulation) {
       return prisma.$transaction(async (tx) => saveSimulationInTransaction(tx, simulation));
     },
@@ -98,6 +174,11 @@ async function saveSimulationInTransaction(
 ) {
   const currentFixture = await tx.fixture.findUnique({
     include: {
+      division: {
+        select: {
+          level: true,
+        },
+      },
       match: true,
     },
     where: {
@@ -111,6 +192,15 @@ async function saveSimulationInTransaction(
 
   if (currentFixture.status === 'PLAYED' || currentFixture.match?.status === 'FINISHED') {
     throw new AppError('Ce match est déjà terminé.', 409, 'MATCH_ALREADY_PLAYED');
+  }
+  if (
+    currentFixture.competitionType !== 'CHAMPIONSHIP' &&
+    !isCupFixtureEligibleForDivision({
+      competitionType: currentFixture.competitionType,
+      divisionLevel: currentFixture.division.level,
+    })
+  ) {
+    throw new AppError("Votre division n'est pas qualifiée pour cette coupe.", 409, 'CUP_NOT_QUALIFIED');
   }
 
   const match = await tx.match.create({
@@ -143,16 +233,42 @@ async function saveSimulationInTransaction(
     });
   }
 
+  const cupWinnerClubId = isManagedCupCompetition(simulation.fixture.competitionType)
+    ? resolveCupWinner({
+        awayClubId: simulation.fixture.awayClubId,
+        awayScore: simulation.engineResult.score.away,
+        fixtureId: simulation.fixture.id,
+        homeClubId: simulation.fixture.homeClubId,
+        homeScore: simulation.engineResult.score.home,
+      })
+    : null;
+
   await tx.fixture.update({
     data: {
+      ...(cupWinnerClubId ? { cupWinnerClubId } : {}),
       status: 'PLAYED',
     },
     where: {
       id: simulation.fixture.id,
     },
   });
-  await applyStandingDelta(tx, simulation.fixture, simulation.fixture.homeClubId, simulation.standingDeltas.home);
-  await applyStandingDelta(tx, simulation.fixture, simulation.fixture.awayClubId, simulation.standingDeltas.away);
+  if (simulation.fixture.competitionType === 'CHAMPIONSHIP') {
+    await applyStandingDelta(tx, simulation.fixture, simulation.fixture.homeClubId, simulation.standingDeltas.home);
+    await applyStandingDelta(tx, simulation.fixture, simulation.fixture.awayClubId, simulation.standingDeltas.away);
+  }
+  await applyPostMatchGameplayUpdates(tx, {
+    clubIds: [simulation.fixture.homeClubId, simulation.fixture.awayClubId],
+    divisionId: simulation.fixture.divisionId,
+    playerRatings: simulation.engineResult.playerRatings,
+  });
+  await applyMatchFinanceUpdates(tx, {
+    competition: toCompetitionFinanceType(simulation.fixture.competitionType),
+    fixture: simulation.fixture,
+    score: simulation.engineResult.score,
+  });
+  await advanceWilayaCupAfterFixture(tx, {
+    fixtureId: simulation.fixture.id,
+  });
 
   return {
     ...simulation.publicResult,
@@ -223,6 +339,11 @@ function mapFixture(fixture: FixtureWithRelations): SimulatableFixture | null {
   return {
     away: mapClub(fixture.awayClub),
     awayClubId: fixture.awayClubId,
+    competitionType: fixture.competitionType,
+    cupRound: fixture.cupRound,
+    cupRoundName: fixture.cupRoundName,
+    cupTieNumber: fixture.cupTieNumber,
+    cupWinnerClubId: fixture.cupWinnerClubId,
     divisionId: fixture.divisionId,
     hasFinishedMatch: fixture.match?.status === 'FINISHED',
     home: mapClub(fixture.homeClub),
@@ -247,7 +368,11 @@ function mapClub(club: ClubWithSimulationData): MatchEngineTeam {
       id: player.id,
       morale: player.morale,
       name: player.displayName,
-      overall: calculatePlayerOverall(player.position, mapPlayerAttributes(player)),
+      overall: resolveVisiblePlayerOverall({
+        attributes: mapPlayerAttributes(player),
+        overallCurrent: player.overallCurrent,
+        position: player.position,
+      }),
       position: player.position,
     })),
     tactic: {
@@ -260,4 +385,14 @@ function mapClub(club: ClubWithSimulationData): MatchEngineTeam {
 
 function toJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+}
+
+function isMatchInterviewPayload(value: Prisma.JsonValue, fixtureId: string, stage: 'POST_MATCH' | 'PRE_MATCH') {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    value.fixtureId === fixtureId &&
+    value.stage === stage
+  );
 }

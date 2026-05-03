@@ -12,6 +12,10 @@ jest.mock('@/features/competitions/api/competitions-api', () => ({
   getMySeason: jest.fn(),
 }));
 
+jest.mock('@/features/news/api/news-realtime', () => ({
+  useFixtureUpdatesSocket: jest.fn(),
+}));
+
 function TestProviders({ children }: PropsWithChildren) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -73,6 +77,9 @@ describe('StandingsScreen', () => {
           awayScore: 0,
           awayStarters: [],
           awayTeamOverall: 60,
+          competitionType: 'CHAMPIONSHIP',
+          cupRound: null,
+          cupRoundName: null,
           homeClubId: 'club-5',
           homeClubName: 'Club 5',
           homeManagerName: 'Manager 5',
@@ -125,6 +132,9 @@ describe('StandingsScreen', () => {
             },
           ],
           awayTeamOverall: 68,
+          competitionType: 'CHAMPIONSHIP',
+          cupRound: null,
+          cupRoundName: null,
           homeClubId: 'club-4',
           homeClubName: 'Alger United',
           homeManagerName: 'Yanis Manager',
@@ -184,6 +194,9 @@ describe('StandingsScreen', () => {
           awayScore: null,
           awayStarters: [],
           awayTeamOverall: 62,
+          competitionType: 'CHAMPIONSHIP',
+          cupRound: null,
+          cupRoundName: null,
           homeClubId: 'club-8',
           homeClubName: 'Club 8',
           homeManagerName: 'Manager 8',
@@ -195,6 +208,58 @@ describe('StandingsScreen', () => {
           matchday: 21,
           playedAt: null,
           scheduledAt: '2026-05-26T19:00:00.000Z',
+          stats: null,
+          status: 'SCHEDULED',
+          substitutions: [],
+          summaryEvents: [],
+        },
+        {
+          awayClubId: 'club-10',
+          awayClubName: 'Club 10',
+          awayManagerName: 'Manager 10',
+          awayScore: null,
+          awayStarters: [],
+          awayTeamOverall: 62,
+          competitionType: 'ALGERIA_CUP',
+          cupRound: 1,
+          cupRoundName: 'Tour 1',
+          homeClubId: 'club-4',
+          homeClubName: 'Alger United',
+          homeManagerName: 'Yanis Manager',
+          homeScore: null,
+          homeStarters: [],
+          homeTeamOverall: 71,
+          id: 'algeria-cup-fixture-1',
+          isCurrentUserMatch: true,
+          matchday: 6,
+          playedAt: null,
+          scheduledAt: '2026-05-11T13:00:00.000Z',
+          stats: null,
+          status: 'SCHEDULED',
+          substitutions: [],
+          summaryEvents: [],
+        },
+        {
+          awayClubId: 'club-12',
+          awayClubName: 'Club 12',
+          awayManagerName: 'Manager 12',
+          awayScore: null,
+          awayStarters: [],
+          awayTeamOverall: 60,
+          competitionType: 'ALGERIA_CUP',
+          cupRound: 1,
+          cupRoundName: 'Tour 1',
+          homeClubId: 'club-11',
+          homeClubName: 'Club 11',
+          homeManagerName: 'Manager 11',
+          homeScore: null,
+          homeStarters: [],
+          homeTeamOverall: 61,
+          id: 'algeria-cup-fixture-neutral',
+          isCurrentUserMatch: false,
+          matchday: 6,
+          playedAt: null,
+          scheduledAt: '2026-05-11T19:00:00.000Z',
           stats: null,
           status: 'SCHEDULED',
           substitutions: [],
@@ -276,7 +341,7 @@ describe('StandingsScreen', () => {
         minWidth: expect.any(Number),
       }),
     );
-    expect(screen.getByText('À venir')).toBeTruthy();
+    expect(screen.getAllByText('À venir').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Alger United').length).toBeGreaterThan(0);
     expect(screen.getAllByText('JS Kabylie').length).toBeGreaterThan(0);
     expect(screen.getByText('2 - 1')).toBeTruthy();
@@ -301,5 +366,144 @@ describe('StandingsScreen', () => {
     expect(screen.getByText('Homme du match')).toBeTruthy();
     expect(screen.getByText('Événements clés')).toBeTruthy();
     expect(screen.getByText("Alger United prend l'avantage.")).toBeTruthy();
+  });
+
+  it('centers the upcoming match sheet and shows kickoff date instead of scheduled status', async () => {
+    render(<StandingsScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Rencontres' }));
+    fireEvent.press(screen.getByTestId('fixture-fixture-21-next'));
+
+    expect(screen.getByText('Fiche rencontre')).toBeTruthy();
+    const backdropStyle = StyleSheet.flatten(screen.getByTestId('match-details-backdrop').props.style);
+    const modalStyle = StyleSheet.flatten(screen.getByTestId('match-details-card').props.style);
+    const kickoffPillText = screen.getByTestId('match-details-kickoff-pill');
+
+    expect(backdropStyle).toEqual(
+      expect.objectContaining({
+        alignItems: 'center',
+        height: 390,
+        justifyContent: 'center',
+        width: 844,
+      }),
+    );
+    expect(backdropStyle.paddingHorizontal).toBeUndefined();
+    expect(modalStyle).toEqual(
+      expect.objectContaining({
+        alignSelf: 'center',
+        width: expect.any(Number),
+      }),
+    );
+    expect(modalStyle.width).toBeLessThanOrEqual(720);
+    expect(modalStyle.width).toBeGreaterThan(680);
+    expect(kickoffPillText.props.children).toEqual(expect.stringMatching(/26 mai.*[0-9]{2}:[0-9]{2}/));
+    expect(kickoffPillText.props.children).not.toBe('Programmé');
+  });
+
+  it("shows Coupe d'Algerie content for national divisions through cup tabs", async () => {
+    render(<StandingsScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Rencontres' }));
+    fireEvent.press(screen.getByRole('button', { name: "Coupe d'Algérie" }));
+
+    expect(screen.getByTestId('cup-tabs')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rencontres' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Schéma coupe' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Stats' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Meilleurs buteurs' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Meilleurs passeurs' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cartons jaunes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cartons rouges' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Notes' })).toBeTruthy();
+    expect(screen.getByTestId('current-team-fixture-algeria-cup-fixture-1')).toBeTruthy();
+    expect(screen.getByTestId('fixture-algeria-cup-fixture-neutral')).toBeTruthy();
+    expect(screen.getAllByText("Coupe d'Algérie").length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Tour 1').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Si tu passes')).toBeNull();
+    expect(screen.queryByTestId('standings-zero-stats')).toBeNull();
+    expect(screen.queryByTestId('fixture-fixture-21-next')).toBeNull();
+
+    const myCupCardStyle = StyleSheet.flatten(screen.getByTestId('current-team-fixture-algeria-cup-fixture-1').props.style);
+    expect(myCupCardStyle).toEqual(
+      expect.objectContaining({
+        backgroundColor: expect.stringContaining('168,85,247'),
+      }),
+    );
+    const neutralCupCardStyle = StyleSheet.flatten(screen.getByTestId('fixture-algeria-cup-fixture-neutral').props.style);
+    expect(neutralCupCardStyle?.backgroundColor).not.toContain('168,85,247');
+
+    fireEvent.press(screen.getByRole('button', { name: 'Schéma coupe' }));
+    expect(screen.getByTestId('cup-bracket-scroll')).toBeTruthy();
+    expect(screen.getByText('Si tu passes')).toBeTruthy();
+    expect(screen.queryByTestId('current-team-fixture-algeria-cup-fixture-1')).toBeNull();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Meilleurs buteurs' }));
+    expect(screen.getAllByText('Meilleurs buteurs').length).toBeGreaterThan(0);
+    expect(screen.getByText('JOUEUR')).toBeTruthy();
+    expect(screen.getByText('CLUB')).toBeTruthy();
+    expect(screen.getByText('BUTS')).toBeTruthy();
+    expect(screen.getByTestId('standings-zero-stats')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Cartons rouges' }));
+    expect(screen.getByText('CR')).toBeTruthy();
+  });
+
+  it('shows the local cup for lower divisions instead of Coupe Algerie', async () => {
+    jest.mocked(getMySeason).mockResolvedValueOnce({
+      currentMatchday: 8,
+      division: {
+        clubCount: 14,
+        code: 'regional-season-2026',
+        id: 'regional-division-1',
+        level: 'REGIONAL',
+        name: 'Ligue Regionale Centre',
+        regionName: 'Centre',
+        sector: null,
+        wilayaName: null,
+      },
+      nextMatch: null,
+      recentForm: [],
+      scheduledMatches: [{
+        awayClubId: 'club-12',
+        awayClubName: 'Club 12',
+        awayManagerName: 'Manager 12',
+        awayScore: null,
+        awayStarters: [],
+        awayTeamOverall: 60,
+        competitionType: 'REGIONAL_CUP',
+        cupRound: 1,
+        cupRoundName: 'Tour 1',
+        homeClubId: 'club-4',
+        homeClubName: 'Alger United',
+        homeManagerName: 'Yanis Manager',
+        homeScore: null,
+        homeStarters: [],
+        homeTeamOverall: 71,
+        id: 'regional-cup-fixture-1',
+        isCurrentUserMatch: true,
+        matchday: 6,
+        playedAt: null,
+        scheduledAt: '2026-05-11T13:00:00.000Z',
+        stats: null,
+        status: 'SCHEDULED',
+        substitutions: [],
+        summaryEvents: [],
+      }],
+      season: {
+        code: 'season-2026',
+        id: 'season-1',
+        name: 'Saison 2026',
+      },
+      standings,
+    });
+    render(<StandingsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByRole('button', { name: 'Coupe Régionale' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: "Coupe d'Algérie" })).toBeNull();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Coupe Régionale' }));
+
+    expect(screen.getByTestId('current-team-fixture-regional-cup-fixture-1')).toBeTruthy();
+    expect(screen.getAllByText('Coupe Régionale').length).toBeGreaterThan(0);
   });
 });

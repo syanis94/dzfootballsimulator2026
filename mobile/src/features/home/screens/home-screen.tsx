@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import {
   Activity,
@@ -20,7 +20,7 @@ import {
   WalletCards,
   X,
 } from 'lucide-react-native';
-import { type PropsWithChildren, useCallback, useState } from 'react';
+import { type PropsWithChildren, useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
@@ -38,11 +38,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
-import { simulateNextMatch, type MatchSimulationResult } from '@/features/matches/api/matches-api';
-import { getMyDivisionNews, type LeagueNewsArticle } from '@/features/news/api/news-api';
-import { useLeagueNewsSocket } from '@/features/news/api/news-realtime';
-import { getMyTactic, type Tactic } from '@/features/tactics/api/tactics-api';
 import { MatchDetailsModal } from '@/features/competitions/screens/standings-screen';
+import {
+  formatMatchScore,
+  getMatchLiveStatus,
+  getMatchStatusLabel,
+  isPostMatchConferenceWindow,
+} from '@/features/matches/match-live-status';
+import { getMyDivisionNews, type LeagueNewsArticle } from '@/features/news/api/news-api';
+import { useFixtureUpdatesSocket, useLeagueNewsSocket } from '@/features/news/api/news-realtime';
+import { getMyTactic, type Tactic } from '@/features/tactics/api/tactics-api';
 import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
@@ -239,7 +244,7 @@ function mergeNewsArticles(
       seen.add(article.id);
       return true;
     })
-    .slice(0, 10)
+    .slice(0, 20)
     .map((article) => ({
       article,
       icon: getNewsIcon(article.type),
@@ -271,10 +276,22 @@ function formatRecentForm(form: Array<'D' | 'N' | 'V'>) {
   ].filter(Boolean).join(' - ');
 }
 
+function formatCompactMoney(value: number) {
+  const absolute = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (absolute >= 1_000_000) {
+    const millions = absolute / 1_000_000;
+    const formatted = Number.isInteger(millions) ? millions.toFixed(0) : millions.toFixed(1).replace('.', ',');
+    return `${sign}${formatted} M DZD`;
+  }
+
+  return `${sign}${Math.round(absolute).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} DZD`;
+}
+
 export function HomeScreen() {
   const scale = useGameScale();
   const queryClient = useQueryClient();
-  const [lastMatchResult, setLastMatchResult] = useState<MatchSimulationResult | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [realtimeNews, setRealtimeNews] = useState<LeagueNewsArticle[]>([]);
   const [selectedArticle, setSelectedArticle] = useState<LeagueNewsArticle | null>(null);
   const [selectedMatch, setSelectedMatch] = useState<{ dayNumber: number; match: ScheduledMatch } | null>(null);
@@ -312,20 +329,22 @@ export function HomeScreen() {
     queryKey: ['my-tactic'],
     queryFn: getMyTactic,
   });
-  const simulateMatchMutation = useMutation({
-    mutationFn: simulateNextMatch,
-    onSuccess: (result) => {
-      setLastMatchResult(result);
-      queryClient.invalidateQueries({ queryKey: ['my-season'] });
-      queryClient.invalidateQueries({ queryKey: ['my-division-news'] });
-    },
-  });
   const handleRealtimeArticle = useCallback((article: LeagueNewsArticle) => {
     setRealtimeNews((current) =>
-      [article, ...current.filter((item) => item.id !== article.id)].slice(0, 10),
+      [article, ...current.filter((item) => item.id !== article.id)].slice(0, 20),
     );
   }, []);
+  const handleFixturesUpdated = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['my-season'] });
+    queryClient.invalidateQueries({ queryKey: ['match-press-conference'] });
+  }, [queryClient]);
   useLeagueNewsSocket(mySeason?.division.id, handleRealtimeArticle);
+  useFixtureUpdatesSocket(mySeason?.division.id, handleFixturesUpdated);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(intervalId);
+  }, []);
 
   const logout = async () => {
     await authTokenStorage.remove();
@@ -334,7 +353,6 @@ export function HomeScreen() {
   };
 
   const refreshDashboard = () => {
-    setLastMatchResult(null);
     refetch();
     refetchSeason();
     if (club) {
@@ -357,6 +375,7 @@ export function HomeScreen() {
       : createFallbackRankingRows(club?.name ?? 'Bejaia FC');
 
   const clubName = club?.name ?? 'Bejaia FC';
+  const budgetLabel = formatCompactMoney(club?.economySummary?.budgetMinor ?? club?.budgetMinor ?? 0);
   const divisionName = mySeason?.division.name ?? 'Ligue 1 Algérie';
   const seasonName = mySeason?.season.name ?? 'Saison 2026';
   const recentForm = mySeason?.recentForm.length ? mySeason.recentForm : [];
@@ -375,9 +394,28 @@ export function HomeScreen() {
     : mySeason?.nextMatch
       ? [mySeason.nextMatch]
       : [];
+  const postMatchConferenceMatch = scheduledMatches
+    .filter((match) => isPostMatchConferenceWindow(match, nowMs))
+    .sort((left, right) => (right.playedAt ?? '').localeCompare(left.playedAt ?? ''))[0] ?? null;
+  const activePanelMatch = postMatchConferenceMatch ?? mySeason?.nextMatch ?? null;
+  const activePanelStatus = activePanelMatch ? getMatchLiveStatus(activePanelMatch, nowMs) : 'unknown';
+  const primaryMatchActionLabel = postMatchConferenceMatch
+    ? 'Conférence après match'
+    : activePanelStatus === 'ready'
+      ? 'Jouer le match'
+      : activePanelStatus === 'live'
+        ? 'Match en cours'
+        : 'Conférence de presse';
   const calendarItems = buildHomeCalendarItems(scheduledMatches);
   const startingElevenOverall = getStartingElevenOverall(tacticData?.tactic);
-  const canSimulateNextMatch = Boolean(mySeason?.nextMatch) && !simulateMatchMutation.isPending;
+  const canOpenMatchDay = Boolean(activePanelMatch);
+  const nextMatchDayNumber = activePanelMatch ? getDayNumberForMatchday(activePanelMatch.matchday) : 1;
+  const nextMatchDateTime = activePanelMatch
+    ? `${formatCalendarDate(nextMatchDayNumber, activePanelMatch.scheduledAt)} • ${formatCalendarTime(
+        nextMatchDayNumber,
+        activePanelMatch.scheduledAt,
+      )}`
+    : 'Calendrier à confirmer';
 
   return (
     <ImageBackground
@@ -448,7 +486,7 @@ export function HomeScreen() {
                 </View>
 
                 <View style={[styles.headerStats, { gap: scale.s(4) }]}>
-                  <MetricBox icon={WalletCards} label="Budget" scale={scale} value="42,5 M DZD" />
+                  <MetricBox icon={WalletCards} label="Budget" scale={scale} value={budgetLabel} />
                   <MetricBox icon={Shield} label="Note XI" scale={scale} value={startingElevenOverall} />
                   <MetricBox icon={TrendingUp} label="Forme" scale={scale} value={recentFormLabel} />
                 </View>
@@ -466,19 +504,21 @@ export function HomeScreen() {
                     ) : isSeasonLoading ? (
                       <ActivityIndicator color="#8DFF1A" size="small" />
                     ) : (
-                      <View style={[styles.matchContent, { gap: scale.s(3) }]}>
+                      <View
+                        style={[styles.matchContent, { gap: scale.s(3) }]}
+                        testID="home-next-match-content">
                         <Pressable
                           accessibilityLabel={`Ouvrir fiche match ${
-                            mySeason?.nextMatch
-                              ? `${mySeason.nextMatch.homeClubName} - ${mySeason.nextMatch.awayClubName}`
+                            activePanelMatch
+                              ? `${activePanelMatch.homeClubName} - ${activePanelMatch.awayClubName}`
                               : `${clubName} - Alger United`
                           }`}
                           accessibilityRole="button"
                           onPress={() => {
-                            if (mySeason?.nextMatch) {
+                            if (activePanelMatch) {
                               setSelectedMatch({
-                                dayNumber: getDayNumberForMatchday(mySeason.nextMatch.matchday),
-                                match: mySeason.nextMatch,
+                                dayNumber: getDayNumberForMatchday(activePanelMatch.matchday),
+                                match: activePanelMatch,
                               });
                             }
                           }}
@@ -486,37 +526,47 @@ export function HomeScreen() {
                             styles.versusCard,
                             {
                               flex: 0,
-                              height: scale.s(42),
+                              height: scale.s(54),
                               paddingHorizontal: scale.s(5),
                             },
+                            activePanelStatus === 'live' && styles.versusCardLive,
+                            postMatchConferenceMatch && styles.versusCardPlayed,
                             pressed && styles.pressedSoft,
-                          ]}>
-                          <TeamBlock name={mySeason?.nextMatch?.homeClubName ?? clubName} scale={scale} />
+                          ]}
+                          testID="home-next-match-card">
+                          <TeamBlock name={activePanelMatch?.homeClubName ?? clubName} scale={scale} />
                           <View style={styles.matchCenter}>
-                            <AppText style={textStyle(scale, 17, styles.versus)}>VS</AppText>
+                            <AppText style={textStyle(scale, 17, styles.versus)}>
+                              {activePanelStatus === 'played' ? formatMatchScore(activePanelMatch ?? {}) : 'VS'}
+                            </AppText>
                             <AppText numberOfLines={1} style={textStyle(scale, 7, styles.matchupText)}>
-                              {mySeason?.nextMatch
-                                ? `${mySeason.nextMatch.homeClubName} - ${mySeason.nextMatch.awayClubName}`
+                              {activePanelMatch
+                                ? `${activePanelMatch.homeClubName} - ${activePanelMatch.awayClubName}`
                                 : `${clubName} - Alger United`}
                             </AppText>
                             <AppText style={textStyle(scale, 8, styles.matchMeta)}>
-                              Journée {mySeason?.currentMatchday ?? mySeason?.nextMatch?.matchday ?? 1}
+                              {activePanelMatch
+                                ? formatHomeMatchStage(activePanelMatch)
+                                : `Journée ${mySeason?.currentMatchday ?? 1}`}
                             </AppText>
-                            <AppText numberOfLines={1} style={textStyle(scale, 7, styles.matchMeta)}>
-                              {club.stadiumName}
+                            <AppText
+                              numberOfLines={1}
+                              style={textStyle(scale, 7, styles.matchMeta)}
+                              testID="home-next-match-date-time">
+                              {nextMatchDateTime}
                             </AppText>
                           </View>
-                          <TeamBlock away name={mySeason?.nextMatch?.awayClubName ?? 'Alger United'} scale={scale} />
+                          <TeamBlock away name={activePanelMatch?.awayClubName ?? 'Alger United'} scale={scale} />
                         </Pressable>
                       </View>
                     )}
 
-                    <View style={[styles.matchActions, { gap: scale.s(5) }]}>
+                    <View style={[styles.matchActions, { gap: scale.s(5) }]} testID="home-next-match-actions">
                       <ActionButton
-                        disabled={!canSimulateNextMatch}
-                        icon={CirclePlay}
-                        label={simulateMatchMutation.isPending ? 'Simulation...' : 'Simuler prochain match'}
-                        onPress={() => simulateMatchMutation.mutate()}
+                        disabled={!canOpenMatchDay}
+                        icon={activePanelStatus === 'live' ? Activity : CirclePlay}
+                        label={primaryMatchActionLabel}
+                        onPress={() => router.push('/match')}
                         primary
                         scale={scale}
                       />
@@ -527,13 +577,6 @@ export function HomeScreen() {
                         scale={scale}
                       />
                     </View>
-                    {lastMatchResult ? (
-                      <SimulationResultStrip result={lastMatchResult} scale={scale} />
-                    ) : simulateMatchMutation.error ? (
-                      <AppText numberOfLines={1} style={textStyle(scale, 7, styles.errorText)}>
-                        Simulation impossible.
-                      </AppText>
-                    ) : null}
                   </HudPanel>
 
                   <HudPanel
@@ -631,7 +674,9 @@ export function HomeScreen() {
                             item.type === 'match' ? (
                               <CalendarMatchRow
                                 key={item.match.id}
+                                isHighlighted={item.match.id === activePanelMatch?.id}
                                 item={item}
+                                nowMs={nowMs}
                                 onOpen={() => setSelectedMatch({ dayNumber: item.dayNumber, match: item.match })}
                                 scale={scale}
                               />
@@ -830,22 +875,6 @@ function ActionButton({
   );
 }
 
-function SimulationResultStrip({ result, scale }: { result: MatchSimulationResult; scale: GameScale }) {
-  return (
-    <View
-      testID="home-simulation-result"
-      style={[styles.simulationResult, { paddingHorizontal: scale.s(5), paddingVertical: scale.s(3) }]}>
-      <AppText style={textStyle(scale, 8, styles.simulationScore)}>
-        Résultat {result.score.home} - {result.score.away}
-      </AppText>
-      <AppText numberOfLines={1} style={textStyle(scale, 7, styles.simulationStats)}>
-        xG {result.stats.home.xG.toFixed(1)} - {result.stats.away.xG.toFixed(1)} • Tirs{' '}
-        {result.stats.home.shots} - {result.stats.away.shots} • Poss. {result.stats.home.possession}%
-      </AppText>
-    </View>
-  );
-}
-
 function ArticleModal({
   article,
   onClose,
@@ -912,7 +941,7 @@ function MatchSheetModal({
               <View>
                 <AppText style={textStyle(scale, 13, styles.modalTitle)}>Fiche de match</AppText>
                 <AppText numberOfLines={1} style={textStyle(scale, 8, styles.modalSubtitle)}>
-                  {divisionName}
+                  {getHomeCompetitionLabel(match, divisionName)}
                 </AppText>
               </View>
               <Pressable accessibilityLabel="Fermer fiche match" accessibilityRole="button" onPress={onClose} style={styles.modalCloseButton}>
@@ -946,7 +975,7 @@ function MatchSheetModal({
 
             <View style={[styles.modalMetaGrid, { gap: scale.s(5), marginTop: scale.s(7) }]}>
               <MetaBox label="Rencontre" scale={scale} value={`${match.homeClubName} - ${match.awayClubName}`} />
-              <MetaBox label="Journée" scale={scale} value={`Journée ${match.matchday}`} />
+              <MetaBox label={match.competitionType === 'CHAMPIONSHIP' ? 'Journée' : 'Tour'} scale={scale} value={formatHomeMatchStage(match)} />
               <MetaBox label="Date" scale={scale} value={formatCalendarDate(dayNumber, match.scheduledAt)} />
               <MetaBox label="Heure" scale={scale} value={formatCalendarTime(dayNumber, match.scheduledAt)} />
               <MetaBox label="Stade" scale={scale} value={stadiumName} />
@@ -1099,6 +1128,22 @@ function formatHomeMatchScore(match: ScheduledMatch) {
   return isMatchPlayed(match) ? `${match.homeScore} - ${match.awayScore}` : 'VS';
 }
 
+function getHomeCompetitionLabel(match: ScheduledMatch, divisionName: string) {
+  if (match.competitionType === 'ALGERIA_CUP') return "Coupe d'Algérie";
+  if (match.competitionType === 'REGIONAL_CUP') return 'Coupe Régionale';
+  if (match.competitionType === 'SECTOR_CUP') return 'Coupe Sectorielle';
+  if (match.competitionType === 'WILAYA_CUP') return 'Coupe Wilaya';
+  return divisionName;
+}
+
+function formatHomeMatchStage(match: ScheduledMatch) {
+  if (match.competitionType === 'CHAMPIONSHIP') {
+    return `Journée ${match.matchday}`;
+  }
+
+  return match.cupRoundName ?? `Tour ${match.cupRound ?? match.matchday}`;
+}
+
 function MetaBox({ label, scale, value }: { label: string; scale: GameScale; value: string }) {
   return (
     <View style={[styles.modalMetaBox, { minHeight: scale.s(34), padding: scale.s(6) }]}>
@@ -1127,29 +1172,46 @@ function formatArticleDate(createdAt: string) {
 }
 
 function CalendarMatchRow({
+  isHighlighted,
   item,
+  nowMs,
   onOpen,
   scale,
 }: {
+  isHighlighted: boolean;
   item: Extract<CalendarItem, { type: 'match' }>;
+  nowMs: number;
   onOpen: () => void;
   scale: GameScale;
 }) {
   const { match } = item;
   const matchDate = formatCalendarDate(item.dayNumber, match.scheduledAt);
   const matchTime = formatCalendarTime(item.dayNumber, match.scheduledAt);
+  const isCupMatch = match.competitionType !== 'CHAMPIONSHIP';
+  const liveStatus = getMatchLiveStatus(match, nowMs);
+  const statusLabel = getMatchStatusLabel(match, nowMs);
 
   return (
     <Pressable
       accessibilityLabel={`Ouvrir fiche calendrier ${match.homeClubName} - ${match.awayClubName}`}
       accessibilityRole="button"
       onPress={onOpen}
+      testID={`home-calendar-match-${match.id}`}
       style={({ pressed }) => [
         styles.calendarRow,
         { gap: scale.s(4), minHeight: scale.s(27), paddingHorizontal: scale.s(5) },
+        isCupMatch && styles.calendarCupRow,
+        isHighlighted && styles.calendarNextMatchRow,
+        liveStatus === 'live' && styles.calendarLiveRow,
+        liveStatus === 'played' && styles.calendarPlayedRow,
         pressed && styles.pressedSoft,
       ]}>
-      <View style={[styles.calendarBadge, { minHeight: scale.s(20), width: scale.s(34) }]}>
+      <View
+        style={[
+          styles.calendarBadge,
+          isCupMatch && styles.calendarCupBadge,
+          { minHeight: scale.s(20), width: scale.s(34) },
+        ]}>
         <AppText style={textStyle(scale, 6, styles.calendarBadgeText)}>Jour {item.dayNumber}</AppText>
       </View>
       <View style={styles.calendarBody}>
@@ -1166,10 +1228,10 @@ function CalendarMatchRow({
         </View>
         <View style={styles.calendarMetaRow}>
           <AppText numberOfLines={1} style={textStyle(scale, 6, styles.calendarStatus)}>
-            Journée {match.matchday}
+            {formatHomeMatchStage(match)}
           </AppText>
           <AppText numberOfLines={1} style={textStyle(scale, 6, styles.calendarStatusStrong)}>
-            Programmé
+            {statusLabel}
           </AppText>
         </View>
       </View>
@@ -1270,10 +1332,30 @@ const styles = StyleSheet.create({
   calendarBreakRow: {
     backgroundColor: 'rgba(247,213,122,0.08)',
   },
+  calendarCupBadge: {
+    backgroundColor: 'rgba(168,85,247,0.2)',
+    borderColor: 'rgba(168,85,247,0.72)',
+  },
+  calendarCupRow: {
+    backgroundColor: 'rgba(168,85,247,0.16)',
+    borderColor: 'rgba(168,85,247,0.58)',
+  },
+  calendarLiveRow: {
+    backgroundColor: 'rgba(255,193,7,0.2)',
+    borderColor: 'rgba(255,193,7,0.82)',
+  },
   calendarMetaRow: {
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
+  },
+  calendarNextMatchRow: {
+    backgroundColor: 'rgba(28,120,255,0.2)',
+    borderColor: 'rgba(132,203,247,0.8)',
+  },
+  calendarPlayedRow: {
+    backgroundColor: 'rgba(141,255,26,0.12)',
+    borderColor: 'rgba(141,255,26,0.62)',
   },
   calendarRow: {
     alignItems: 'center',
@@ -1419,6 +1501,7 @@ const styles = StyleSheet.create({
     marginTop: -4,
   },
   matchActions: {
+    alignItems: 'center',
     flexDirection: 'row',
   },
   matchCenter: {
@@ -1428,6 +1511,7 @@ const styles = StyleSheet.create({
   },
   matchContent: {
     flex: 1,
+    justifyContent: 'flex-end',
     minHeight: 0,
   },
   matchMeta: {
@@ -1492,7 +1576,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   modalBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     alignItems: 'center',
     backgroundColor: 'rgba(0,5,15,0.64)',
     justifyContent: 'center',
@@ -1981,6 +2065,7 @@ const styles = StyleSheet.create({
   teamBlock: {
     alignItems: 'center',
     flex: 1,
+    justifyContent: 'center',
     minWidth: 0,
   },
   teamName: {
@@ -2016,5 +2101,13 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     minHeight: 0,
+  },
+  versusCardLive: {
+    backgroundColor: 'rgba(255,193,7,0.18)',
+    borderColor: 'rgba(255,193,7,0.82)',
+  },
+  versusCardPlayed: {
+    backgroundColor: 'rgba(141,255,26,0.13)',
+    borderColor: 'rgba(141,255,26,0.72)',
   },
 });

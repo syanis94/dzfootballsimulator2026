@@ -82,7 +82,7 @@ export function createNewsRepository(prisma: PrismaClient): NewsRepository {
           createdAt: 'desc',
         },
         select: articleSelect,
-        take: 10,
+        take: 20,
         where: {
           divisionId,
         },

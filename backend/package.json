@@ -9,6 +9,8 @@
     "build": "tsc -p tsconfig.json",
     "db:seed": "prisma db seed",
     "db:reset-world": "tsx prisma/reset-world.ts",
+    "db:finance-boost": "tsx prisma/finance-boost-migration.ts",
+    "db:facilities-bootstrap": "tsx prisma/facilities-bootstrap.ts",
     "db:seed:players": "tsx prisma/seed-player-pool.ts",
     "db:refresh:player-names": "tsx prisma/refresh-player-names.ts",
     "typecheck": "tsc --noEmit",

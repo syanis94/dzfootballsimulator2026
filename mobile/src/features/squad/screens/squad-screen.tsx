@@ -635,6 +635,7 @@ function PlayerDetails({
 }) {
   const name = splitName(player.displayName);
   const attributes = buildAttributeGroups(player);
+  const trendTags = player.ratingTrendTags ?? [];
   const contractSection = (
     <View
       testID="squad-contract-section"
@@ -785,6 +786,16 @@ function PlayerDetails({
           </AppText>
         </View>
       </View>
+
+      {trendTags.length > 0 && (
+        <View style={styles.trendTagRow}>
+          {trendTags.slice(0, 5).map((tag) => (
+            <View key={tag} style={styles.trendTag}>
+              <AppText style={styles.trendTagText}>{tag}</AppText>
+            </View>
+          ))}
+        </View>
+      )}
 
       {contractSection}
       {attributesSection}
@@ -2303,6 +2314,25 @@ const styles = StyleSheet.create({
   profileValueCompact: {
     fontSize: 7,
     lineHeight: 9,
+  },
+  trendTag: {
+    backgroundColor: 'rgba(141,235,47,0.12)',
+    borderColor: 'rgba(141,235,47,0.34)',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  trendTagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  trendTagText: {
+    color: '#DDFBCB',
+    fontSize: 9,
+    fontWeight: '900',
+    lineHeight: 11,
   },
   playerRow: {
     alignItems: 'center',

@@ -80,6 +80,16 @@ describe('ClubInterviewScreen', () => {
     });
   });
 
+  it('keeps the active question and answer input in the same keyboard-aware stage', () => {
+    render(<ClubInterviewScreen />);
+
+    expect(screen.getByTestId('club-interview-keyboard-layout')).toBeTruthy();
+    expect(screen.getByTestId('club-interview-stage')).toBeTruthy();
+    expect(screen.getByTestId('club-interview-question-card')).toBeTruthy();
+    expect(screen.getByTestId('club-interview-answer-card')).toBeTruthy();
+    expect(screen.getByTestId('club-interview-answer-input')).toBeTruthy();
+  });
+
   it('lets the manager skip an interview question before publishing', async () => {
     render(<ClubInterviewScreen />);
 

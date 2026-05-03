@@ -15,11 +15,12 @@ const kickoffSlots = [
   { hour: 22, minute: 0 },
   { hour: 23, minute: 0 },
 ] as const;
+const ALGERIA_UTC_OFFSET_HOURS = 1;
 const leadKickoffSlotIndexes = [7, 2, 4, 8, 1, 5, 0, 6, 3] as const;
 
 export function generateDoubleRoundRobinFixtures(clubIds: string[]): GeneratedFixture[] {
-  if (clubIds.length !== REQUIRED_CLUB_COUNT) {
-    throw new Error(`Expected ${REQUIRED_CLUB_COUNT} clubs to generate a division calendar.`);
+  if (clubIds.length < 2) {
+    throw new Error('At least 2 clubs are required to generate a division calendar.');
   }
 
   const teams: Array<string | null> = clubIds.length % 2 === 0 ? [...clubIds] : [...clubIds, null];
@@ -37,11 +38,6 @@ export function generateDoubleRoundRobinFixtures(clubIds: string[]): GeneratedFi
       }
 
       if (!first || !second) {
-        firstHalf.push({
-          homeClubId: first ?? second ?? null,
-          awayClubId: null,
-          matchday: round + 1,
-        });
         continue;
       }
 
@@ -72,16 +68,49 @@ export function generateDoubleRoundRobinFixtures(clubIds: string[]): GeneratedFi
 }
 
 export function getScheduledAtForFixture(matchday: number, slotIndex: number) {
-  const dayOffset =
-    matchday <= FIRST_HALF_MATCHDAY_COUNT
-      ? matchday - 1
-      : matchday + 2;
+  const dayOffset = getMatchdayDayOffset(matchday);
   const shuffledSlots = getShuffledKickoffSlots(matchday);
   const slot = matchday === FINAL_MATCHDAY
     ? { hour: 20, minute: 0 }
     : shuffledSlots[slotIndex % shuffledSlots.length];
 
-  return new Date(Date.UTC(2026, 4, 6 + dayOffset, slot.hour - 1, slot.minute, 0));
+  return createAlgeriaKickoffDate(2026, 4, 6 + dayOffset, slot.hour, slot.minute);
+}
+
+export function getScheduledAtForSeasonFixture(matchday: number, slotIndex: number, seasonStartsAt: Date) {
+  const templateDate = getScheduledAtForFixture(matchday, slotIndex);
+  const dayOffset = getMatchdayDayOffset(matchday);
+
+  return createAlgeriaKickoffDate(
+    seasonStartsAt.getUTCFullYear(),
+    seasonStartsAt.getUTCMonth(),
+    seasonStartsAt.getUTCDate() + dayOffset,
+    templateDate.getUTCHours() + ALGERIA_UTC_OFFSET_HOURS,
+    templateDate.getUTCMinutes(),
+  );
+}
+
+function createAlgeriaKickoffDate(
+  utcYear: number,
+  utcMonth: number,
+  utcDay: number,
+  algeriaLocalHour: number,
+  minute: number,
+) {
+  return new Date(Date.UTC(
+    utcYear,
+    utcMonth,
+    utcDay,
+    algeriaLocalHour - ALGERIA_UTC_OFFSET_HOURS,
+    minute,
+    0,
+  ));
+}
+
+function getMatchdayDayOffset(matchday: number) {
+  return matchday <= FIRST_HALF_MATCHDAY_COUNT
+    ? matchday - 1
+    : matchday + 2;
 }
 
 function getShuffledKickoffSlots(matchday: number) {

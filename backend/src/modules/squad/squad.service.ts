@@ -1,5 +1,5 @@
 import { AppError } from '../../http/app-error.js';
-import { calculatePlayerOverall } from './player-overall.js';
+import { resolveVisiblePlayerOverall } from './player-overall.js';
 import { calculateTeamOverall } from './team-overall.js';
 import type {
   ClubPlayerRoles,
@@ -106,7 +106,11 @@ export class SquadService {
 function toSquadPlayer(player: SquadPlayerRecord): SquadPlayer {
   return {
     ...player,
-    overall: calculatePlayerOverall(player.position, player.attributes),
+    overall: resolveVisiblePlayerOverall({
+      attributes: player.attributes,
+      overallCurrent: player.overallCurrent,
+      position: player.position,
+    }),
   };
 }
 

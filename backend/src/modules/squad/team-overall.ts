@@ -1,9 +1,10 @@
-import { calculatePlayerOverall } from './player-overall.js';
+import { resolveVisiblePlayerOverall } from './player-overall.js';
 import type { PlayerAttributes, SquadPlayerPosition } from './squad.types.js';
 
 export type TeamOverallPlayer = {
   attributes: PlayerAttributes;
   id: string;
+  overallCurrent?: number | null;
   position: SquadPlayerPosition;
 };
 
@@ -13,7 +14,7 @@ export function calculateTeamOverall(players: TeamOverallPlayer[]): number {
   }
 
   const starters = players
-    .map((player) => calculatePlayerOverall(player.position, player.attributes))
+    .map((player) => resolveVisiblePlayerOverall(player))
     .sort((left, right) => right - left)
     .slice(0, 11);
 

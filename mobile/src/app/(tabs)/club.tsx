@@ -1,145 +1,137 @@
 import { useQuery } from '@tanstack/react-query';
+import { router, type Href } from 'expo-router';
 import {
   Bell,
   Building2,
-  ChevronRight,
-  Edit3,
-  Euro,
+  Dumbbell,
+  GraduationCap,
+  HeartPulse,
   Home,
   Menu,
   Shield,
-  Star,
-  Target,
   Trophy,
   Users,
   WalletCards,
+  Wrench,
 } from 'lucide-react-native';
-import { type ReactNode } from 'react';
-import { ActivityIndicator, ImageBackground, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Image, ImageBackground, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getMyClub } from '@/features/clubs/api/clubs-api';
+import { getMyClub, type Club } from '@/features/clubs/api/clubs-api';
+import { getMyClubFacilities, type FacilitiesOffice, type FacilityType } from '@/features/facilities/api/facilities-api';
 import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../assets/backgroundnologo.png');
+const managerOfficeImage = require('../../../assets/images/manager-office.png');
+const clubCustomizeRoute = '/club/customize' as Href;
+const managerOfficeRoute = '/club/manager-office' as Href;
 
 type ClubIcon = typeof Trophy;
+type InstallationId = 'academy' | 'infirmary' | 'stadium' | 'training';
+type ClubEconomySummary = Club['economySummary'];
+type FacilityView = FacilitiesOffice['facilities'][number];
+
+type InstallationStatData = {
+  id: string;
+  label: string;
+  progress: number;
+  value: string;
+};
+
+type InstallationButtonData = {
+  description: string;
+  icon: ClubIcon;
+  id: InstallationId;
+  level: number;
+  metric: string;
+  stats: InstallationStatData[];
+  title: string;
+};
+
+const facilityPresentationByType: Record<FacilityType, { icon: ClubIcon; id: InstallationId }> = {
+  ACADEMY: {
+    icon: GraduationCap,
+    id: 'academy',
+  },
+  INFIRMARY: {
+    icon: HeartPulse,
+    id: 'infirmary',
+  },
+  STADIUM: {
+    icon: Home,
+    id: 'stadium',
+  },
+  TRAINING_CENTER: {
+    icon: Dumbbell,
+    id: 'training',
+  },
+};
+
+function installationRoute(id: InstallationId) {
+  return `/club/installations/${id}` as Href;
+}
 
 export default function ClubTabScreen() {
   const scale = useGameScale();
   const { data, isLoading } = useQuery({
-    queryKey: ['my-club'],
     queryFn: getMyClub,
+    queryKey: ['my-club'],
   });
   const club = data?.club;
+  const economy = club?.economySummary;
   const clubName = club?.name ?? 'Bejaia FC';
-  const stadiumName = club?.stadiumName ?? 'Stade de Bejaia';
-  const teamOverall = club?.teamOverall ?? 0;
+  const budgetMinor = economy?.budgetMinor ?? club?.budgetMinor ?? 42_500_000;
+  const netBalanceMinor = economy?.netBalanceMinor ?? 8_400_000;
+  const maintenanceMinor = economy?.maintenanceMinor ?? 1_250_000;
+  const { data: facilitiesData, isLoading: isFacilitiesLoading } = useQuery({
+    enabled: Boolean(club),
+    queryFn: getMyClubFacilities,
+    queryKey: ['my-club-facilities'],
+  });
+  const facilitiesOffice = facilitiesData?.facilities;
+  const installationButtons = buildInstallationButtons(facilitiesOffice?.facilities ?? [], economy);
+  const facilitiesProgress = calculateFacilitiesProgress(facilitiesOffice);
+  const isScreenLoading = isLoading || (Boolean(club) && isFacilitiesLoading);
 
   return (
     <ImageBackground resizeMode="cover" source={stadiumBackground} style={styles.background}>
       <View style={styles.backdrop} />
       <SafeAreaView edges={[]} style={styles.screen}>
-        <View style={[styles.topControls, { left: scale.sx(18), right: scale.sx(18), top: scale.sy(6) }]}>
+        <View style={[styles.topControls, { left: scale.sx(12), right: scale.sx(12), top: scale.sy(8) }]}>
           <RoundButton icon={Menu} label="Menu principal" scale={scale} />
           <RoundButton icon={Bell} label="Notifications" scale={scale} withDot />
         </View>
 
-        <View style={[styles.content, { gap: scale.s(5), paddingBottom: scale.s(46), paddingHorizontal: scale.sx(18), paddingTop: scale.sy(3) }]}>
-          <LogoTitle scale={scale} title="Club" />
+        <View style={[styles.content, { gap: scale.s(7), paddingBottom: scale.s(46), paddingHorizontal: scale.sx(42), paddingTop: scale.sy(6) }]}>
+          <BrandTitle scale={scale} />
 
-          {isLoading ? (
-            <Panel style={styles.loadingPanel}>
-              <ActivityIndicator color="#8DFF1A" />
-            </Panel>
+          {isScreenLoading ? (
+            <View style={styles.loadingPanel}>
+              <ActivityIndicator color="#99E600" />
+            </View>
           ) : (
             <>
-              <Panel style={[styles.hero, { height: scale.s(58), paddingHorizontal: scale.s(10) }]}>
-                <Crest scale={scale} title={clubName} />
-                <View style={styles.heroText}>
-                  <AppText numberOfLines={1} style={[styles.heroName, { fontSize: scale.fs(16), lineHeight: scale.fs(19) }]}>
-                    {clubName}
-                  </AppText>
-                  <AppText style={[styles.heroMeta, { fontSize: scale.fs(9), lineHeight: scale.fs(12) }]}>
-                    Fondé en 1964 <AppText style={styles.dot}>•</AppText> Ligue 1 Algérie
-                  </AppText>
-                  <AppText style={[styles.heroMeta, { fontSize: scale.fs(9), lineHeight: scale.fs(12) }]}>
-                    GEN équipe {teamOverall}
-                  </AppText>
-                </View>
-              </Panel>
+              <OverviewBar
+                budgetLabel={formatCompactMoney(budgetMinor, 1)}
+                clubName={clubName}
+                facilitiesProgressLabel={`Niveau global : ${facilitiesProgress}%`}
+                facilitiesStars={formatStarRating(facilitiesProgress)}
+                maintenanceLabel={formatCompactMoney(maintenanceMinor, 2)}
+                netLabel={`(+${formatCompactMoney(netBalanceMinor, 1)})`}
+                scale={scale}
+              />
 
-              <View style={[styles.grid, { gap: scale.s(5) }]}>
-                <View style={[styles.row, { gap: scale.s(5) }]}>
-                  <InfoPanel scale={scale} style={styles.card}>
-                    <PanelTitle icon={Shield} scale={scale} title="Informations du club" />
-                    <DataRow icon={Users} label="Président" scale={scale} value="M. Karim Aït Hamouda" green />
-                    <DataRow icon={Star} label="Réputation" scale={scale} value="★★★★☆" warning />
-                    <DataRow icon={Users} label="Niveau club" scale={scale} value="12" green />
-                    <DataRow icon={Users} label="Supporters" scale={scale} value="42 350" />
-                    <DataRow icon={Home} label="Stade" scale={scale} value={stadiumName} />
-                  </InfoPanel>
-
-                  <InfoPanel scale={scale} style={styles.card}>
-                    <PanelTitle icon={Euro} scale={scale} title="Finances" />
-                    <DataRow label="Budget" scale={scale} value="42,5 M DZD" green />
-                    <DataRow label="Solde" scale={scale} value="+8,4 M DZD" green />
-                    <DataRow label="Masse salariale" scale={scale} value="82%" />
-                    <DataRow label="Revenus mensuels" scale={scale} value="7,8 M DZD" />
-                    <DataRow label="Dépenses mensuelles" scale={scale} value="6,3 M DZD" />
-                    <MiniChart scale={scale} />
-                  </InfoPanel>
-
-                  <InfoPanel scale={scale} style={styles.card}>
-                    <PanelTitle icon={Building2} scale={scale} title="Installations" />
-                    <Facility label="Centre d’entrainement" scale={scale} value="4,0 ★" width="66%" />
-                    <Facility label="Centre de formation" scale={scale} value="3,5 ★" width="53%" />
-                    <Facility label="Recrutement" scale={scale} value="3,5 ★" width="52%" />
-                    <Facility label="Analyse" scale={scale} value="4,0 ★" width="65%" />
-                    <Facility label="Stade" scale={scale} value="4,5 ★" width="76%" />
-                  </InfoPanel>
-                </View>
-
-                <View style={[styles.row, { gap: scale.s(5) }]}>
-                  <InfoPanel scale={scale} style={styles.card}>
-                    <PanelTitle icon={Home} scale={scale} title="Stade et infrastructures" />
-                    <View style={styles.stadiumRow}>
-                      <View style={styles.stadiumOval}>
-                        <View style={styles.stadiumPitch} />
-                      </View>
-                      <View style={styles.stadiumText}>
-                        <AppText style={[styles.greenText, { fontSize: scale.fs(10) }]}>{stadiumName}</AppText>
-                        <DataRow label="Capacité" scale={scale} value="18 000" />
-                        <DataRow label="Qualité pelouse" scale={scale} value="★★★★☆" warning />
-                        <DataRow label="Ambiance" scale={scale} value="★★★★☆" warning />
-                      </View>
-                    </View>
-                  </InfoPanel>
-
-                  <InfoPanel scale={scale} style={styles.card}>
-                    <PanelTitle icon={Target} scale={scale} title="Objectifs du conseil" />
-                    <Progress label="Montée au classement" scale={scale} value="68%" width="68%" />
-                    <Progress label="Stabilité financière" scale={scale} value="82%" width="82%" />
-                    <Progress label="Développement des jeunes" scale={scale} value="60%" width="60%" />
-                    <Progress label="Renforcement de l’effectif" scale={scale} value="45%" width="45%" />
-                  </InfoPanel>
-
-                  <InfoPanel scale={scale} style={styles.card}>
-                    <PanelTitle icon={Trophy} scale={scale} title="Historique / Palmarès" />
-                    <DataRow label="Trophées majeurs" scale={scale} value="4" />
-                    <DataRow label="Saisons en Ligue 1" scale={scale} value="28" green />
-                    <DataRow label="Meilleur classement" scale={scale} value="2e (2012/2013)" green />
-                    <DataRow icon={Shield} label="Rival principal" scale={scale} value="JSM Béjaïa" green />
-                  </InfoPanel>
-                </View>
+              <View style={[styles.sectionHeader, { marginTop: scale.s(1) }]}>
+                <AppText style={[styles.sectionTitle, { fontSize: scale.fs(12), lineHeight: scale.fs(15) }]}>Installations du club</AppText>
+                <AppText style={[styles.sectionHint, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>Niveaux, revenus et ressources générées.</AppText>
               </View>
 
-              <View style={[styles.quickRow, { gap: scale.s(6) }]}>
-                <QuickButton icon={WalletCards} scale={scale} title="Finances" subtitle="Voir le détail financier" />
-                <QuickButton icon={Building2} scale={scale} title="Installations" subtitle="Gérer vos installations" />
-                <QuickButton icon={Trophy} scale={scale} title="Historique" subtitle="Voir l’historique du club" />
-                <QuickButton icon={Edit3} scale={scale} title="Personnaliser" subtitle="Modifier l’identité du club" />
+              <View testID="club-installation-buttons" style={[styles.buttonGrid, { gap: scale.s(7) }]}>
+                <ManagerOfficeGridCard key="manager-office" scale={scale} testID="club-manager-office-grid-card" />
+                {installationButtons.map((installation) => (
+                  <InstallationButton data={installation} key={installation.title} scale={scale} />
+                ))}
               </View>
             </>
           )}
@@ -149,103 +141,449 @@ export default function ClubTabScreen() {
   );
 }
 
-function LogoTitle({ scale, title }: { scale: GameScale; title: string }) {
+function buildInstallationButtons(facilities: FacilityView[], economy: ClubEconomySummary): InstallationButtonData[] {
+  return [...facilities]
+    .sort((left, right) => left.sortOrder - right.sortOrder)
+    .map((facility) => {
+      const presentation = facilityPresentationByType[facility.type];
+
+      return {
+        description: facility.description,
+        icon: presentation.icon,
+        id: presentation.id,
+        level: facility.level,
+        metric: buildInstallationMetric(facility, economy),
+        stats: buildInstallationStats(facility, economy),
+        title: facility.label,
+      };
+    });
+}
+
+function buildInstallationMetric(facility: FacilityView, economy: ClubEconomySummary) {
+  switch (facility.type) {
+    case 'STADIUM':
+      return `${formatNumber(getStadiumCapacity(economy, facility))} places`;
+    case 'INFIRMARY':
+      return `${calculateRecoverySpeed(facility.level)}% global`;
+    case 'ACADEMY':
+      return `${calculateAcademyQuality(facility.level)}% global`;
+    case 'TRAINING_CENTER':
+      return `${calculateTrainingQuality(facility.level)}% global`;
+  }
+}
+
+function buildInstallationStats(facility: FacilityView, economy: ClubEconomySummary): InstallationStatData[] {
+  const upgradeStat = {
+    id: 'upgrade',
+    label: 'Amélioration',
+    progress: calculateLevelProgress(facility),
+    value: `Niv. ${facility.level}`,
+  };
+
+  switch (facility.type) {
+    case 'STADIUM': {
+      const capacity = getStadiumCapacity(economy, facility);
+      const leagueTicketPrice = economy?.stadiumTicketPriceMinor ?? 0;
+      const cupTicketPrice = calculateCupTicketPrice(leagueTicketPrice);
+
+      return [
+        upgradeStat,
+        {
+          id: 'capacity',
+          label: 'Capacité',
+          progress: progressFromRange(capacity, 1_500, 50_000),
+          value: formatNumber(capacity),
+        },
+        {
+          id: 'league-ticket',
+          label: 'Tarif billet championnat',
+          progress: progressFromRange(leagueTicketPrice, 100, 1_000),
+          value: `${formatNumber(leagueTicketPrice)} DZD`,
+        },
+        {
+          id: 'cup-ticket',
+          label: 'Tarif billet coupe',
+          progress: progressFromRange(cupTicketPrice, 100, 1_250),
+          value: `${formatNumber(cupTicketPrice)} DZD`,
+        },
+      ];
+    }
+    case 'INFIRMARY': {
+      const recoverySpeed = calculateRecoverySpeed(facility.level);
+      const careCredits = Math.max(1, facility.level);
+
+      return [
+        upgradeStat,
+        {
+          id: 'recovery-speed',
+          label: 'Vitesse récupération',
+          progress: recoverySpeed,
+          value: `${recoverySpeed}%`,
+        },
+        {
+          id: 'care-credits',
+          label: 'Crédits soins/jour',
+          progress: calculateLevelProgress(facility),
+          value: `${careCredits} jours`,
+        },
+      ];
+    }
+    case 'ACADEMY': {
+      const quality = calculateAcademyQuality(facility.level);
+      const potential = calculateAcademyPotential(facility.level);
+      const recruitmentTokens = Math.max(1, Math.ceil(facility.level / 2));
+
+      return [
+        upgradeStat,
+        {
+          id: 'player-quality',
+          label: 'Qualité joueurs',
+          progress: quality,
+          value: `${quality}%`,
+        },
+        {
+          id: 'player-potential',
+          label: 'Potentiel joueurs',
+          progress: potential,
+          value: `${potential}%`,
+        },
+        {
+          id: 'recruitment-tokens',
+          label: 'Jetons recrutement/jour',
+          progress: calculateLevelProgress(facility),
+          value: `+${recruitmentTokens}`,
+        },
+      ];
+    }
+    case 'TRAINING_CENTER': {
+      const trainingQuality = calculateTrainingQuality(facility.level);
+      const attributeBoost = Math.max(1, facility.level);
+      const physicalRecovery = calculatePhysicalRecovery(facility.level);
+
+      return [
+        upgradeStat,
+        {
+          id: 'training-quality',
+          label: "Qualité d'entraînement",
+          progress: trainingQuality,
+          value: `${trainingQuality}%`,
+        },
+        {
+          id: 'attribute-boosts',
+          label: 'Boosts attribut/jour',
+          progress: calculateLevelProgress(facility),
+          value: `+${attributeBoost}%`,
+        },
+        {
+          id: 'physical-recovery',
+          label: 'Récupération physique',
+          progress: physicalRecovery,
+          value: `${physicalRecovery}%`,
+        },
+      ];
+    }
+  }
+}
+
+function calculateFacilitiesProgress(facilitiesOffice: FacilitiesOffice | undefined) {
+  const facilities = facilitiesOffice?.facilities ?? [];
+  if (facilities.length === 0) {
+    return 0;
+  }
+
+  const progress = facilities.reduce((sum, facility) => sum + calculateLevelProgress(facility), 0) / facilities.length;
+  return boundedPercent(progress);
+}
+
+function calculateLevelProgress(facility: Pick<FacilityView, 'level' | 'maxLevel'>) {
+  if (facility.maxLevel <= 0) {
+    return 0;
+  }
+
+  return boundedPercent((facility.level / facility.maxLevel) * 100);
+}
+
+function calculateRecoverySpeed(level: number) {
+  return boundedPercent(60 + level * 4);
+}
+
+function calculateAcademyQuality(level: number) {
+  return boundedPercent(60 + level * 5);
+}
+
+function calculateAcademyPotential(level: number) {
+  return boundedPercent(66 + level * 3);
+}
+
+function calculateTrainingQuality(level: number) {
+  return boundedPercent(66 + level * 4);
+}
+
+function calculatePhysicalRecovery(level: number) {
+  return boundedPercent(62 + level * 4);
+}
+
+function calculateCupTicketPrice(leagueTicketPrice: number) {
+  return Math.round((leagueTicketPrice * 1.25) / 10) * 10;
+}
+
+function getStadiumCapacity(economy: ClubEconomySummary, facility: FacilityView) {
+  return economy?.stadiumCapacity ?? extractFirstNumber(facility.effectLabel);
+}
+
+function extractFirstNumber(text: string) {
+  const match = text.match(/\d[\d\s]*/);
+  return match ? Number(match[0].replace(/\s/g, '')) : 0;
+}
+
+function progressFromRange(value: number, min: number, max: number) {
+  if (max <= min) {
+    return 0;
+  }
+
+  return boundedPercent(((value - min) / (max - min)) * 100);
+}
+
+function boundedPercent(value: number) {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function formatStarRating(progress: number) {
+  const filledStars = Math.max(0, Math.min(5, Math.round(progress / 20)));
+  return `${'★'.repeat(filledStars)}${'☆'.repeat(5 - filledStars)}`;
+}
+
+function BrandTitle({ scale }: { scale: GameScale }) {
   return (
-    <View style={[styles.logoArea, { height: scale.s(42) }]}>
-      <AppText style={[styles.logoMain, { fontSize: scale.fs(18), lineHeight: scale.fs(21) }]}>DZ</AppText>
-      <View style={styles.logoTextBlock}>
-        <AppText style={[styles.logoFootball, { fontSize: scale.fs(9), lineHeight: scale.fs(12) }]}>Football</AppText>
-        <AppText style={[styles.logoYear, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>2026</AppText>
+    <View style={[styles.brandArea, { height: scale.s(47) }]}>
+      <View style={styles.brandLogo}>
+        <AppText style={[styles.logoDz, { fontSize: scale.fs(20), lineHeight: scale.fs(22) }]}>DZ</AppText>
+        <View style={styles.logoSide}>
+          <AppText style={[styles.logoFootball, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>Football</AppText>
+          <AppText style={[styles.logoYear, { fontSize: scale.fs(10), lineHeight: scale.fs(11) }]}>2026</AppText>
+        </View>
       </View>
-      <View style={[styles.titleRow, { gap: scale.s(8) }]}>
-        <View style={[styles.titleLine, { width: scale.s(32) }]} />
-        <AppText style={[styles.pageTitle, { fontSize: scale.fs(16), lineHeight: scale.fs(19) }]}>{title}</AppText>
-        <View style={[styles.titleLine, { width: scale.s(32) }]} />
+      <View style={[styles.titleRow, { gap: scale.s(9) }]}>
+        <View style={[styles.titleLine, { width: scale.s(58) }]} />
+        <AppText testID="club-installations-title" style={[styles.pageTitle, { fontSize: scale.fs(18), lineHeight: scale.fs(22) }]}>
+          Installations
+        </AppText>
+        <View style={[styles.titleLine, { width: scale.s(58) }]} />
       </View>
     </View>
   );
 }
 
-function Panel({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.panel, style]}>{children}</View>;
-}
-
-function InfoPanel({ children, scale, style }: { children: ReactNode; scale: GameScale; style?: StyleProp<ViewStyle> }) {
-  return <Panel style={[{ gap: scale.s(3), padding: scale.s(7) }, style]}>{children}</Panel>;
-}
-
-function PanelTitle({ icon: Icon, scale, title }: { icon: ClubIcon; scale: GameScale; title: string }) {
+function OverviewBar({
+  budgetLabel,
+  clubName,
+  facilitiesProgressLabel,
+  facilitiesStars,
+  maintenanceLabel,
+  netLabel,
+  scale,
+}: {
+  budgetLabel: string;
+  clubName: string;
+  facilitiesProgressLabel: string;
+  facilitiesStars: string;
+  maintenanceLabel: string;
+  netLabel: string;
+  scale: GameScale;
+}) {
   return (
-    <View style={styles.panelTitleRow}>
-      <Icon color="#EAF3FF" size={scale.s(13)} strokeWidth={2.5} />
-      <AppText style={[styles.panelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(13) }]}>{title}</AppText>
+    <View style={[styles.overviewBar, { minHeight: scale.s(56), paddingHorizontal: scale.s(12), paddingVertical: scale.s(6) }]}>
+      <Pressable
+        accessibilityLabel="Personnaliser mon club"
+        accessibilityRole="button"
+        onPress={() => router.push(clubCustomizeRoute)}
+        style={({ pressed }) => [styles.clubHeader, pressed && styles.pressedSoft]}>
+        <Crest scale={scale} title={clubName} />
+        <View style={styles.clubHeaderText}>
+          <AppText numberOfLines={1} style={[styles.clubName, { fontSize: scale.fs(15), lineHeight: scale.fs(18) }]}>
+            {clubName}
+          </AppText>
+          <AppText numberOfLines={1} style={[styles.clubMeta, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+            Fondé en 1964   •   Ligue 1 Algérie
+          </AppText>
+          <AppText numberOfLines={1} style={[styles.objective, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+            Objectif : <AppText style={styles.greenText}>montée au classement</AppText>
+          </AppText>
+        </View>
+      </Pressable>
+
+      <View style={styles.metricDivider} />
+      <MetricTile icon={WalletCards} label="Budget club" primary={budgetLabel} scale={scale} secondary={netLabel} />
+      <View style={styles.metricDivider} />
+      <MetricTile icon={Building2} label="Niveau installations" primary={facilitiesStars} scale={scale} secondary={facilitiesProgressLabel} star />
+      <View style={styles.metricDivider} />
+      <MetricTile icon={Wrench} label="Maintenance mensuelle" primary={maintenanceLabel} scale={scale} secondary="Prochaine : 12/09/2026" />
     </View>
   );
 }
 
-function DataRow({ green, icon: Icon, label, scale, value, warning }: { green?: boolean; icon?: ClubIcon; label: string; scale: GameScale; value: string; warning?: boolean }) {
+function ManagerOfficeGridCard({ scale, testID }: { scale: GameScale; testID: string }) {
   return (
-    <View style={[styles.dataRow, { minHeight: scale.s(19) }]}>
-      {Icon ? <Icon color="#EAF3FF" size={scale.s(11)} strokeWidth={2.4} /> : <View style={{ width: scale.s(11) }} />}
-      <AppText style={[styles.dataLabel, { fontSize: scale.fs(9), lineHeight: scale.fs(12) }]}>{label}</AppText>
-      <AppText style={[styles.dataValue, green && styles.greenText, warning && styles.starText, { fontSize: scale.fs(9), lineHeight: scale.fs(12) }]}>
-        {value}
+    <Pressable
+      testID={testID}
+      accessibilityLabel="Bureau de manager"
+      accessibilityRole="button"
+      onPress={() => router.push(managerOfficeRoute)}
+      style={({ pressed }) => [
+        styles.managerOfficeGridCard,
+        { minHeight: scale.s(178), padding: scale.s(8) },
+        pressed && styles.pressed,
+      ]}>
+      <View style={styles.installationTopRow}>
+        <View style={[styles.installationIcon, { height: scale.s(28), width: scale.s(28) }]}>
+          <Users color="#99E600" size={scale.s(16)} strokeWidth={2.7} />
+        </View>
+        <View style={styles.installationTitleBlock}>
+          <AppText numberOfLines={2} style={[styles.installationTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            Bureau de manager
+          </AppText>
+          <AppText numberOfLines={1} style={[styles.installationMetric, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
+            Direction club
+          </AppText>
+        </View>
+      </View>
+
+      <Image
+        testID="club-manager-office-image"
+        resizeMode="cover"
+        source={managerOfficeImage}
+        style={[styles.managerOfficeImage, { height: scale.s(52) }]}
+      />
+
+      <AppText numberOfLines={2} style={[styles.installationDescription, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        Contrats, staff, objectifs et décisions du club
       </AppText>
+
+      <View style={[styles.managerOfficeOpenPill, { minHeight: scale.s(23) }]}>
+        <AppText style={[styles.managerOfficeOpenText, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>Ouvrir le bureau</AppText>
+      </View>
+    </Pressable>
+  );
+}
+
+function InstallationButton({ data, scale }: { data: InstallationButtonData; scale: GameScale }) {
+  const Icon = data.icon;
+
+  return (
+    <View
+      testID={`club-installation-card-${data.id}`}
+      style={[styles.installationButton, { minHeight: scale.s(178), padding: scale.s(8) }]}>
+      <View style={styles.installationTopRow}>
+        <View style={[styles.installationIcon, { height: scale.s(28), width: scale.s(28) }]}>
+          <Icon color="#99E600" size={scale.s(16)} strokeWidth={2.7} />
+        </View>
+        <View style={styles.installationTitleBlock}>
+          <AppText numberOfLines={2} style={[styles.installationTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            {data.title}
+          </AppText>
+          <AppText numberOfLines={1} style={[styles.installationMetric, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
+            {data.metric}
+          </AppText>
+        </View>
+        <View style={styles.levelPill}>
+          <AppText style={[styles.levelText, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>Niv. {data.level}</AppText>
+        </View>
+      </View>
+
+      <AppText numberOfLines={1} style={[styles.installationDescription, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        {data.description}
+      </AppText>
+
+      <View
+        testID={`club-installation-stats-${data.id}-first-${data.stats[0]?.id ?? 'none'}`}
+        style={[styles.installationStats, { gap: scale.s(4) }]}>
+        {data.stats.map((stat) => (
+          <InstallationStat installationId={data.id} key={stat.id} scale={scale} stat={stat} />
+        ))}
+      </View>
+
+      <Pressable
+        accessibilityLabel={`Améliorer ${data.title}`}
+        accessibilityRole="button"
+        onPress={() => router.push(installationRoute(data.id))}
+        style={({ pressed }) => [
+          styles.improveButton,
+          { minHeight: scale.s(23), paddingHorizontal: scale.s(8) },
+          pressed && styles.pressedSoft,
+        ]}>
+        <Wrench color="#0A2408" size={scale.s(12)} strokeWidth={3} />
+        <AppText style={[styles.improveButtonText, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>Améliorer</AppText>
+      </Pressable>
+    </View>
+  );
+}
+
+function InstallationStat({
+  installationId,
+  scale,
+  stat,
+}: {
+  installationId: InstallationId;
+  scale: GameScale;
+  stat: InstallationStatData;
+}) {
+  const progress = `${Math.max(6, Math.min(100, stat.progress))}%` as `${number}%`;
+
+  return (
+    <View testID={`club-installation-stat-row-${installationId}-${stat.id}`} style={styles.installationStatRow}>
+      <View style={styles.installationStatTextRow}>
+        <AppText numberOfLines={1} style={[styles.installationStatLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          {stat.label}
+        </AppText>
+        <AppText numberOfLines={1} style={[styles.installationStatValue, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          {stat.value}
+        </AppText>
+      </View>
+      <View
+        testID={`club-installation-stat-bar-${installationId}-${stat.id}`}
+        style={[styles.installationStatTrack, { height: scale.s(4) }]}>
+        <View style={[styles.installationStatFill, { width: progress }]} />
+      </View>
+    </View>
+  );
+}
+
+function MetricTile({
+  icon: Icon,
+  label,
+  primary,
+  scale,
+  secondary,
+  star,
+}: {
+  icon: ClubIcon;
+  label: string;
+  primary: string;
+  scale: GameScale;
+  secondary: string;
+  star?: boolean;
+}) {
+  return (
+    <View style={styles.metricTile}>
+      <View style={[styles.metricIcon, { height: scale.s(27), width: scale.s(27) }]}>
+        <Icon color={star ? '#F9C840' : '#99E600'} size={scale.s(16)} strokeWidth={2.6} />
+      </View>
+      <View style={styles.metricText}>
+        <AppText numberOfLines={1} style={[styles.metricLabel, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>{label}</AppText>
+        <AppText numberOfLines={1} style={[star ? styles.metricStars : styles.metricPrimary, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>{primary}</AppText>
+        <AppText numberOfLines={1} style={[styles.metricSecondary, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>{secondary}</AppText>
+      </View>
     </View>
   );
 }
 
 function Crest({ scale, title }: { scale: GameScale; title: string }) {
   return (
-    <View style={[styles.crest, { height: scale.s(48), width: scale.s(42) }]}>
-      <AppText style={[styles.crestTop, { fontSize: scale.fs(8) }]}>{title.slice(0, 6)}</AppText>
-      <Shield color="#F7D57A" size={scale.s(18)} strokeWidth={2.5} />
-      <AppText style={[styles.crestBottom, { fontSize: scale.fs(9) }]}>FC</AppText>
+    <View style={[styles.crest, { height: scale.s(44), width: scale.s(38) }]}>
+      <AppText numberOfLines={1} style={[styles.crestTop, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>{title.split(' ')[0]}</AppText>
+      <Shield color="#5DB4FF" size={scale.s(15)} strokeWidth={2.5} />
+      <AppText style={[styles.crestBottom, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>FC</AppText>
     </View>
-  );
-}
-
-function Facility({ label, scale, value, width }: { label: string; scale: GameScale; value: string; width: `${number}%` }) {
-  return (
-    <View style={[styles.facilityRow, { minHeight: scale.s(19) }]}>
-      <Home color="#EAF3FF" size={scale.s(11)} strokeWidth={2.4} />
-      <AppText numberOfLines={1} style={[styles.dataLabel, { fontSize: scale.fs(9) }]}>{label}</AppText>
-      <View style={styles.track}><View style={[styles.fill, { width }]} /></View>
-      <AppText style={[styles.greenText, { fontSize: scale.fs(10), fontWeight: '900' }]}>{value}</AppText>
-    </View>
-  );
-}
-
-function Progress({ label, scale, value, width }: { label: string; scale: GameScale; value: string; width: `${number}%` }) {
-  return (
-    <View style={[styles.progressRow, { minHeight: scale.s(21) }]}>
-      <AppText style={[styles.dataLabel, { fontSize: scale.fs(9) }]}>{label}</AppText>
-      <View style={styles.progressTrack}><View style={[styles.fill, { width }]} /></View>
-      <AppText style={[styles.dataValue, { fontSize: scale.fs(9) }]}>{value}</AppText>
-    </View>
-  );
-}
-
-function MiniChart({ scale }: { scale: GameScale }) {
-  return (
-    <View style={[styles.chart, { height: scale.s(30) }]}>
-      {[22, 40, 31, 43, 30, 24, 35, 47, 51, 45, 48, 61, 57, 72].map((height, index) => (
-        <View key={index} style={[styles.chartBar, { height: `${height}%` }]} />
-      ))}
-    </View>
-  );
-}
-
-function QuickButton({ icon: Icon, scale, subtitle, title }: { icon: ClubIcon; scale: GameScale; subtitle: string; title: string }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={title} style={styles.quickButton}>
-      <Icon color="#EAF3FF" size={scale.s(18)} strokeWidth={2.4} />
-      <View style={styles.quickText}>
-        <AppText style={[styles.quickTitle, { fontSize: scale.fs(10) }]}>{title}</AppText>
-        <AppText style={[styles.quickSubtitle, { fontSize: scale.fs(8) }]}>{subtitle}</AppText>
-      </View>
-      <ChevronRight color="#EAF3FF" size={scale.s(16)} strokeWidth={2.5} />
-    </Pressable>
   );
 }
 
@@ -253,61 +591,89 @@ function RoundButton({ icon: Icon, label, scale, withDot }: { icon: ClubIcon; la
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} style={[styles.roundButton, { height: scale.s(30), width: scale.s(30) }]}>
       <Icon color="#EAF3FF" size={scale.s(16)} strokeWidth={2.5} />
-      {withDot && <View style={[styles.notificationDot, { height: scale.s(7), width: scale.s(7) }]} />}
+      {withDot ? <View style={[styles.notificationDot, { height: scale.s(7), width: scale.s(7) }]} /> : null}
     </Pressable>
   );
 }
 
+function formatNumber(value: number) {
+  return Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+function formatCompactMoney(value: number, decimals: 1 | 2) {
+  const sign = value < 0 ? '-' : '';
+  const absolute = Math.abs(value);
+  if (absolute >= 1_000_000) {
+    const millions = absolute / 1_000_000;
+    const formatted = millions.toFixed(decimals).replace(/,?0+$/, '').replace('.', ',');
+    return `${sign}${formatted} M DZD`;
+  }
+
+  return `${sign}${formatNumber(absolute)} DZD`;
+}
+
 const styles = StyleSheet.create({
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,5,15,0.35)' },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,8,18,0.23)' },
   background: { flex: 1 },
-  card: { flex: 1, minWidth: 0 },
-  chart: { alignItems: 'flex-end', flexDirection: 'row', gap: 2, marginTop: 2 },
-  chartBar: { backgroundColor: '#8DFF1A', borderRadius: 2, flex: 1, opacity: 0.82 },
+  brandArea: { alignItems: 'center', flexShrink: 0, justifyContent: 'center' },
+  brandLogo: { alignItems: 'center', flexDirection: 'row', marginTop: -1 },
+  buttonGrid: { alignSelf: 'stretch', flexDirection: 'row', flexShrink: 0, flexWrap: 'nowrap', minHeight: 0, width: '100%' },
+  clubHeader: { alignItems: 'center', flex: 1.85, flexDirection: 'row', gap: 10, minWidth: 0 },
+  clubHeaderText: { flex: 1, minWidth: 0 },
+  clubMeta: { color: '#C8D3DF', fontWeight: '700' },
+  clubName: { color: '#FFFFFF', fontWeight: '900' },
   content: { flex: 1, height: '100%', overflow: 'hidden', width: '100%' },
-  crest: { alignItems: 'center', backgroundColor: 'rgba(5,32,58,0.92)', borderColor: '#D7B46E', borderRadius: 8, borderWidth: 2, justifyContent: 'center' },
-  crestBottom: { color: '#EAF3FF', fontWeight: '900', lineHeight: 11 },
-  crestTop: { color: '#FFFFFF', fontWeight: '900', lineHeight: 10, textTransform: 'uppercase' },
-  dataLabel: { color: '#EAF3FF', flex: 1, fontWeight: '700' },
-  dataRow: { alignItems: 'center', borderTopColor: 'rgba(145,185,225,0.15)', borderTopWidth: 1, flexDirection: 'row', gap: 7 },
-  dataValue: { color: '#FFFFFF', fontWeight: '800', textAlign: 'right' },
-  dot: { color: '#8DFF1A', fontWeight: '900' },
-  facilityRow: { alignItems: 'center', borderTopColor: 'rgba(145,185,225,0.15)', borderTopWidth: 1, flexDirection: 'row', gap: 7 },
-  fill: { backgroundColor: '#8DFF1A', borderRadius: 999, height: '100%' },
-  greenText: { color: '#8DFF1A', fontWeight: '900' },
-  grid: { flex: 1, minHeight: 0 },
-  hero: { alignItems: 'center', flexDirection: 'row', gap: 12, flexShrink: 0 },
-  heroMeta: { color: '#C4D3E4', fontWeight: '700' },
-  heroName: { color: '#FFFFFF', fontWeight: '900' },
-  heroText: { flex: 1, minWidth: 0 },
+  crest: { alignItems: 'center', backgroundColor: 'rgba(4,28,50,0.9)', borderColor: '#DE9A34', borderRadius: 8, borderWidth: 1.5, justifyContent: 'center' },
+  crestBottom: { color: '#5DB4FF', fontWeight: '900', marginTop: -1 },
+  crestTop: { color: '#FFFFFF', fontWeight: '900', textTransform: 'uppercase' },
+  greenText: { color: '#99E600', fontWeight: '900' },
+  improveButton: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: '#99E600', borderColor: 'rgba(226,255,189,0.7)', borderRadius: 6, borderWidth: 1, flexDirection: 'row', gap: 5, justifyContent: 'center' },
+  improveButtonText: { color: '#0A2408', fontWeight: '900', textTransform: 'uppercase' },
+  installationButton: { backgroundColor: 'rgba(4,20,34,0.9)', borderColor: 'rgba(153,230,0,0.56)', borderRadius: 8, borderWidth: 1, flex: 1, gap: 6, justifyContent: 'space-between', minWidth: 0 },
+  installationDescription: { color: '#AFC0D0', fontWeight: '700' },
+  installationIcon: { alignItems: 'center', backgroundColor: 'rgba(153,230,0,0.1)', borderColor: 'rgba(153,230,0,0.36)', borderRadius: 8, borderWidth: 1, justifyContent: 'center' },
+  installationMetric: { color: '#99E600', fontWeight: '900' },
+  installationStatFill: { backgroundColor: '#99E600', borderRadius: 999, height: '100%' },
+  installationStatLabel: { color: '#DCE8F6', flex: 1, fontWeight: '800' },
+  installationStatRow: { gap: 2 },
+  installationStats: { flexShrink: 0 },
+  installationStatTextRow: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+  installationStatTrack: { backgroundColor: 'rgba(145,185,225,0.24)', borderRadius: 999, overflow: 'hidden', width: '100%' },
+  installationStatValue: { color: '#99E600', fontWeight: '900', textAlign: 'right' },
+  installationTitle: { color: '#FFFFFF', fontWeight: '900' },
+  installationTitleBlock: { flex: 1, minWidth: 0 },
+  installationTopRow: { alignItems: 'center', flexDirection: 'row', gap: 7 },
+  levelPill: { backgroundColor: 'rgba(49,96,0,0.75)', borderColor: '#74B900', borderRadius: 5, borderWidth: 1, paddingHorizontal: 6, paddingVertical: 2 },
+  levelText: { color: '#99E600', fontWeight: '900' },
   loadingPanel: { alignItems: 'center', flex: 1, justifyContent: 'center' },
-  logoArea: { alignItems: 'center', flexShrink: 0, justifyContent: 'center' },
-  logoFootball: { color: '#FFFFFF', fontStyle: 'italic', fontWeight: '900' },
-  logoMain: { color: '#FFFFFF', fontStyle: 'italic', fontWeight: '900', marginBottom: -4, textShadowColor: 'rgba(255,255,255,0.35)', textShadowRadius: 6 },
-  logoTextBlock: { alignItems: 'center', marginTop: -12, transform: [{ translateX: 32 }] },
-  logoYear: { color: '#8DFF1A', fontWeight: '900', marginTop: -4 },
-  notificationDot: { backgroundColor: '#8DFF1A', borderColor: '#DDFBCB', borderRadius: 999, borderWidth: 1, position: 'absolute', right: 8, top: 7 },
-  pageTitle: { color: '#FFFFFF', fontWeight: '900' },
-  panel: { backgroundColor: 'rgba(4,21,36,0.84)', borderColor: 'rgba(145,185,225,0.56)', borderRadius: 8, borderWidth: 1 },
-  panelTitle: { color: '#FFFFFF', fontWeight: '900' },
-  panelTitleRow: { alignItems: 'center', borderBottomColor: 'rgba(145,185,225,0.18)', borderBottomWidth: 1, flexDirection: 'row', gap: 7, paddingBottom: 3 },
-  progressRow: { alignItems: 'center', borderTopColor: 'rgba(145,185,225,0.15)', borderTopWidth: 1, flexDirection: 'row', gap: 7 },
-  progressTrack: { backgroundColor: 'rgba(145,185,225,0.25)', borderRadius: 999, height: 4, overflow: 'hidden', width: 90 },
-  quickButton: { alignItems: 'center', backgroundColor: 'rgba(4,21,36,0.84)', borderColor: 'rgba(145,185,225,0.56)', borderRadius: 8, borderWidth: 1, flex: 1, flexDirection: 'row', gap: 8, minHeight: 31, paddingHorizontal: 8 },
-  quickRow: { flexDirection: 'row', flexShrink: 0 },
-  quickSubtitle: { color: '#AFC7D8', fontWeight: '700', lineHeight: 10 },
-  quickText: { flex: 1, minWidth: 0 },
-  quickTitle: { color: '#FFFFFF', fontWeight: '900', lineHeight: 12 },
-  roundButton: { alignItems: 'center', backgroundColor: 'rgba(4,21,36,0.7)', borderColor: 'rgba(220,235,255,0.46)', borderRadius: 999, borderWidth: 1, justifyContent: 'center' },
-  row: { flex: 1, flexDirection: 'row', minHeight: 0 },
+  logoDz: { color: '#FFFFFF', fontStyle: 'italic', fontWeight: '900', textShadowColor: 'rgba(255,255,255,0.5)', textShadowRadius: 5 },
+  logoFootball: { color: '#FFFFFF', fontStyle: 'italic', fontWeight: '900', marginBottom: -3 },
+  logoSide: { marginLeft: 3 },
+  logoYear: { color: '#99E600', fontWeight: '900' },
+  managerOfficeGridCard: { backgroundColor: 'rgba(4,20,34,0.92)', borderColor: 'rgba(153,230,0,0.58)', borderRadius: 8, borderWidth: 1, flex: 1, gap: 6, justifyContent: 'space-between', minWidth: 0 },
+  managerOfficeImage: { alignSelf: 'stretch', backgroundColor: 'rgba(10,28,44,0.96)', borderColor: 'rgba(145,185,225,0.34)', borderRadius: 7, borderWidth: 1, flexShrink: 0, overflow: 'hidden', width: '100%' },
+  managerOfficeOpenPill: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: 'rgba(153,230,0,0.16)', borderColor: 'rgba(153,230,0,0.55)', borderRadius: 6, borderWidth: 1, justifyContent: 'center' },
+  managerOfficeOpenText: { color: '#99E600', fontWeight: '900', textTransform: 'uppercase' },
+  metricDivider: { backgroundColor: 'rgba(215,220,224,0.38)', height: '72%', width: 1 },
+  metricIcon: { alignItems: 'center', backgroundColor: 'rgba(3,18,30,0.78)', borderColor: 'rgba(170,190,205,0.42)', borderRadius: 7, borderWidth: 1, justifyContent: 'center' },
+  metricLabel: { color: '#C8D3DF', fontWeight: '700' },
+  metricPrimary: { color: '#99E600', fontWeight: '900' },
+  metricSecondary: { color: '#99E600', fontWeight: '800' },
+  metricStars: { color: '#FFB600', fontWeight: '900' },
+  metricText: { flex: 1, minWidth: 0 },
+  metricTile: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 7, minWidth: 0 },
+  notificationDot: { backgroundColor: '#99E600', borderColor: '#DDFBCB', borderRadius: 999, borderWidth: 1, position: 'absolute', right: 7, top: 4 },
+  objective: { color: '#C8D3DF', fontWeight: '700' },
+  overviewBar: { alignItems: 'center', backgroundColor: 'rgba(4,20,34,0.92)', borderColor: 'rgba(190,205,215,0.52)', borderRadius: 8, borderWidth: 1, flexDirection: 'row', flexShrink: 0, gap: 10 },
+  pageTitle: { color: '#FFFFFF', fontWeight: '900', textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 4 },
+  pressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },
+  pressedSoft: { opacity: 0.72 },
+  roundButton: { alignItems: 'center', backgroundColor: 'rgba(4,20,34,0.72)', borderColor: 'rgba(220,235,255,0.56)', borderRadius: 999, borderWidth: 1, justifyContent: 'center' },
   screen: { flex: 1, overflow: 'hidden' },
-  stadiumOval: { alignItems: 'center', backgroundColor: 'rgba(145,185,225,0.18)', borderColor: 'rgba(220,235,255,0.45)', borderRadius: 999, borderWidth: 2, height: 68, justifyContent: 'center', width: 112 },
-  stadiumPitch: { backgroundColor: 'rgba(8,125,53,0.75)', borderColor: '#D7B46E', borderRadius: 999, borderWidth: 1, height: 36, width: 70 },
-  stadiumRow: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10 },
-  stadiumText: { flex: 1, minWidth: 0 },
-  starText: { color: '#FFB020', fontWeight: '900' },
-  titleLine: { backgroundColor: '#8DFF1A', height: 1 },
+  sectionHeader: { alignItems: 'baseline', flexDirection: 'row', gap: 10 },
+  sectionHint: { color: '#AFC0D0', flex: 1, fontWeight: '700' },
+  sectionTitle: { color: '#FFFFFF', fontWeight: '900' },
+  titleLine: { backgroundColor: '#99E600', height: 1, opacity: 0.85 },
   titleRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'center', marginTop: -2 },
   topControls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', position: 'absolute', zIndex: 3 },
-  track: { backgroundColor: 'rgba(145,185,225,0.25)', borderRadius: 999, height: 4, overflow: 'hidden', width: 70 },
 });

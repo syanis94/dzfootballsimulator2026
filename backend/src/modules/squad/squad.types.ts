@@ -76,20 +76,28 @@ export type UpdatePlayerProfileInput = {
 export type UpdateClubPlayerRolesInput = Partial<Omit<ClubPlayerRoles, 'clubId'>>;
 
 export type SquadPlayerRecord = {
+  adaptationScore?: number;
   age: number;
+  agePeakBand?: string;
   attributes: PlayerAttributes;
   clubId: string;
   clubName: string;
   contract: SquadContractRecord | null;
   displayName: string;
   fatigue: number;
+  form?: number;
   id: string;
   jerseyNumber: number | null;
+  matchesPlayedThisDivisionCycle?: number;
+  matchesSincePromotion?: number | null;
   morale: number;
+  overallBase?: number;
+  overallCurrent?: number;
   personality: SquadPlayerPersonality;
   position: SquadPlayerPosition;
   potential: number;
   preferredFoot: SquadPreferredFoot;
+  ratingTrendTags?: string[];
   status: SquadPlayerStatus;
 };
 

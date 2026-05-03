@@ -1,7 +1,11 @@
 import type { Player, Prisma, PrismaClient } from '@prisma/client';
 
 import { mapPlayerAttributes } from './player-attributes.js';
-import { calculatePlayerOverall } from './player-overall.js';
+import { calculatePlayerOverall, resolveVisiblePlayerOverall } from './player-overall.js';
+import { bootstrapClubFinance } from '../gameplay/finance-bootstrap-service.js';
+import { calculateMonthlySalary } from '../gameplay/salary-service.js';
+import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
+import { getAgePeakBand } from '../gameplay/player-development-service.js';
 import {
   assignBalancedSquadFromPool,
   SQUAD_POSITION_PLAN,
@@ -56,11 +60,13 @@ export function createSquadRepository(prisma: PrismaClient): SquadRepository {
         }
 
         const clubs = managerClub.division?.clubs ?? [managerClub];
+        const divisionLevel = (managerClub.division?.level ?? 'WILAYA') as DivisionLevelCode;
         for (const club of clubs) {
           await ensureSquadForClub(tx, {
             clubId: club.id,
             clubKind: club.kind,
             clubName: club.name,
+            divisionLevel,
           });
           await ensureJerseyNumbersForClub(tx, club.id);
         }
@@ -184,7 +190,7 @@ export function createSquadRepository(prisma: PrismaClient): SquadRepository {
 
 async function ensureSquadForClub(
   tx: TransactionClient,
-  club: { clubId: string; clubKind: 'HUMAN' | 'BOT'; clubName: string },
+  club: { clubId: string; clubKind: 'HUMAN' | 'BOT'; clubName: string; divisionLevel: DivisionLevelCode },
 ) {
   const existingPlayerCount = await tx.player.count({
     where: {
@@ -214,12 +220,21 @@ async function ensureSquadForClub(
     seedKey: club.clubId,
   });
 
+  let monthlySalaryBill = 0;
   for (const player of squad) {
-    const contract = buildContractForAssignedPlayer(player);
+    const contract = buildContractForAssignedPlayer(player, club.divisionLevel);
+    const overall = Math.min(
+      player.potential,
+      calculatePlayerOverall(player.position, player.attributes),
+    );
     await tx.player.update({
       data: {
+        agePeakBand: getAgePeakBand(player.age),
         clubId: club.clubId,
+        form: 50,
         jerseyNumber: player.jerseyNumber,
+        overallBase: overall,
+        overallCurrent: overall,
         contract: {
           upsert: {
             create: contract,
@@ -231,11 +246,106 @@ async function ensureSquadForClub(
         id: player.id,
       },
     });
+    monthlySalaryBill += contract.salaryMinor;
   }
+
+  await bootstrapAssignedClubFinance(tx, club.clubId, club.divisionLevel, monthlySalaryBill);
 
   if (club.clubKind === 'BOT') {
     await ensureBotTacticForClub(tx, club.clubId);
   }
+}
+
+async function bootstrapAssignedClubFinance(
+  tx: TransactionClient,
+  clubId: string,
+  divisionLevel: DivisionLevelCode,
+  monthlySalaryBill: number,
+) {
+  const club = await tx.club.findUnique({
+    select: {
+      algeriaCupTicketPriceMinor: true,
+      budgetMinor: true,
+      championshipTicketPriceMinor: true,
+      lastSalarySettlementSeasonId: true,
+      matchDrawBonusMinor: true,
+      matchWinBonusMinor: true,
+      monthlyRevenueBase: true,
+      payrollPressureCycles: true,
+      sponsorMonthlyIncomeMinor: true,
+      sponsorTier: true,
+      stadiumAvgAttendanceRate: true,
+      stadiumCapacity: true,
+      stadiumConcessionRate: true,
+      stadiumMaintenanceCostMinor: true,
+      stadiumName: true,
+      stadiumTicketPriceMinor: true,
+      transferPressure: true,
+      wilayaCupTicketPriceMinor: true,
+    },
+    where: {
+      id: clubId,
+    },
+  });
+  if (!club) {
+    return;
+  }
+
+  const bootstrapped = bootstrapClubFinance({
+    budgetMinor: club.budgetMinor,
+    divisionLevel,
+    monthlySalaryBill,
+    players: [],
+    stadiumName: club.stadiumName,
+  });
+
+  await tx.club.update({
+    data: {
+      budgetMinor: bootstrapped.budgetMinor,
+      algeriaCupTicketPriceMinor: club.algeriaCupTicketPriceMinor > 0
+        ? club.algeriaCupTicketPriceMinor
+        : bootstrapped.algeriaCupTicketPriceMinor,
+      championshipTicketPriceMinor: club.championshipTicketPriceMinor > 0
+        ? club.championshipTicketPriceMinor
+        : bootstrapped.championshipTicketPriceMinor,
+      lastSalarySettlementSeasonId: club.lastSalarySettlementSeasonId,
+      matchDrawBonusMinor: club.matchDrawBonusMinor > 0
+        ? club.matchDrawBonusMinor
+        : bootstrapped.matchDrawBonusMinor,
+      matchWinBonusMinor: club.matchWinBonusMinor > 0
+        ? club.matchWinBonusMinor
+        : bootstrapped.matchWinBonusMinor,
+      monthlyRevenueBase: club.monthlyRevenueBase > 0
+        ? club.monthlyRevenueBase
+        : bootstrapped.monthlyRevenueBase,
+      monthlySalaryBill,
+      payrollPressureCycles: club.payrollPressureCycles,
+      sponsorMonthlyIncomeMinor: club.sponsorMonthlyIncomeMinor > 0
+        ? club.sponsorMonthlyIncomeMinor
+        : bootstrapped.sponsorMonthlyIncomeMinor,
+      sponsorTier: club.sponsorMonthlyIncomeMinor > 0 ? club.sponsorTier : bootstrapped.sponsorTier,
+      stadiumAvgAttendanceRate: club.stadiumAvgAttendanceRate > 0
+        ? club.stadiumAvgAttendanceRate
+        : bootstrapped.stadiumAvgAttendanceRate,
+      stadiumCapacity: club.stadiumCapacity > 0 ? club.stadiumCapacity : bootstrapped.stadiumCapacity,
+      stadiumConcessionRate: club.stadiumConcessionRate > 0
+        ? club.stadiumConcessionRate
+        : bootstrapped.stadiumConcessionRate,
+      stadiumMaintenanceCostMinor: club.stadiumMaintenanceCostMinor > 0
+        ? club.stadiumMaintenanceCostMinor
+        : bootstrapped.stadiumMaintenanceCostMinor,
+      stadiumTicketPriceMinor: club.stadiumTicketPriceMinor > 0
+        ? club.stadiumTicketPriceMinor
+        : bootstrapped.stadiumTicketPriceMinor,
+      transferPressure: club.transferPressure,
+      wilayaCupTicketPriceMinor: club.wilayaCupTicketPriceMinor > 0
+        ? club.wilayaCupTicketPriceMinor
+        : bootstrapped.wilayaCupTicketPriceMinor,
+    },
+    where: {
+      id: clubId,
+    },
+  });
 }
 
 async function ensureBotTacticForClub(tx: TransactionClient, clubId: string) {
@@ -372,6 +482,7 @@ async function ensureFreePlayerPool(tx: TransactionClient, targetFreePlayers: nu
     data: players.map((player) => ({
       age: player.age,
       agility: player.attributes.agility,
+      agePeakBand: getAgePeakBand(player.age),
       clubId: null,
       crossing: player.attributes.crossing,
       decisions: player.attributes.decisions,
@@ -384,6 +495,14 @@ async function ensureFreePlayerPool(tx: TransactionClient, targetFreePlayers: nu
       jerseyNumber: null,
       leadership: player.attributes.leadership,
       morale: player.morale,
+      overallBase: Math.min(
+        player.potential,
+        calculatePlayerOverall(player.position, player.attributes),
+      ),
+      overallCurrent: Math.min(
+        player.potential,
+        calculatePlayerOverall(player.position, player.attributes),
+      ),
       pace: player.attributes.pace,
       passing: player.attributes.passing,
       personality: player.personality,
@@ -422,10 +541,16 @@ function mapFreePlayer(player: Player): AssignablePoolPlayer {
   };
 }
 
-function buildContractForAssignedPlayer(player: AssignedSquadPlayer) {
+function buildContractForAssignedPlayer(player: AssignedSquadPlayer, divisionLevel: DivisionLevelCode) {
   const overall = calculatePlayerOverall(player.position, player.attributes);
   const valueMinor = Math.round((overall * 1_250_000 + (36 - player.age) * 350_000) / 10) * 10;
-  const salaryMinor = Math.round((overall * 13_500) / 100) * 100;
+  const salaryMinor = calculateMonthlySalary({
+    age: player.age,
+    divisionLevel,
+    form: 50,
+    overallCurrent: Math.min(player.potential, overall),
+    potential: player.potential,
+  });
 
   return {
     expiresAt: new Date(Date.UTC(2030, 5, 30)),
@@ -504,13 +629,23 @@ function mapPlayer(player: PlayerWithRelations): SquadPlayerRecord {
       : null,
     displayName: player.displayName,
     fatigue: player.fatigue,
+    form: player.form,
     id: player.id,
     jerseyNumber: player.jerseyNumber,
+    matchesPlayedThisDivisionCycle: player.matchesPlayedThisDivisionCycle,
+    matchesSincePromotion: player.matchesSincePromotion,
     morale: player.morale,
+    overallBase: player.overallBase,
+    overallCurrent: resolveVisiblePlayerOverall({
+      attributes: mapPlayerAttributes(player),
+      overallCurrent: player.overallCurrent,
+      position: player.position,
+    }),
     personality: player.personality,
     position: player.position,
     potential: player.potential,
     preferredFoot: player.preferredFoot,
+    ratingTrendTags: player.ratingTrendTags,
     status: player.status as SquadPlayerStatus,
   };
 }

@@ -1,4 +1,4 @@
-import { matchSimulationResultSchema } from './matches-api';
+import { matchPressConferenceResponseSchema, matchSimulationResultSchema } from './matches-api';
 
 describe('matchSimulationResultSchema', () => {
   it('keeps the score, stats and events returned by the simulation API', () => {
@@ -53,5 +53,44 @@ describe('matchSimulationResultSchema', () => {
     expect(parsed.score.home).toBe(1);
     expect(parsed.stats.home.xG).toBe(1.7);
     expect(parsed.events[0]?.type).toBe('GOAL');
+  });
+});
+
+describe('matchPressConferenceResponseSchema', () => {
+  it('parses the current pre-match press conference with three questions', () => {
+    const parsed = matchPressConferenceResponseSchema.parse({
+      conference: {
+        fixture: {
+          awayClubName: 'USM Akbou',
+          awayScore: null,
+          divisionName: 'Ligue Wilaya Béjaïa',
+          homeClubName: 'JS Akbou',
+          homeScore: null,
+          id: 'fixture-1',
+          managerClubName: 'JS Akbou',
+          managerIsHome: true,
+          matchday: 5,
+          opponentClubName: 'USM Akbou',
+          playedAt: null,
+          scheduledAt: '2026-05-10T19:00:00.000Z',
+          status: 'SCHEDULED',
+        },
+        importance: {
+          label: 'match important',
+          level: 'NORMAL',
+          reasons: ['duel direct'],
+        },
+        questions: [
+          { id: 'q1', prompt: 'Votre plan ?', stage: 'PRE_MATCH', topic: 'OWN_TEAM' },
+          { id: 'q2', prompt: 'L’adversaire ?', stage: 'PRE_MATCH', topic: 'OPPONENT' },
+          { id: 'q3', prompt: 'Un joueur clé ?', stage: 'PRE_MATCH', topic: 'OWN_PLAYER' },
+        ],
+        stage: 'PRE_MATCH',
+        submitted: false,
+      },
+    });
+
+    expect(parsed.conference?.questions).toHaveLength(3);
+    expect(parsed.conference?.stage).toBe('PRE_MATCH');
   });
 });

@@ -14,19 +14,19 @@ describe('resolveApiBaseUrl', () => {
     expect(
       resolveApiBaseUrl({
         configuredUrl: 'http://localhost:4000/api',
-        hostUri: '192.168.1.78:8081',
+        hostUri: '192.168.100.52:8081',
         platform: 'android',
       }),
-    ).toBe('http://192.168.1.78:4000/api');
+    ).toBe('http://192.168.100.52:4000/api');
   });
 
   it('uses the Expo host address when hostUri includes a protocol', () => {
     expect(
       resolveApiBaseUrl({
         configuredUrl: 'http://localhost:4000/api',
-        hostUri: 'exp://192.168.1.78:8081',
+        hostUri: 'exp://192.168.100.52:8081',
         platform: 'android',
       }),
-    ).toBe('http://192.168.1.78:4000/api');
+    ).toBe('http://192.168.100.52:4000/api');
   });
 });

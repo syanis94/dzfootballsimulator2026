@@ -36,6 +36,9 @@ export type MySeasonScheduledMatch = {
   awayScore: number | null;
   awayStarters: MySeasonLineupPlayer[];
   awayTeamOverall: number;
+  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+  cupRound: number | null;
+  cupRoundName: string | null;
   homeClubId: string;
   homeClubName: string;
   homeManagerName: string | null;

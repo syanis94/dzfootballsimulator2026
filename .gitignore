@@ -27,3 +27,10 @@ mobile/app-example/
 # Separate local repositories/backups
 system_prompts_leaks/
 mobile/.git.local-backup/
+backend/.env.example
+backend/prisma/migrations/20260430230000_algerian_pyramid/migration.sql
+backend/prisma/migrations/20260430234500_match_engine_events/migration.sql
+backend/prisma/migrations/20260501093000_league_news_articles/migration.sql
+backend/prisma/migrations/20260501101500_news_feed_enrichment/migration.sql
+backend/prisma/migrations/20260501120000_bot_manager_names/migration.sql
+*.example

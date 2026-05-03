@@ -101,4 +101,84 @@ describe('NewsService', () => {
       previousClubName: 'USM Akbou',
     });
   });
+
+  it('publishes pre and post match interview articles with fixture payload', async () => {
+    const createdTypes: string[] = [];
+    const repository: NewsRepository = {
+      async createArticle(input) {
+        createdTypes.push(input.type);
+        return {
+          ...input,
+          createdAt: new Date('2026-05-01T09:30:00.000Z'),
+          id: `article-${createdTypes.length}`,
+          payload: input.payload ?? null,
+        };
+      },
+      async findClubContextByOwnerId() {
+        return clubContext;
+      },
+      async listArticlesByDivisionId() {
+        return [];
+      },
+    };
+    const service = new NewsService(repository);
+
+    const preArticle = await service.publishMatchInterview({
+      answers: [
+        { answer: 'Nous voulons imposer notre rythme.', question: 'Votre plan ?', questionId: 'q1' },
+        { answer: 'L’adversaire est dangereux.', question: 'L’adversaire ?', questionId: 'q2' },
+        { answer: 'Le groupe est prêt.', question: 'Le vestiaire ?', questionId: 'q3' },
+      ],
+      fixture: {
+        awayClubName: 'USM Akbou',
+        awayScore: null,
+        divisionId: 'division-1',
+        divisionName: 'Ligue Wilaya Béjaïa',
+        homeClubName: 'JS Akbou',
+        homeScore: null,
+        id: 'fixture-1',
+        managerClubId: 'club-1',
+        managerClubName: 'JS Akbou',
+        managerName: 'Manager DZ',
+        matchday: 5,
+        opponentClubName: 'USM Akbou',
+      },
+      stage: 'PRE_MATCH',
+    });
+    const postArticle = await service.publishMatchInterview({
+      answers: [
+        { answer: 'La victoire fait du bien.', question: 'Votre sentiment ?', questionId: 'q4' },
+        { answer: 'Le collectif a répondu.', question: 'Le groupe ?', questionId: 'q5' },
+        { answer: 'On doit rester concentrés.', question: 'La suite ?', questionId: 'q6' },
+      ],
+      fixture: {
+        awayClubName: 'USM Akbou',
+        awayScore: 1,
+        divisionId: 'division-1',
+        divisionName: 'Ligue Wilaya Béjaïa',
+        homeClubName: 'JS Akbou',
+        homeScore: 2,
+        id: 'fixture-1',
+        managerClubId: 'club-1',
+        managerClubName: 'JS Akbou',
+        managerName: 'Manager DZ',
+        matchday: 5,
+        opponentClubName: 'USM Akbou',
+      },
+      stage: 'POST_MATCH',
+    });
+
+    assert.equal(preArticle.type, 'PRE_MATCH_INTERVIEW');
+    assert.equal(postArticle.type, 'POST_MATCH_INTERVIEW');
+    assert.match(postArticle.body, /La victoire fait du bien/);
+    assert.deepEqual(postArticle.payload, {
+      awayClubName: 'USM Akbou',
+      awayScore: 1,
+      fixtureId: 'fixture-1',
+      homeClubName: 'JS Akbou',
+      homeScore: 2,
+      matchday: 5,
+      stage: 'POST_MATCH',
+    });
+  });
 });

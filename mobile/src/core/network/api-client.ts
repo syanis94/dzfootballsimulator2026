@@ -59,6 +59,13 @@ export function postJson<T>(path: string, schema: z.ZodSchema<T>, body?: unknown
   });
 }
 
+export function patchJson<T>(path: string, schema: z.ZodSchema<T>, body?: unknown) {
+  return request(path, schema, {
+    body: body ? JSON.stringify(body) : undefined,
+    method: 'PATCH',
+  });
+}
+
 export function getJson<T>(path: string, schema: z.ZodSchema<T>) {
   return request(path, schema, {
     method: 'GET',

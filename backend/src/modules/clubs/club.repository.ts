@@ -2,9 +2,10 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { AppError } from '../../http/app-error.js';
 import { generateDoubleRoundRobinFixtures, getScheduledAtForFixture, REQUIRED_CLUB_COUNT } from '../competitions/schedule-generator.js';
+import { calculateClubEconomySummary } from '../gameplay/finance-bootstrap-service.js';
 import { buildWilayaDivisionCode } from '../football-data/seed-plan.js';
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
-import { calculatePlayerOverall } from '../squad/player-overall.js';
+import { resolveVisiblePlayerOverall } from '../squad/player-overall.js';
 import { calculateTeamOverall } from '../squad/team-overall.js';
 import type { Club, ClubRepository, CreateClubInput } from './club.types.js';
 
@@ -72,6 +73,35 @@ export function createClubRepository(prisma: PrismaClient): ClubRepository {
         },
       });
       return club ? mapClub(club) : null;
+    },
+    async updateForOwnerId(userId, input) {
+      const existingClub = await prisma.club.findUnique({
+        select: {
+          id: true,
+        },
+        where: {
+          ownerId: userId,
+        },
+      });
+      if (!existingClub) {
+        return null;
+      }
+
+      const club = await prisma.club.update({
+        data: {
+          awayKitId: input.awayKitId,
+          crestId: input.crestId,
+          homeKitId: input.homeKitId,
+          name: input.name,
+          stadiumName: input.stadiumName,
+          ultrasName: input.ultrasName,
+        },
+        include: clubInclude,
+        where: {
+          id: existingClub.id,
+        },
+      });
+      return mapClub(club);
     },
   };
 }
@@ -409,15 +439,35 @@ type WilayaWithRegion = Prisma.WilayaGetPayload<{
 function mapClub(club: ClubWithRelations, previousBotName: string | null = null): Club {
   const players = club.players ?? [];
   const overalls = players.map((player) =>
-    calculatePlayerOverall(player.position, mapPlayerAttributes(player)),
+    resolveVisiblePlayerOverall({
+      attributes: mapPlayerAttributes(player),
+      overallCurrent: player.overallCurrent,
+      position: player.position,
+    }),
   );
 
   return {
     awayKitId: club.awayKitId,
+    budgetMinor: club.budgetMinor,
     city: club.city,
     createdAt: club.createdAt,
     crestId: club.crestId,
     divisionId: club.divisionId,
+    economySummary: calculateClubEconomySummary({
+      budgetMinor: club.budgetMinor,
+      monthlyRevenueBase: club.monthlyRevenueBase,
+      monthlySalaryBill: club.monthlySalaryBill,
+      payrollPressureCycles: club.payrollPressureCycles,
+      sponsorMonthlyIncomeMinor: club.sponsorMonthlyIncomeMinor,
+      sponsorTier: club.sponsorTier,
+      stadiumAvgAttendanceRate: club.stadiumAvgAttendanceRate,
+      stadiumCapacity: club.stadiumCapacity,
+      stadiumConcessionRate: club.stadiumConcessionRate,
+      stadiumMaintenanceCostMinor: club.stadiumMaintenanceCostMinor,
+      stadiumName: club.stadiumName,
+      stadiumTicketPriceMinor: club.stadiumTicketPriceMinor,
+      transferPressure: club.transferPressure,
+    }),
     homeKitId: club.homeKitId,
     id: club.id,
     kind: club.kind,
@@ -435,6 +485,7 @@ function mapClub(club: ClubWithRelations, previousBotName: string | null = null)
       players.map((player) => ({
         attributes: mapPlayerAttributes(player),
         id: player.id,
+        overallCurrent: player.overallCurrent,
         position: player.position,
       })),
     ),

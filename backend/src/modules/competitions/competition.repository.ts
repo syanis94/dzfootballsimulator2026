@@ -1,8 +1,13 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
-import { calculatePlayerOverall } from '../squad/player-overall.js';
-import { generateDoubleRoundRobinFixtures, getScheduledAtForFixture, REQUIRED_CLUB_COUNT } from './schedule-generator.js';
+import { resolveVisiblePlayerOverall } from '../squad/player-overall.js';
+import { ensureWilayaCupSchedule, resolveCupCompetitionForDivision } from './wilaya-cup.js';
+import {
+  generateDoubleRoundRobinFixtures,
+  getScheduledAtForSeasonFixture,
+  REQUIRED_CLUB_COUNT,
+} from './schedule-generator.js';
 import type { CompetitionRepository, MySeason, MySeasonScheduledMatch, MySeasonTeamStats } from './competition.types.js';
 
 type TransactionClient = Prisma.TransactionClient;
@@ -130,10 +135,18 @@ export function createCompetitionRepository(prisma: PrismaClient): CompetitionRe
 
         const division = await ensureDivisionForHumanClub(tx, humanClub.id, season.id);
         const clubs = await ensureDivisionHasRequiredClubs(tx, division.id, humanClub.id);
-        await ensureFixtures(tx, division.id, season.id, clubs.map((club) => club.id));
+        const clubIds = clubs.map((club) => club.id);
+        await ensureFixtures(tx, division.id, season.id, season.startsAt, clubIds);
         await ensureStandings(tx, division.id, season.id, clubs.map((club) => club.id));
+        await ensureWilayaCupSchedule(tx, {
+          clubIds,
+          divisionId: division.id,
+          divisionLevel: division.level,
+          seasonId: season.id,
+          seasonStartsAt: season.startsAt,
+        });
 
-        return readMySeason(tx, division.id, season.id, humanClub.id, clubs.map((club) => club.id));
+        return readMySeason(tx, division.id, season.id, humanClub.id, clubIds);
       });
     },
   };
@@ -325,6 +338,7 @@ async function ensureFixtures(
   tx: TransactionClient,
   divisionId: string,
   seasonId: string,
+  seasonStartsAt: Date,
   clubIds: string[],
 ) {
   const existingFixtures = await tx.fixture.findMany({
@@ -340,6 +354,7 @@ async function ensureFixtures(
       status: true,
     },
     where: {
+      competitionType: 'CHAMPIONSHIP',
       divisionId,
     },
   });
@@ -355,7 +370,7 @@ async function ensureFixtures(
     lastMatchday === (clubIds.length - 1) * 2 &&
     fixturesMatchClubSet(existingFixtures, clubIds)
   ) {
-    await ensureFixtureKickoffTimes(tx, divisionId);
+    await ensureFixtureKickoffTimes(tx, divisionId, seasonStartsAt);
     return;
   }
 
@@ -369,6 +384,7 @@ async function ensureFixtures(
 
     await tx.fixture.deleteMany({
       where: {
+        competitionType: 'CHAMPIONSHIP',
         divisionId,
       },
     });
@@ -384,19 +400,20 @@ async function ensureFixtures(
       slotIndexesByMatchday.set(fixture.matchday, slotIndex + 1);
 
       return {
-      awayClubId: fixture.awayClubId,
-      divisionId,
-      homeClubId: fixture.homeClubId,
-      matchday: fixture.matchday,
-      scheduledAt: getScheduledAtForFixture(fixture.matchday, slotIndex),
-      seasonId,
-      status: 'SCHEDULED',
+        awayClubId: fixture.awayClubId,
+        competitionType: 'CHAMPIONSHIP',
+        divisionId,
+        homeClubId: fixture.homeClubId,
+        matchday: fixture.matchday,
+        scheduledAt: getScheduledAtForSeasonFixture(fixture.matchday, slotIndex, seasonStartsAt),
+        seasonId,
+        status: 'SCHEDULED',
       };
     }),
   });
 }
 
-async function ensureFixtureKickoffTimes(tx: TransactionClient, divisionId: string) {
+async function ensureFixtureKickoffTimes(tx: TransactionClient, divisionId: string, seasonStartsAt: Date) {
   const fixtures = await tx.fixture.findMany({
     orderBy: [
       {
@@ -413,6 +430,7 @@ async function ensureFixtureKickoffTimes(tx: TransactionClient, divisionId: stri
       status: true,
     },
     where: {
+      competitionType: 'CHAMPIONSHIP',
       divisionId,
     },
   });
@@ -421,9 +439,9 @@ async function ensureFixtureKickoffTimes(tx: TransactionClient, divisionId: stri
   for (const fixture of fixtures) {
     const slotIndex = slotIndexesByMatchday.get(fixture.matchday) ?? 0;
     slotIndexesByMatchday.set(fixture.matchday, slotIndex + 1);
-    const scheduledAt = getScheduledAtForFixture(fixture.matchday, slotIndex);
+    const scheduledAt = getScheduledAtForSeasonFixture(fixture.matchday, slotIndex, seasonStartsAt);
 
-    if (fixture.status !== 'SCHEDULED' || fixture.scheduledAt?.getTime() === scheduledAt.getTime()) {
+    if (fixture.status !== 'SCHEDULED' || fixture.scheduledAt) {
       continue;
     }
 
@@ -548,8 +566,12 @@ async function readMySeason(
       seasonId,
     },
   });
+  const divisionCupCompetition = resolveCupCompetitionForDivision(division.level);
   const playableFixtures = calendarFixtures.filter(
-    (fixture) => fixture.homeClub && fixture.awayClub,
+    (fixture) =>
+      fixture.homeClub &&
+      fixture.awayClub &&
+      (fixture.competitionType === 'CHAMPIONSHIP' || fixture.competitionType === divisionCupCompetition),
   );
   const managerFixtures = playableFixtures.filter(
     (fixture) => fixture.homeClubId === humanClubId || fixture.awayClubId === humanClubId,
@@ -653,6 +675,9 @@ function mapSeasonMatch(fixture: CalendarFixture, humanClubId: string): MySeason
     awayScore: fixture.match?.awayScore ?? null,
     awayStarters,
     awayTeamOverall: calculateLineupOverall(awayStarters, fixture.awayClub.squadStrength),
+    competitionType: fixture.competitionType,
+    cupRound: fixture.cupRound,
+    cupRoundName: fixture.cupRoundName,
     homeClubId: fixture.homeClubId,
     homeClubName: fixture.homeClub.name,
     homeManagerName: getManagerName(fixture.homeClub),
@@ -708,7 +733,12 @@ function buildLineup(club: CalendarClub) {
   }
 
   return selectedPlayers.map((player) => {
-    const overall = calculatePlayerOverall(player.position, mapPlayerAttributes(player));
+    const attributes = mapPlayerAttributes(player);
+    const overall = resolveVisiblePlayerOverall({
+      attributes,
+      overallCurrent: player.overallCurrent,
+      position: player.position,
+    });
 
     return {
       displayName: player.displayName,

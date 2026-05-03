@@ -62,6 +62,24 @@ describe('generateDoubleRoundRobinFixtures', () => {
     }
   });
 
+  it('supports smaller even groups for rollover-created divisions', () => {
+    const smallGroupClubIds = Array.from({ length: 6 }, (_, index) => `club-${index + 1}`);
+    const fixtures = generateDoubleRoundRobinFixtures(smallGroupClubIds);
+
+    assert.equal(fixtures.length, 30);
+    assert.equal(new Set(fixtures.map((fixture) => fixture.matchday)).size, 10);
+    assert.equal(fixturesMatchClubSet(fixtures, smallGroupClubIds), true);
+  });
+
+  it('supports odd groups without creating blocking bye fixtures', () => {
+    const oddGroupClubIds = Array.from({ length: 5 }, (_, index) => `club-${index + 1}`);
+    const fixtures = generateDoubleRoundRobinFixtures(oddGroupClubIds);
+
+    assert.equal(fixtures.length, 20);
+    assert.equal(fixtures.some((fixture) => !fixture.homeClubId || !fixture.awayClubId), false);
+    assert.equal(fixturesMatchClubSet(fixtures, oddGroupClubIds), true);
+  });
+
   it('randomizes kickoff hours from noon to late evening except the final day', () => {
     const openingDayTimes = Array.from({ length: 7 }, (_, index) =>
       formatAlgiersTime(getScheduledAtForFixture(1, index)),

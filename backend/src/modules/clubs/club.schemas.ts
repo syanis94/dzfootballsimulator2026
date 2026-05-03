@@ -12,3 +12,14 @@ export const createClubSchema = z.object({
 });
 
 export type CreateClubRequest = z.infer<typeof createClubSchema>;
+
+export const updateClubSchema = createClubSchema.pick({
+  awayKitId: true,
+  crestId: true,
+  homeKitId: true,
+  name: true,
+  stadiumName: true,
+  ultrasName: true,
+});
+
+export type UpdateClubRequest = z.infer<typeof updateClubSchema>;

@@ -1,5 +1,5 @@
 import { AppError } from '../../http/app-error.js';
-import type { Club, ClubRepository, CreateClubInput, PublicClub } from './club.types.js';
+import type { Club, ClubRepository, CreateClubInput, PublicClub, UpdateClubInput } from './club.types.js';
 
 export class ClubService {
   constructor(private readonly repository: ClubRepository) {}
@@ -18,6 +18,15 @@ export class ClubService {
     const club = await this.repository.createForUser(userId, normalizeClubInput(input));
     return toPublicClub(club);
   }
+
+  async updateMyClub(userId: string, input: UpdateClubInput): Promise<PublicClub> {
+    const club = await this.repository.updateForOwnerId(userId, normalizeClubUpdateInput(input));
+    if (!club) {
+      throw new AppError('Club introuvable pour ce manager.', 404, 'CLUB_NOT_FOUND');
+    }
+
+    return toPublicClub(club);
+  }
 }
 
 function normalizeClubInput(input: CreateClubInput): CreateClubInput {
@@ -33,12 +42,24 @@ function normalizeClubInput(input: CreateClubInput): CreateClubInput {
   };
 }
 
+function normalizeClubUpdateInput(input: UpdateClubInput): UpdateClubInput {
+  return {
+    awayKitId: input.awayKitId.trim(),
+    crestId: input.crestId.trim(),
+    homeKitId: input.homeKitId.trim(),
+    name: input.name.trim(),
+    stadiumName: input.stadiumName.trim(),
+    ultrasName: input.ultrasName.trim(),
+  };
+}
+
 function toPublicClub(club: Club): PublicClub {
   return {
     awayKitId: club.awayKitId,
     city: club.city,
     crestId: club.crestId,
     divisionId: club.divisionId,
+    economySummary: club.economySummary,
     homeKitId: club.homeKitId,
     id: club.id,
     kind: club.kind,

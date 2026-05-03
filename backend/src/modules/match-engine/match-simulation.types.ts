@@ -3,6 +3,11 @@ import type { MatchEngineEvent, MatchEngineResult, MatchEngineTeam } from './mat
 export type SimulatableFixture = {
   away: MatchEngineTeam;
   awayClubId: string;
+  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+  cupRound: number | null;
+  cupRoundName: string | null;
+  cupTieNumber: number | null;
+  cupWinnerClubId: string | null;
   divisionId: string;
   hasFinishedMatch: boolean;
   home: MatchEngineTeam;
@@ -27,6 +32,7 @@ export type StandingDelta = {
 };
 
 export type PublicMatchSimulationResult = MatchEngineResult & {
+  divisionId: string;
   fixtureId: string;
   matchId?: string;
   matchday: number;
@@ -52,5 +58,10 @@ export type StoredMatchSimulation = {
 
 export type MatchSimulationRepository = {
   findNextFixtureForManager: (userId: string) => Promise<SimulatableFixture | null>;
+  hasSubmittedMatchInterview: (
+    clubId: string,
+    fixtureId: string,
+    stage: 'PRE_MATCH',
+  ) => Promise<boolean>;
   saveSimulation: (simulation: StoredMatchSimulation) => Promise<PublicMatchSimulationResult>;
 };

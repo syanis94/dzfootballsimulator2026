@@ -1,11 +1,29 @@
 import { z } from 'zod';
 
-import { getJson, postJson } from '@/core/network/api-client';
+import { getJson, patchJson, postJson } from '@/core/network/api-client';
+
+const economySummarySchema = z.object({
+  budgetMinor: z.number(),
+  maintenanceMinor: z.number(),
+  monthlyIncomeMinor: z.number(),
+  monthlyRevenueBase: z.number(),
+  monthlySalaryBill: z.number(),
+  netBalanceMinor: z.number(),
+  payrollPressureCycles: z.number(),
+  sponsorIncomeMinor: z.number(),
+  sponsorTier: z.string(),
+  stadiumCapacity: z.number(),
+  stadiumIncomeMinor: z.number(),
+  stadiumTicketPriceMinor: z.number(),
+  transferPressure: z.number(),
+});
 
 export const clubSchema = z.object({
   awayKitId: z.string(),
+  budgetMinor: z.number().optional(),
   city: z.string(),
   crestId: z.string(),
+  economySummary: economySummarySchema.optional(),
   homeKitId: z.string(),
   id: z.string(),
   name: z.string(),
@@ -54,6 +72,17 @@ export type CreateClubInput = {
   wilaya: string;
 };
 
+export const updateClubInputSchema = z.object({
+  awayKitId: z.string().trim().min(1),
+  crestId: z.string().trim().min(1),
+  homeKitId: z.string().trim().min(1),
+  name: z.string().trim().min(2),
+  stadiumName: z.string().trim().min(2),
+  ultrasName: z.string().trim().min(2),
+});
+
+export type UpdateClubInput = z.infer<typeof updateClubInputSchema>;
+
 export function getMyClub() {
   return getJson('/clubs/me', clubResponseSchema);
 }
@@ -64,4 +93,8 @@ export function getClubSetupCatalog() {
 
 export function createClub(input: CreateClubInput) {
   return postJson('/clubs', clubResponseSchema, input);
+}
+
+export function updateMyClub(input: UpdateClubInput) {
+  return patchJson('/clubs/me', clubResponseSchema, updateClubInputSchema.parse(input));
 }

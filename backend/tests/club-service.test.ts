@@ -33,6 +33,19 @@ function createMemoryClubService() {
     async findByOwnerId(userId) {
       return clubs.get(userId) ?? null;
     },
+    async updateForOwnerId(userId, input) {
+      const club = clubs.get(userId);
+      if (!club) {
+        return null;
+      }
+      const updatedClub: Club = {
+        ...club,
+        ...input,
+        updatedAt: new Date('2026-05-03T12:00:00.000Z'),
+      };
+      clubs.set(userId, updatedClub);
+      return updatedClub;
+    },
   };
 
   return new ClubService(repository);
@@ -85,6 +98,52 @@ describe('ClubService', () => {
     });
   });
 
+  it('updates the connected manager club identity and visuals', async () => {
+    const service = createMemoryClubService();
+    await service.createMyClub('user-1', clubInput);
+
+    const club = await service.updateMyClub('user-1', {
+      awayKitId: ' away-07 ',
+      crestId: ' crest-09 ',
+      homeKitId: ' home-04 ',
+      name: '  JS Akbou  ',
+      stadiumName: ' Stade Akbou ',
+      ultrasName: ' Ultras Soummam ',
+    });
+
+    assert.equal(club.id, 'club-1');
+    assert.equal(club.name, 'JS Akbou');
+    assert.equal(club.stadiumName, 'Stade Akbou');
+    assert.equal(club.ultrasName, 'Ultras Soummam');
+    assert.equal(club.crestId, 'crest-09');
+    assert.equal(club.homeKitId, 'home-04');
+    assert.equal(club.awayKitId, 'away-07');
+    assert.equal(club.city, 'Bab Ezzouar');
+    assert.equal(club.wilaya, 'Alger');
+  });
+
+  it('rejects club updates when the connected manager has no club', async () => {
+    const service = createMemoryClubService();
+
+    await assert.rejects(
+      () =>
+        service.updateMyClub('user-1', {
+          awayKitId: 'away-07',
+          crestId: 'crest-09',
+          homeKitId: 'home-04',
+          name: 'JS Akbou',
+          stadiumName: 'Stade Akbou',
+          ultrasName: 'Ultras Soummam',
+        }),
+      (error) => {
+        assert.ok(error instanceof AppError);
+        assert.equal(error.statusCode, 404);
+        assert.equal(error.code, 'CLUB_NOT_FOUND');
+        return true;
+      },
+    );
+  });
+
   it('exposes when the first manager interview is already completed', async () => {
     const club: Club = {
       awayKitId: 'away-03',
@@ -113,6 +172,9 @@ describe('ClubService', () => {
         return club;
       },
       async findByOwnerId() {
+        return club;
+      },
+      async updateForOwnerId() {
         return club;
       },
     });

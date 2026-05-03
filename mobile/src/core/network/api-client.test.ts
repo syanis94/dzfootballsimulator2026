@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 
-import { postJson, request } from './api-client';
+import { patchJson, postJson, request } from './api-client';
 
 jest.mock('@/core/storage/auth-token-storage', () => ({
   authTokenStorage: {
@@ -50,6 +50,22 @@ describe('api-client', () => {
           'Content-Type': 'application/json',
         }),
         method: 'POST',
+      }),
+    );
+  });
+
+  it('sends PATCH JSON request bodies', async () => {
+    jest.mocked(authTokenStorage.get).mockResolvedValue(null);
+
+    await patchJson('/clubs/me', z.object({ ok: z.boolean() }), {
+      name: 'JS Akbou',
+    });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/clubs/me'),
+      expect.objectContaining({
+        body: JSON.stringify({ name: 'JS Akbou' }),
+        method: 'PATCH',
       }),
     );
   });

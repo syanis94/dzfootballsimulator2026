@@ -45,8 +45,9 @@ seasonAdminRoutes.post(
 );
 seasonAdminRoutes.post(
   '/rollover',
-  asyncHandler(async (_request, response) => {
-    const result = await rolloverSeasons();
+  asyncHandler(async (request, response) => {
+    const now = typeof request.body?.now === 'string' ? new Date(request.body.now) : new Date();
+    const result = await rolloverSeasons(prisma, now);
     response.json(result);
   }),
 );

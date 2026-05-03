@@ -50,7 +50,9 @@ export const playerAttributesSchema = z.object({
 });
 
 const squadPlayerSchema = z.object({
+  adaptationScore: z.number().optional(),
   age: z.number(),
+  agePeakBand: z.string().optional(),
   attributes: playerAttributesSchema,
   clubId: z.string(),
   clubName: z.string(),
@@ -64,6 +66,7 @@ const squadPlayerSchema = z.object({
     .nullable(),
   displayName: z.string(),
   fatigue: z.number(),
+  form: z.number().optional(),
   id: z.string(),
   jerseyNumber: z
     .number()
@@ -71,11 +74,16 @@ const squadPlayerSchema = z.object({
     .optional()
     .transform((value) => value ?? null),
   morale: z.number(),
+  matchesPlayedThisDivisionCycle: z.number().optional(),
+  matchesSincePromotion: z.number().nullable().optional(),
   overall: z.number(),
+  overallBase: z.number().optional(),
+  overallCurrent: z.number().optional(),
   personality: z.string(),
   position: squadPlayerPositionSchema,
   potential: z.number(),
   preferredFoot: z.enum(['LEFT', 'RIGHT', 'BOTH']),
+  ratingTrendTags: z.array(z.string()).optional(),
   status: squadPlayerStatusSchema,
 });
 

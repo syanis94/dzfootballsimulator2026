@@ -1,9 +1,25 @@
 export type Club = {
   awayKitId: string;
+  budgetMinor?: number;
   city: string;
   createdAt: Date;
   crestId: string;
   divisionId: string | null;
+  economySummary?: {
+    budgetMinor: number;
+    maintenanceMinor: number;
+    monthlyIncomeMinor: number;
+    monthlyRevenueBase: number;
+    monthlySalaryBill: number;
+    netBalanceMinor: number;
+    payrollPressureCycles: number;
+    sponsorIncomeMinor: number;
+    sponsorTier: string;
+    stadiumCapacity: number;
+    stadiumIncomeMinor: number;
+    stadiumTicketPriceMinor: number;
+    transferPressure: number;
+  };
   homeKitId: string;
   id: string;
   kind: 'BOT' | 'HUMAN';
@@ -32,9 +48,15 @@ export type CreateClubInput = {
   wilaya: string;
 };
 
+export type UpdateClubInput = Pick<
+  CreateClubInput,
+  'awayKitId' | 'crestId' | 'homeKitId' | 'name' | 'stadiumName' | 'ultrasName'
+>;
+
 export type PublicClub = Omit<Club, 'createdAt' | 'ownerId' | 'updatedAt'>;
 
 export type ClubRepository = {
   createForUser: (userId: string, input: CreateClubInput) => Promise<Club>;
   findByOwnerId: (userId: string) => Promise<Club | null>;
+  updateForOwnerId: (userId: string, input: UpdateClubInput) => Promise<Club | null>;
 };

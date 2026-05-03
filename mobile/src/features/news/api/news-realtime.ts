@@ -30,6 +30,32 @@ export function useLeagueNewsSocket(
   }, [divisionId, onArticle]);
 }
 
+export function useFixtureUpdatesSocket(
+  divisionId: string | undefined,
+  onFixturesUpdated: (payload: { divisionId: string; fixtureIds: string[]; updatedAt: string }) => void,
+) {
+  useEffect(() => {
+    if (!divisionId) {
+      return undefined;
+    }
+
+    const socket = io(getRealtimeBaseUrl(), {
+      auth: {
+        divisionId,
+      },
+      transports: ['websocket'],
+    });
+
+    socket.emit('fixtures:join', { divisionId });
+    socket.on('fixtures:updated', onFixturesUpdated);
+
+    return () => {
+      socket.off('fixtures:updated', onFixturesUpdated);
+      socket.disconnect();
+    };
+  }, [divisionId, onFixturesUpdated]);
+}
+
 export function getRealtimeBaseUrl() {
   return appConfig.apiBaseUrl.replace(/\/api\/?$/, '');
 }
