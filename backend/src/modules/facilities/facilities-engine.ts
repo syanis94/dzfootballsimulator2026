@@ -2,8 +2,13 @@ import type { Prisma } from '@prisma/client';
 
 export const FACILITY_TYPES = ['STADIUM', 'INFIRMARY', 'TRAINING_CENTER', 'ACADEMY'] as const;
 export const BOOST_TYPES = ['ATTRIBUTE', 'CARE', 'FATIGUE', 'MORALE'] as const;
-export const FACILITY_MAX_LEVEL = 10;
+export const FACILITY_MAX_LEVEL = 20;
 export const BOOST_PENDING_CAP = 10;
+export const BOOST_DAILY_CAP = 12;
+export const BOOST_INITIAL_BALANCE = 10;
+export const CONDITION_RECOVERY_POINTS = 30;
+export const CONDITION_RECOVERY_BASE_INTERVAL_HOURS = 5;
+export const CONDITION_RECOVERY_MIN_INTERVAL_HOURS = 2;
 
 export type FacilityType = typeof FACILITY_TYPES[number];
 export type ClubBoostType = typeof BOOST_TYPES[number];
@@ -38,6 +43,7 @@ export type FacilityBoostBalanceView = {
   balance: number;
   dailyAmount: number;
   label: string;
+  maxPending: number;
   pending: number;
   type: ClubBoostType;
 };
@@ -61,7 +67,7 @@ export const FACILITY_DEFINITIONS: Record<FacilityType, FacilityDefinition> = {
     baseUpgradeCostMinor: 110_000,
     category: 'MEDICAL',
     description: 'Récupération, fatigue et gestion des blessures.',
-    effectLabel: (level) => `Récupération +${level * 3}% · risque blessure -${level * 2}%`,
+    effectLabel: (level) => `Récupération ${CONDITION_RECOVERY_POINTS}% / ${formatHours(getConditionRecoveryIntervalHours(level))}h · risque blessure -${level * 2}%`,
     label: 'Infirmerie',
     sortOrder: 2,
     upgradeGrowth: 1.42,
@@ -139,9 +145,9 @@ export function calculateUpgradeCost(type: FacilityType, level: number) {
 }
 
 export function buildFacilityBoostDailyAmounts(levelsByType: Map<FacilityType, number>): Record<ClubBoostType, number> {
-  const infirmaryLevel = getLinearLevelAmount(levelsByType.get('INFIRMARY'));
-  const trainingLevel = getLinearLevelAmount(levelsByType.get('TRAINING_CENTER'));
-  const academyLevel = getLinearLevelAmount(levelsByType.get('ACADEMY'));
+  const infirmaryLevel = getBoostDailyAmount(levelsByType.get('INFIRMARY'));
+  const trainingLevel = getBoostDailyAmount(levelsByType.get('TRAINING_CENTER'));
+  const academyLevel = getBoostDailyAmount(levelsByType.get('ACADEMY'));
 
   return {
     ATTRIBUTE: trainingLevel,
@@ -155,6 +161,7 @@ export function calculateCappedBoostGeneration(input: {
   dailyAmount: number;
   elapsedDays: number;
   pending: number;
+  maxPending?: number;
 }) {
   if (input.dailyAmount <= 0 || input.elapsedDays <= 0) {
     return {
@@ -164,7 +171,7 @@ export function calculateCappedBoostGeneration(input: {
   }
 
   return {
-    amount: Math.max(0, Math.min(input.elapsedDays * input.dailyAmount, BOOST_PENDING_CAP - input.pending)),
+    amount: Math.max(0, Math.min(input.elapsedDays * input.dailyAmount, (input.maxPending ?? BOOST_PENDING_CAP) - input.pending)),
     shouldMarkGenerated: true,
   };
 }
@@ -176,6 +183,7 @@ export function buildBoostBalanceViews(input: {
     type: ClubBoostType;
   }>;
   dailyAmounts: Record<ClubBoostType, number>;
+  maxPendingByType?: Partial<Record<ClubBoostType, number>>;
 }): FacilityBoostBalanceView[] {
   const balanceByType = new Map(input.balances.map((balance) => [balance.type, balance]));
 
@@ -186,10 +194,30 @@ export function buildBoostBalanceViews(input: {
       balance: balance?.balance ?? 0,
       dailyAmount: input.dailyAmounts[type],
       label: getBoostLabel(type),
+      maxPending: input.maxPendingByType?.[type] ?? BOOST_PENDING_CAP,
       pending: balance?.pending ?? 0,
       type,
     };
   });
+}
+
+export function getBoostPendingCap(level: number | undefined) {
+  const normalizedLevel = normalizeFacilityLevel(level);
+
+  if (normalizedLevel <= 10) {
+    return BOOST_PENDING_CAP;
+  }
+
+  return Math.min(12, BOOST_PENDING_CAP + Math.ceil((normalizedLevel - 10) / 5));
+}
+
+export function getConditionRecoveryIntervalHours(level: number | undefined) {
+  const normalizedLevel = normalizeFacilityLevel(level);
+  const speedGain =
+    ((normalizedLevel - 1) / (FACILITY_MAX_LEVEL - 1)) *
+    (CONDITION_RECOVERY_BASE_INTERVAL_HOURS - CONDITION_RECOVERY_MIN_INTERVAL_HOURS);
+
+  return roundToPrecision(CONDITION_RECOVERY_BASE_INTERVAL_HOURS - speedGain, 2);
 }
 
 export function countElapsedGenerationDays(lastGeneratedAt: Date | null, now: Date) {
@@ -197,7 +225,7 @@ export function countElapsedGenerationDays(lastGeneratedAt: Date | null, now: Da
     return 1;
   }
 
-  return Math.max(0, getUtcDayIndex(now) - getUtcDayIndex(lastGeneratedAt));
+  return Math.max(0, getAlgeriaDayIndex(now) - getAlgeriaDayIndex(lastGeneratedAt));
 }
 
 function getBoostLabel(type: ClubBoostType) {
@@ -213,12 +241,19 @@ function getBoostLabel(type: ClubBoostType) {
   }
 }
 
-function getLinearLevelAmount(level: number | undefined) {
+function getBoostDailyAmount(level: number | undefined) {
+  const normalizedLevel = normalizeFacilityLevel(level);
+  const scaledAmount = 1 + ((normalizedLevel - 1) / (FACILITY_MAX_LEVEL - 1)) * (BOOST_DAILY_CAP - 1);
+
+  return Math.max(1, Math.min(BOOST_DAILY_CAP, Math.round(scaledAmount)));
+}
+
+function normalizeFacilityLevel(level: number | undefined) {
   return Math.max(1, Math.min(FACILITY_MAX_LEVEL, Math.round(level ?? 1)));
 }
 
-function getUtcDayIndex(date: Date) {
-  return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 86_400_000);
+function getAlgeriaDayIndex(date: Date) {
+  return Math.floor((date.getTime() + 3_600_000) / 86_400_000);
 }
 
 function getStadiumCapacity(level: number) {
@@ -239,6 +274,15 @@ function roundToNearest(value: number, nearest: number) {
   return Math.round(value / nearest) * nearest;
 }
 
+function roundToPrecision(value: number, precision: number) {
+  const factor = 10 ** precision;
+  return Math.round(value * factor) / factor;
+}
+
 function formatNumber(value: number) {
   return Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+function formatHours(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace('.', ',');
 }

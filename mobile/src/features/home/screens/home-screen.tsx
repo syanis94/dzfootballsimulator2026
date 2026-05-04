@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import {
   Activity,
-  Bell,
   CalendarDays,
   ChartNoAxesCombined,
   CircleDollarSign,
@@ -50,8 +49,10 @@ import {
 } from '@/features/matches/match-live-status';
 import { getMyDivisionNews, type LeagueNewsArticle } from '@/features/news/api/news-api';
 import { useFixtureUpdatesSocket, useLeagueNewsSocket } from '@/features/news/api/news-realtime';
+import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { getMyTactic, type Tactic } from '@/features/tactics/api/tactics-api';
 import { AppText } from '@/shared/components/app-text';
+import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
@@ -348,7 +349,7 @@ export function HomeScreen() {
   const [realtimeNews, setRealtimeNews] = useState<LeagueNewsArticle[]>([]);
   const [selectedArticle, setSelectedArticle] = useState<LeagueNewsArticle | null>(null);
   const [selectedMatch, setSelectedMatch] = useState<{ dayNumber: number; match: ScheduledMatch } | null>(null);
-  const { data, error, isLoading, isRefetching, refetch } = useQuery({
+  const { data, error, isLoading, isRefetching } = useQuery({
     queryKey: ['my-club'],
     queryFn: getMyClub,
   });
@@ -357,7 +358,6 @@ export function HomeScreen() {
     error: seasonError,
     isLoading: isSeasonLoading,
     isRefetching: isSeasonRefetching,
-    refetch: refetchSeason,
   } = useQuery({
     queryKey: ['my-season'],
     queryFn: getMySeason,
@@ -367,7 +367,6 @@ export function HomeScreen() {
   const {
     data: newsData,
     isRefetching: isNewsRefetching,
-    refetch: refetchNews,
   } = useQuery({
     enabled: Boolean(club),
     queryKey: ['my-division-news'],
@@ -376,7 +375,6 @@ export function HomeScreen() {
   const {
     data: tacticData,
     isRefetching: isTacticRefetching,
-    refetch: refetchTactic,
   } = useQuery({
     enabled: Boolean(club),
     queryKey: ['my-tactic'],
@@ -385,7 +383,6 @@ export function HomeScreen() {
   const {
     data: facilitiesData,
     isRefetching: isFacilitiesRefetching,
-    refetch: refetchFacilities,
   } = useQuery({
     enabled: Boolean(club),
     queryFn: getMyClubFacilities,
@@ -414,15 +411,6 @@ export function HomeScreen() {
     router.replace('/login');
   };
 
-  const refreshDashboard = () => {
-    refetch();
-    refetchSeason();
-    if (club) {
-      refetchTactic();
-      refetchNews();
-      refetchFacilities();
-    }
-  };
   const newsRows = mergeNewsArticles(realtimeNews, newsData?.articles ?? []);
 
   const rankingRows =
@@ -501,14 +489,15 @@ export function HomeScreen() {
               paddingTop: scale.sy(3),
             },
           ]}>
-          <View style={[styles.topControls, { left: scale.sx(16), right: scale.sx(16), top: scale.sy(6) }]}>
-            <RoundButton icon={Menu} label="Menu principal" scale={scale} />
-            <View style={[styles.topRightActions, { gap: scale.s(5) }]}>
-              <RoundButton icon={Bell} label="Notifications" scale={scale} withDot />
-              <RoundButton icon={RefreshCw} label="Rafraichir" onPress={refreshDashboard} scale={scale} />
-              <RoundButton icon={LogOut} label="Déconnexion" onPress={logout} scale={scale} tone="#FFB4B4" />
-            </View>
-          </View>
+          <GameTopControls
+            left={<GameTopButton icon={Menu} label="Menu principal" scale={scale} />}
+            right={[
+              <ManagerNotificationsButton key="notifications" scale={scale} />,
+              <GameTopButton icon={LogOut} key="logout" label="Déconnexion" onPress={logout} scale={scale} tone="#FFB4B4" />,
+            ]}
+            scale={scale}
+            style={{ left: scale.sx(16), right: scale.sx(16), top: scale.sy(6) }}
+          />
 
           <View style={[styles.logoArea, { height: scale.s(42) }]}>
             <AppText style={textStyle(scale, 18, styles.logoMain)}>DZ</AppText>
@@ -821,37 +810,6 @@ export function HomeScreen() {
   );
 }
 
-function RoundButton({
-  icon: Icon,
-  label,
-  onPress,
-  scale,
-  tone = '#EAF3FF',
-  withDot = false,
-}: {
-  icon: DashboardIcon;
-  label: string;
-  onPress?: () => void;
-  scale: GameScale;
-  tone?: string;
-  withDot?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.roundButton,
-        { height: scale.s(30), width: scale.s(30) },
-        pressed && styles.pressedSoft,
-      ]}>
-      <Icon color={tone} size={scale.s(16)} strokeWidth={2.5} />
-      {withDot && <View style={[styles.notificationDot, { height: scale.s(7), width: scale.s(7) }]} />}
-    </Pressable>
-  );
-}
-
 function MetricBox({ icon: Icon, label, scale, value }: { icon: DashboardIcon; label: string; scale: GameScale; value: string }) {
   return (
     <View style={[styles.metricBox, { gap: scale.s(3), minHeight: scale.s(26), minWidth: scale.s(78), paddingHorizontal: scale.s(5) }]}>
@@ -875,6 +833,7 @@ function BoostBalanceStrip({ balances, scale }: { balances: BoostBalance[]; scal
           image={boost.image}
           key={boost.type}
           label={boost.label}
+          pending={balanceByType.get(boost.type)?.pending ?? 0}
           scale={scale}
           type={boost.type}
         />
@@ -887,12 +846,14 @@ function BoostBalancePill({
   balance,
   image,
   label,
+  pending,
   scale,
   type,
 }: {
   balance: number;
   image: ImageSourcePropType;
   label: string;
+  pending: number;
   scale: GameScale;
   type: FacilityBoostType;
 }) {
@@ -907,6 +868,13 @@ function BoostBalancePill({
         testID={`home-boost-icon-${type}`}
       />
       <AppText style={textStyle(scale, 9, styles.boostBalanceValue)}>{balance}</AppText>
+      {pending > 0 ? (
+        <AppText
+          testID={`home-boost-pending-${type}`}
+          style={textStyle(scale, 6, styles.boostPendingValue)}>
+          +{pending}
+        </AppText>
+      ) : null}
     </View>
   );
 }
@@ -1444,6 +1412,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 2,
     justifyContent: 'center',
+    position: 'relative',
   },
   boostIconImage: {
     borderRadius: 4,
@@ -1455,6 +1424,13 @@ const styles = StyleSheet.create({
   boostBalanceValue: {
     color: '#FFFFFF',
     fontWeight: '900',
+  },
+  boostPendingValue: {
+    color: '#FFE58A',
+    fontWeight: '900',
+    position: 'absolute',
+    right: 3,
+    top: 1,
   },
   calendarBody: {
     flex: 1,
@@ -1977,15 +1953,6 @@ const styles = StyleSheet.create({
   },
   nextMatchPanel: {
     minHeight: 0,
-  },
-  notificationDot: {
-    backgroundColor: '#8DFF1A',
-    borderColor: '#DDFBCB',
-    borderRadius: 999,
-    borderWidth: 1,
-    position: 'absolute',
-    right: 4,
-    top: 4,
   },
   pageTitle: {
     color: '#FFFFFF',

@@ -5,6 +5,7 @@ export type Club = {
   createdAt: Date;
   crestId: string;
   divisionId: string | null;
+  divisionName?: string | null;
   economySummary?: {
     budgetMinor: number;
     maintenanceMinor: number;
@@ -53,7 +54,9 @@ export type UpdateClubInput = Pick<
   'awayKitId' | 'crestId' | 'homeKitId' | 'name' | 'stadiumName' | 'ultrasName'
 >;
 
-export type PublicClub = Omit<Club, 'createdAt' | 'ownerId' | 'updatedAt'>;
+export type PublicClub = Omit<Club, 'createdAt' | 'ownerId' | 'updatedAt'> & {
+  foundedAt: string;
+};
 
 export type ClubRepository = {
   createForUser: (userId: string, input: CreateClubInput) => Promise<Club>;

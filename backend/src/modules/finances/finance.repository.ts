@@ -66,6 +66,9 @@ export function createFinanceRepository(prisma: PrismaClient): FinanceRepository
         createdAt: transaction.createdAt,
         id: transaction.id,
         label: transaction.label,
+        metadata: typeof transaction.metadata === 'object' && transaction.metadata !== null
+          ? transaction.metadata as Record<string, unknown>
+          : undefined,
         type: transaction.type as FinanceTransactionType,
       }));
     },
@@ -82,6 +85,40 @@ export function createFinanceRepository(prisma: PrismaClient): FinanceRepository
             id: input.clubId,
           },
         });
+      });
+    },
+    async settleMonthlyMaintenance(input) {
+      return prisma.$transaction(async (tx) => {
+        const existing = await tx.financeTransaction.findFirst({
+          select: {
+            id: true,
+          },
+          where: {
+            clubId: input.clubId,
+            label: input.label,
+            type: input.type,
+          },
+        });
+        if (existing) {
+          return false;
+        }
+
+        await createFinanceTransaction(tx, {
+          ...input,
+          metadata: input.metadata as Prisma.InputJsonValue | undefined,
+        });
+        await tx.club.update({
+          data: {
+            budgetMinor: {
+              increment: input.amountMinor,
+            },
+          },
+          where: {
+            id: input.clubId,
+          },
+        });
+
+        return true;
       });
     },
     async updateMatchBonuses(clubId, input) {

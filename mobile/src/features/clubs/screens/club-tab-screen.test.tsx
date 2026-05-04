@@ -6,6 +6,7 @@ import * as ReactNative from 'react-native';
 
 import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { claimGeneratedBoost, getMyClubFacilities } from '@/features/facilities/api/facilities-api';
+import { getMyClubFinance } from '@/features/finances/api/finances-api';
 
 import ClubTabScreen from '../../../app/(tabs)/club';
 
@@ -22,6 +23,10 @@ jest.mock('@/features/clubs/api/clubs-api', () => ({
 jest.mock('@/features/facilities/api/facilities-api', () => ({
   claimGeneratedBoost: jest.fn(),
   getMyClubFacilities: jest.fn(),
+}));
+
+jest.mock('@/features/finances/api/finances-api', () => ({
+  getMyClubFinance: jest.fn(),
 }));
 
 function TestProviders({ children }: PropsWithChildren) {
@@ -43,6 +48,7 @@ function TestProviders({ children }: PropsWithChildren) {
 describe('ClubTabScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-05-03T10:00:00.000Z').getTime());
     jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
       fontScale: 1,
       height: 390,
@@ -55,6 +61,7 @@ describe('ClubTabScreen', () => {
         budgetMinor: 42_500_000,
         city: 'Bejaia',
         crestId: 'crest-01',
+        divisionName: 'Ligue Wilaya Béjaïa - Groupe 1',
         economySummary: {
           budgetMinor: 42_500_000,
           maintenanceMinor: 1_250_000,
@@ -72,6 +79,7 @@ describe('ClubTabScreen', () => {
         },
         homeKitId: 'home-01',
         id: 'club-1',
+        foundedAt: '2026-04-28T20:00:00.000Z',
         name: 'Bejaia FC',
         needsInterview: false,
         squadAverageOverall: 61,
@@ -86,22 +94,25 @@ describe('ClubTabScreen', () => {
         boostBalances: [
           {
             balance: 4,
-            dailyAmount: 5,
+            dailyAmount: 9,
             label: 'Boost attribut',
+            maxPending: 10,
             pending: 5,
             type: 'ATTRIBUTE',
           },
           {
             balance: 2,
-            dailyAmount: 3,
+            dailyAmount: 8,
             label: 'Boost soins',
+            maxPending: 10,
             pending: 3,
             type: 'CARE',
           },
           {
             balance: 1,
-            dailyAmount: 3,
+            dailyAmount: 7,
             label: 'Boost fatigue',
+            maxPending: 10,
             pending: 3,
             type: 'FATIGUE',
           },
@@ -109,6 +120,7 @@ describe('ClubTabScreen', () => {
             balance: 6,
             dailyAmount: 6,
             label: 'Boost moral',
+            maxPending: 10,
             pending: 6,
             type: 'MORALE',
           },
@@ -126,7 +138,7 @@ describe('ClubTabScreen', () => {
             effectLabel: '21 500 places · entretien 1 250 000 DZD',
             label: 'Stade',
             level: 6,
-            maxLevel: 10,
+            maxLevel: 20,
             nextEffectLabel: '23 000 places · entretien 1 350 000 DZD',
             sortOrder: 1,
             type: 'STADIUM',
@@ -136,10 +148,10 @@ describe('ClubTabScreen', () => {
             canUpgrade: true,
             category: 'MEDICAL',
             description: 'Récupération, fatigue et gestion des blessures.',
-            effectLabel: 'Récupération +15% · risque blessure -10%',
+            effectLabel: 'Récupération 30% / 4,37h · risque blessure -10%',
             label: 'Infirmerie',
             level: 5,
-            maxLevel: 10,
+            maxLevel: 20,
             nextEffectLabel: 'Récupération +18% · risque blessure -12%',
             sortOrder: 2,
             type: 'INFIRMARY',
@@ -152,7 +164,7 @@ describe('ClubTabScreen', () => {
             effectLabel: 'Jeunes +12% · potentiel +2',
             label: 'Centre de formation',
             level: 6,
-            maxLevel: 10,
+            maxLevel: 20,
             nextEffectLabel: 'Jeunes +14% · potentiel +3',
             sortOrder: 3,
             type: 'ACADEMY',
@@ -165,7 +177,7 @@ describe('ClubTabScreen', () => {
             effectLabel: 'Progression +14% · forme +4',
             label: "Centre d'entraînement",
             level: 7,
-            maxLevel: 10,
+            maxLevel: 20,
             nextEffectLabel: 'Progression +16% · forme +4',
             sortOrder: 4,
             type: 'TRAINING_CENTER',
@@ -182,6 +194,7 @@ describe('ClubTabScreen', () => {
             balance: 7,
             dailyAmount: 3,
             label: 'Boost soins',
+            maxPending: 10,
             pending: 0,
             type: 'CARE',
           },
@@ -195,6 +208,48 @@ describe('ClubTabScreen', () => {
         maintenanceMinor: 1_250_000,
       },
     });
+    jest.mocked(getMyClubFinance).mockResolvedValue({
+      finance: {
+        activeCupTicket: {
+          key: 'wilayaCupTicketPriceMinor',
+          label: 'Coupe Wilaya',
+          priceMinor: 520,
+        },
+        accounting: {
+          budgetMinor: 42_500_000,
+          ledgerExpenseMinor: 0,
+          ledgerNetMinor: 0,
+          ledgerRevenueMinor: 0,
+          maintenanceMinor: 1_250_000,
+          projectedBaseRevenueMinor: 0,
+          projectedExpenseBeforeSalaryMinor: 1_250_000,
+          projectedNetAfterSeasonSalaryMinor: 0,
+          projectedNetBeforeSalaryMinor: 0,
+          projectedRevenueMinor: 0,
+          projectedSponsorIncomeMinor: 0,
+          projectedStadiumIncomeMinor: 0,
+          seasonSalaryDueMinor: 0,
+        },
+        club: {
+          id: 'club-1',
+          name: 'Bejaia FC',
+        },
+        matchBonuses: {
+          drawBonusMinor: 0,
+          winBonusMinor: 0,
+        },
+        recentTransactions: [],
+        sponsors: {
+          availableOffers: [],
+          current: null,
+        },
+        ticketSettings: {
+          algeriaCupTicketPriceMinor: 700,
+          championshipTicketPriceMinor: 410,
+          wilayaCupTicketPriceMinor: 520,
+        },
+      },
+    });
   });
 
   it('renders a readable installation button grid without facility photos', async () => {
@@ -202,10 +257,14 @@ describe('ClubTabScreen', () => {
 
     expect(await screen.findByTestId('club-installations-title')).toBeTruthy();
     expect(await screen.findByText('Bejaia FC')).toBeTruthy();
+    expect(screen.getByText('Fondé le 28/04/2026 • Ligue Wilaya Béjaïa - Groupe 1')).toBeTruthy();
+    expect(screen.queryByText(/Objectif/)).toBeNull();
     expect(screen.getByText('Budget club')).toBeTruthy();
     expect(screen.getByText('42,5 M DZD')).toBeTruthy();
     expect(screen.getByText('1,25 M DZD')).toBeTruthy();
+    expect(screen.getByText('Prochaine : 15/05/2026')).toBeTruthy();
     expect(getMyClubFacilities).toHaveBeenCalledTimes(1);
+    expect(getMyClubFinance).toHaveBeenCalledTimes(1);
     const grid = screen.getByTestId('club-installation-buttons');
     expect(grid).toBeTruthy();
     expect(ReactNative.StyleSheet.flatten(grid.props.style)).toMatchObject({
@@ -241,17 +300,25 @@ describe('ClubTabScreen', () => {
     render(<ClubTabScreen />, { wrapper: TestProviders });
 
     expect(await screen.findByText('Capacité')).toBeTruthy();
+    expect(screen.getByText('25% global')).toBeTruthy();
+    expect(screen.getByText('30% global')).toBeTruthy();
+    expect(screen.getByText('35% global')).toBeTruthy();
+    expect(screen.queryByText('80% global')).toBeNull();
+    expect(screen.queryByText('90% global')).toBeNull();
+    expect(screen.queryByText('94% global')).toBeNull();
     expect(screen.getAllByText('Amélioration')).toHaveLength(4);
     expect(screen.getAllByText('Niv. 6')).toHaveLength(4);
     expect(screen.getByText('21 500 places')).toBeTruthy();
-    expect(screen.getByText('320 DZD')).toBeTruthy();
-    expect(screen.getByText('400 DZD')).toBeTruthy();
+    expect(screen.getByText('410 DZD')).toBeTruthy();
+    expect(screen.getByText('520 DZD')).toBeTruthy();
     expect(screen.getByText('Tarif billet championnat')).toBeTruthy();
     expect(screen.getByText('Tarif billet coupe')).toBeTruthy();
-    expect(screen.getByText('Vitesse récupération')).toBeTruthy();
+    expect(screen.getByText('Récupération fatigue')).toBeTruthy();
+    expect(screen.getByText('30% / 4,37h')).toBeTruthy();
     expect(screen.getByText('Boost soins/jour')).toBeTruthy();
     expect(screen.getByText('Boost fatigue/jour')).toBeTruthy();
-    expect(screen.getAllByText('+5').length).toBeGreaterThan(0);
+    expect(screen.getByText('+8')).toBeTruthy();
+    expect(screen.getByText('+7')).toBeTruthy();
     expect(screen.queryByText('Joueurs créés/saison')).toBeNull();
     expect(screen.getByText('Qualité joueurs')).toBeTruthy();
     expect(screen.getByText('Potentiel joueurs')).toBeTruthy();
@@ -261,7 +328,7 @@ describe('ClubTabScreen', () => {
     expect(screen.getByText("Qualité d'entraînement")).toBeTruthy();
     expect(screen.getByText('Boost attribut/jour')).toBeTruthy();
     expect(screen.getByText('Récupération physique')).toBeTruthy();
-    expect(screen.getByText('+7')).toBeTruthy();
+    expect(screen.getByText('+9')).toBeTruthy();
     expect(screen.queryByText('Joueurs max/session')).toBeNull();
     expect(screen.getByTestId('club-installation-stat-bar-stadium-capacity')).toBeTruthy();
     expect(screen.getByTestId('club-installation-stat-bar-infirmary-care-boosts')).toBeTruthy();
@@ -282,7 +349,7 @@ describe('ClubTabScreen', () => {
 
     expect(await screen.findByTestId('club-generated-boosts')).toBeTruthy();
     expect(screen.getByText('Boost attribut')).toBeTruthy();
-    expect(screen.getAllByText('+5').length).toBeGreaterThan(0);
+    expect(screen.getByText('+5')).toBeTruthy();
     expect(screen.getByText('Boost soins')).toBeTruthy();
     expect(screen.getAllByText('+3').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Boost fatigue')).toBeTruthy();

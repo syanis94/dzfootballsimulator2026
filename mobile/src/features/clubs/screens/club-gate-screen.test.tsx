@@ -1,10 +1,16 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import type { PropsWithChildren } from 'react';
 
 import { ApiError } from '@/core/network/api-client';
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 import { getCurrentUser } from '@/features/auth/api/auth-api';
 import { getMyClub } from '@/features/clubs/api/clubs-api';
+import { getMySeason } from '@/features/competitions/api/competitions-api';
+import { getMyClubFacilities } from '@/features/facilities/api/facilities-api';
+import { getMyDivisionNews } from '@/features/news/api/news-api';
+import { getMyTactic } from '@/features/tactics/api/tactics-api';
 
 import { ClubGateScreen } from './club-gate-screen';
 
@@ -29,6 +35,40 @@ jest.mock('@/features/auth/api/auth-api', () => ({
   getCurrentUser: jest.fn(),
 }));
 
+jest.mock('@/features/competitions/api/competitions-api', () => ({
+  getMySeason: jest.fn().mockResolvedValue(null),
+}));
+
+jest.mock('@/features/tactics/api/tactics-api', () => ({
+  getMyTactic: jest.fn().mockResolvedValue(null),
+}));
+
+jest.mock('@/features/facilities/api/facilities-api', () => ({
+  getMyClubFacilities: jest.fn().mockResolvedValue(null),
+}));
+
+jest.mock('@/features/news/api/news-api', () => ({
+  getMyDivisionNews: jest.fn().mockResolvedValue({ articles: [] }),
+}));
+
+function Wrapper({ children }: PropsWithChildren) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+const clubFixture = {
+  awayKitId: 'away-01',
+  city: 'Oran',
+  crestId: 'crest-01',
+  homeKitId: 'home-01',
+  id: 'club-1',
+  name: 'MC DZ',
+  needsInterview: false,
+  stadiumName: 'Stade DZ',
+  ultrasName: 'Ultras DZ',
+  wilaya: 'Oran',
+};
+
 describe('ClubGateScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -48,30 +88,17 @@ describe('ClubGateScreen', () => {
   it('sends managers without a club to the club creation wizard', async () => {
     jest.mocked(getMyClub).mockResolvedValue({ club: null });
 
-    render(<ClubGateScreen />);
+    render(<ClubGateScreen />, { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(router.replace).toHaveBeenCalledWith('/club/create');
     });
   });
 
-  it('sends managers with a club to the game menu', async () => {
-    jest.mocked(getMyClub).mockResolvedValue({
-      club: {
-        awayKitId: 'away-01',
-        city: 'Oran',
-        crestId: 'crest-01',
-        homeKitId: 'home-01',
-        id: 'club-1',
-        name: 'MC DZ',
-        needsInterview: false,
-        stadiumName: 'Stade DZ',
-        ultrasName: 'Ultras DZ',
-        wilaya: 'Oran',
-      },
-    });
+  it('sends managers with a club to the game menu after preloading data', async () => {
+    jest.mocked(getMyClub).mockResolvedValue({ club: { ...clubFixture, needsInterview: false } });
 
-    render(<ClubGateScreen />);
+    render(<ClubGateScreen />, { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(router.replace).toHaveBeenCalledWith('/(tabs)');
@@ -79,22 +106,9 @@ describe('ClubGateScreen', () => {
   });
 
   it('sends managers with an unfinished first interview back to El Heddaf', async () => {
-    jest.mocked(getMyClub).mockResolvedValue({
-      club: {
-        awayKitId: 'away-01',
-        city: 'Oran',
-        crestId: 'crest-01',
-        homeKitId: 'home-01',
-        id: 'club-1',
-        name: 'MC DZ',
-        needsInterview: true,
-        stadiumName: 'Stade DZ',
-        ultrasName: 'Ultras DZ',
-        wilaya: 'Oran',
-      },
-    });
+    jest.mocked(getMyClub).mockResolvedValue({ club: { ...clubFixture, needsInterview: true } });
 
-    render(<ClubGateScreen />);
+    render(<ClubGateScreen />, { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(router.replace).toHaveBeenCalledWith('/club/interview');
@@ -104,16 +118,16 @@ describe('ClubGateScreen', () => {
   it('uses the DZ Football loading theme while checking the club', async () => {
     jest.mocked(getMyClub).mockResolvedValue({ club: null });
 
-    render(<ClubGateScreen />);
+    render(<ClubGateScreen />, { wrapper: Wrapper });
 
     expect(screen.getByTestId('club-gate-background')).toBeTruthy();
-    expect(screen.getByText('Vérification du club')).toBeTruthy();
+    expect(screen.getByText('Chargement')).toBeTruthy();
   });
 
   it('logs out when the stored session is rejected', async () => {
     jest.mocked(getMyClub).mockRejectedValue(new ApiError('Unauthorized', 401));
 
-    render(<ClubGateScreen />);
+    render(<ClubGateScreen />, { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(authTokenStorage.remove).toHaveBeenCalled();
@@ -126,7 +140,7 @@ describe('ClubGateScreen', () => {
     jest.mocked(getCurrentUser).mockRejectedValue(new ApiError('Utilisateur introuvable.', 404));
     jest.mocked(getMyClub).mockResolvedValue({ club: null });
 
-    render(<ClubGateScreen />);
+    render(<ClubGateScreen />, { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(authTokenStorage.remove).toHaveBeenCalled();
@@ -152,22 +166,9 @@ describe('ClubGateScreen', () => {
     jest
       .mocked(getMyClub)
       .mockRejectedValueOnce(new ApiError('Service indisponible', 503))
-      .mockResolvedValueOnce({
-        club: {
-          awayKitId: 'away-01',
-          city: 'Oran',
-          crestId: 'crest-01',
-          homeKitId: 'home-01',
-          id: 'club-1',
-          name: 'MC DZ',
-          needsInterview: false,
-          stadiumName: 'Stade DZ',
-          ultrasName: 'Ultras DZ',
-          wilaya: 'Oran',
-        },
-      });
+      .mockResolvedValueOnce({ club: { ...clubFixture, needsInterview: false } });
 
-    render(<ClubGateScreen />);
+    render(<ClubGateScreen />, { wrapper: Wrapper });
 
     const retryButton = await screen.findByRole('button', { name: 'Réessayer' });
     fireEvent.press(retryButton);

@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import {
   ArrowUpDown,
-  Bell,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -50,8 +49,10 @@ import {
   type SquadPlayerPosition,
   type SquadPlayerStatus,
 } from '@/features/squad/api/squad-api';
+import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { getMyTactic } from '@/features/tactics/api/tactics-api';
 import { AppText } from '@/shared/components/app-text';
+import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
 import { useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
@@ -246,38 +247,12 @@ export function SquadScreen() {
       style={styles.background}>
       <View style={styles.backdrop} />
       <SafeAreaView edges={[]} style={styles.screen}>
-        <View
-          style={[
-            styles.topControls,
-            {
-              left: scale.sx(18),
-              right: scale.sx(18),
-              top: scale.sy(6),
-            },
-          ]}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Menu principal"
-            style={({ pressed }) => [
-              styles.roundButton,
-              { height: scale.s(30), width: scale.s(30) },
-              pressed && styles.pressedSoft,
-            ]}>
-            <Menu color="#EAF3FF" size={scale.s(16)} strokeWidth={2.5} />
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Notifications"
-            style={({ pressed }) => [
-              styles.roundButton,
-              { height: scale.s(30), width: scale.s(30) },
-              pressed && styles.pressedSoft,
-            ]}>
-            <Bell color="#EAF3FF" size={scale.s(15)} strokeWidth={2.6} />
-            <View style={[styles.notificationDot, { height: scale.s(7), width: scale.s(7) }]} />
-          </Pressable>
-        </View>
+        <GameTopControls
+          left={<GameTopButton icon={Menu} label="Menu principal" scale={scale} />}
+          right={<ManagerNotificationsButton iconSize={15} scale={scale} />}
+          scale={scale}
+          style={{ left: scale.sx(18), right: scale.sx(18), top: scale.sy(6) }}
+        />
 
         <View
           testID="squad-content"

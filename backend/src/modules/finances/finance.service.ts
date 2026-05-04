@@ -8,6 +8,7 @@ import {
   defaultTicketSettings,
   listSponsorOffers,
   type MatchFinanceClubSettings,
+  type TicketSettings,
 } from './finance-engine.js';
 import type {
   FinanceClubRecord,
@@ -18,8 +19,12 @@ import type {
 export class FinanceService {
   constructor(private readonly repository: FinanceRepository) {}
 
-  async getMyClubFinance(userId: string): Promise<FinanceOffice> {
-    const club = await this.findClubOrThrow(userId);
+  async getMyClubFinance(userId: string, now = new Date()): Promise<FinanceOffice> {
+    let club = await this.findClubOrThrow(userId);
+    const settledMaintenance = await this.settleMonthlyMaintenanceIfDue(club, now);
+    if (settledMaintenance) {
+      club = await this.findClubOrThrow(userId);
+    }
     const recentTransactions = await this.repository.listRecentTransactions(club.id);
 
     return buildFinanceOffice(club, recentTransactions);
@@ -99,6 +104,23 @@ export class FinanceService {
 
     return club;
   }
+
+  private async settleMonthlyMaintenanceIfDue(club: FinanceClubRecord, now: Date) {
+    const periodKey = getMonthlyMaintenancePeriodKey(now);
+    if (!periodKey || club.stadiumMaintenanceCostMinor <= 0) {
+      return false;
+    }
+
+    return this.repository.settleMonthlyMaintenance({
+      amountMinor: -club.stadiumMaintenanceCostMinor,
+      clubId: club.id,
+      label: `Maintenance stade ${periodKey}`,
+      metadata: {
+        periodKey,
+      },
+      type: 'STADIUM_MAINTENANCE',
+    });
+  }
 }
 
 export function buildFinanceOffice(
@@ -126,6 +148,7 @@ export function buildFinanceOffice(
     calculateTicketIncome(matchSettings, 'CHAMPIONSHIP') * 2;
 
   return {
+    activeCupTicket: buildActiveCupTicket(club.divisionLevel, ticketSettings),
     accounting: calculateFinanceOverview({
       budgetMinor: club.budgetMinor,
       ledger: recentTransactions,
@@ -173,6 +196,52 @@ function resolveMatchBonuses(club: FinanceClubRecord) {
   };
 }
 
+function buildActiveCupTicket(
+  divisionLevel: FinanceClubRecord['divisionLevel'],
+  ticketSettings: TicketSettings,
+): FinanceOffice['activeCupTicket'] {
+  if (['D1', 'D2', 'NATIONAL1', 'NATIONAL2', 'NATIONAL3'].includes(divisionLevel)) {
+    return {
+      key: 'algeriaCupTicketPriceMinor',
+      label: 'Coupe d’Algérie',
+      priceMinor: ticketSettings.algeriaCupTicketPriceMinor,
+    };
+  }
+
+  if (divisionLevel === 'REGIONAL') {
+    return {
+      key: 'wilayaCupTicketPriceMinor',
+      label: 'Coupe Régionale',
+      priceMinor: ticketSettings.wilayaCupTicketPriceMinor,
+    };
+  }
+
+  if (divisionLevel === 'SECTOR') {
+    return {
+      key: 'wilayaCupTicketPriceMinor',
+      label: 'Coupe Sectorielle',
+      priceMinor: ticketSettings.wilayaCupTicketPriceMinor,
+    };
+  }
+
+  return {
+    key: 'wilayaCupTicketPriceMinor',
+    label: 'Coupe Wilaya',
+    priceMinor: ticketSettings.wilayaCupTicketPriceMinor,
+  };
+}
+
 function addDays(date: Date, days: number) {
   return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+function getMonthlyMaintenancePeriodKey(now: Date) {
+  const algeriaDate = new Date(now.getTime() + 3_600_000);
+  const day = algeriaDate.getUTCDate();
+  if (day < 15) {
+    return null;
+  }
+  const month = String(algeriaDate.getUTCMonth() + 1).padStart(2, '0');
+
+  return `${algeriaDate.getUTCFullYear()}-${month}`;
 }

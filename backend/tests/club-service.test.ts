@@ -14,6 +14,7 @@ function createMemoryClubService() {
       sequence += 1;
       const club: Club = {
         divisionId: 'lw-16-2026-g1',
+        divisionName: 'Ligue Wilaya Alger - Groupe 1',
         id: `club-${sequence}`,
         kind: 'HUMAN',
         needsInterview: true,
@@ -85,6 +86,8 @@ describe('ClubService', () => {
     assert.equal(club.previousBotName, 'USM Bab Ezzouar');
     assert.equal(club.teamOverall, 64);
     assert.equal(club.squadAverageOverall, 62);
+    assert.equal(club.foundedAt, '2026-04-28T20:00:00.000Z');
+    assert.equal(club.divisionName, 'Ligue Wilaya Alger - Groupe 1');
   });
 
   it('prevents creating a second club for the same manager', async () => {

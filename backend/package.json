@@ -13,6 +13,7 @@
     "db:facilities-bootstrap": "tsx prisma/facilities-bootstrap.ts",
     "db:seed:players": "tsx prisma/seed-player-pool.ts",
     "db:refresh:player-names": "tsx prisma/refresh-player-names.ts",
+    "db:backfill:friend-codes": "tsx prisma/backfill-friend-codes.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "prisma:generate": "prisma generate",

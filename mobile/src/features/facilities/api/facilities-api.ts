@@ -23,6 +23,7 @@ const boostBalanceSchema = z.object({
   balance: z.number(),
   dailyAmount: z.number(),
   label: z.string(),
+  maxPending: z.number().optional(),
   pending: z.number(),
   type: boostTypeSchema,
 });

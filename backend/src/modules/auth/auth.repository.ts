@@ -6,6 +6,18 @@ import type {
   AuthUserRepository,
   OtpChallenge,
 } from './auth.types.js';
+import { generateFriendCode } from '../friends/friends.repository.js';
+
+async function generateUniqueFriendCode(prisma: PrismaClient): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const code = generateFriendCode();
+    const existing = await prisma.user.findUnique({ where: { friendCode: code } });
+    if (!existing) {
+      return code;
+    }
+  }
+  throw new Error('Unable to generate a unique friend code after 20 attempts.');
+}
 
 export function createAuthUserRepository(prisma: PrismaClient): AuthUserRepository {
   return {

@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 
 import { createFinanceTransaction } from '../finances/finance.repository.js';
-import { BOOST_PENDING_CAP, BOOST_TYPES, FACILITY_TYPES, getFacilityDefinition, type ClubBoostType, type FacilityType } from './facilities-engine.js';
+import { BOOST_INITIAL_BALANCE, BOOST_TYPES, FACILITY_TYPES, getFacilityDefinition, type ClubBoostType, type FacilityType } from './facilities-engine.js';
 import type { FacilitiesRepository } from './facilities.types.js';
 
 export function createFacilitiesRepository(prisma: PrismaClient): FacilitiesRepository {
@@ -78,7 +78,7 @@ export function createFacilitiesRepository(prisma: PrismaClient): FacilitiesRepo
             INSERT INTO "ClubBoostBalance" ("id", "clubId", "type", "pending", "lastGeneratedAt", "createdAt", "updatedAt")
             VALUES (${buildBoostBalanceId(clubId, item.type)}, ${clubId}, ${item.type}, ${item.amount}, ${item.generatedAt}, ${item.generatedAt}, ${item.generatedAt})
             ON CONFLICT ("clubId", "type") DO UPDATE
-            SET "pending" = LEAST(${BOOST_PENDING_CAP}, "ClubBoostBalance"."pending" + EXCLUDED."pending"),
+                SET "pending" = LEAST(${item.maxPending}, "ClubBoostBalance"."pending" + EXCLUDED."pending"),
                 "lastGeneratedAt" = EXCLUDED."lastGeneratedAt",
                 "updatedAt" = EXCLUDED."updatedAt"
           `,
@@ -138,8 +138,8 @@ function isClubBoostType(value: string): value is ClubBoostType {
 async function ensureBoostBalance(prisma: PrismaClient, clubId: string, type: ClubBoostType) {
   const now = new Date();
   await prisma.$executeRaw`
-    INSERT INTO "ClubBoostBalance" ("id", "clubId", "type", "createdAt", "updatedAt")
-    VALUES (${buildBoostBalanceId(clubId, type)}, ${clubId}, ${type}, ${now}, ${now})
+    INSERT INTO "ClubBoostBalance" ("id", "clubId", "type", "balance", "pending", "lastGeneratedAt", "createdAt", "updatedAt")
+    VALUES (${buildBoostBalanceId(clubId, type)}, ${clubId}, ${type}, ${BOOST_INITIAL_BALANCE}, 0, ${now}, ${now}, ${now})
     ON CONFLICT ("clubId", "type") DO NOTHING
   `;
 }

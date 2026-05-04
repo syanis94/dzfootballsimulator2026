@@ -13,6 +13,7 @@ import {
   type AssignedSquadPlayer,
 } from './squad-assignment.js';
 import { generatePlayerPool } from './player-pool-generator.js';
+import { calculateSquadConditionRecoveryUpdates } from './squad-recovery.js';
 import { buildBotTacticProfile } from '../tactics/bot-tactic-profile.js';
 import { formationSlots } from '../tactics/tactic-formations.js';
 import type { TacticClubPlayer } from '../tactics/tactics.types.js';
@@ -73,6 +74,61 @@ export function createSquadRepository(prisma: PrismaClient): SquadRepository {
       }, {
         timeout: SQUAD_BOOTSTRAP_TRANSACTION_TIMEOUT_MS,
       });
+    },
+    async applyConditionRecoveryForManager(userId, now) {
+      const club = await prisma.club.findFirst({
+        select: {
+          id: true,
+          facilities: {
+            select: {
+              level: true,
+              type: true,
+            },
+          },
+        },
+        where: {
+          kind: 'HUMAN',
+          ownerId: userId,
+        },
+      });
+
+      if (!club) {
+        return;
+      }
+
+      const infirmaryLevel = club.facilities.find((facility) => facility.type === 'INFIRMARY')?.level ?? 1;
+      const players = await prisma.$queryRaw<Array<{
+        conditionRecoveredAt: Date | null;
+        fatigue: number;
+        id: string;
+        morale: number;
+      }>>`
+        SELECT "conditionRecoveredAt", "fatigue", "id", "morale"
+        FROM "Player"
+        WHERE "clubId" = ${club.id}
+      `;
+      const updates = calculateSquadConditionRecoveryUpdates({
+        infirmaryLevel,
+        now,
+        players,
+      });
+
+      if (updates.length === 0) {
+        return;
+      }
+
+      await prisma.$transaction(
+        updates.map((update) =>
+          prisma.$executeRaw`
+            UPDATE "Player"
+            SET "conditionRecoveredAt" = ${update.conditionRecoveredAt},
+                "fatigue" = ${update.fatigue},
+                "morale" = ${update.morale},
+                "updatedAt" = ${now}
+            WHERE "id" = ${update.id}
+          `,
+        ),
+      );
     },
     async findPlayerOwnedByManager(userId, playerId) {
       const player = await prisma.player.findFirst({

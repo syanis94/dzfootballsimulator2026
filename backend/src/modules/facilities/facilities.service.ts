@@ -12,6 +12,7 @@ import {
   calculateFacilityUpgrade,
   countElapsedGenerationDays,
   getFacilityDefinition,
+  getBoostPendingCap,
   type ClubBoostType,
   type FacilityType,
 } from './facilities-engine.js';
@@ -89,6 +90,12 @@ export class FacilitiesService {
   private async generatePendingBoosts(club: FacilitiesClubRecord, now: Date) {
     const levelsByType = new Map(club.facilities.map((facility) => [facility.type, facility.level]));
     const dailyAmounts = buildFacilityBoostDailyAmounts(levelsByType);
+    const boostMaxPendingByType: Record<ClubBoostType, number> = {
+      ATTRIBUTE: getBoostPendingCap(levelsByType.get('TRAINING_CENTER')),
+      CARE: getBoostPendingCap(levelsByType.get('INFIRMARY')),
+      FATIGUE: getBoostPendingCap(levelsByType.get('INFIRMARY')),
+      MORALE: getBoostPendingCap(levelsByType.get('ACADEMY')),
+    };
     const balancesByType = new Map(club.boostBalances.map((balance) => [balance.type, balance]));
     const updates = BOOST_TYPES.flatMap((type) => {
       const dailyAmount = dailyAmounts[type];
@@ -102,6 +109,7 @@ export class FacilitiesService {
         dailyAmount,
         elapsedDays,
         pending: currentBalance?.pending ?? 0,
+        maxPending: boostMaxPendingByType[type],
       });
       if (!generation.shouldMarkGenerated) {
         return [];
@@ -111,6 +119,7 @@ export class FacilitiesService {
         {
           amount: generation.amount,
           generatedAt: now,
+          maxPending: boostMaxPendingByType[type],
           type,
         },
       ];
@@ -125,6 +134,12 @@ export class FacilitiesService {
 export function buildFacilitiesOffice(club: FacilitiesClubRecord): FacilitiesOffice {
   const levelsByType = new Map(club.facilities.map((facility) => [facility.type, facility.level]));
   const dailyAmounts = buildFacilityBoostDailyAmounts(levelsByType);
+  const boostMaxPendingByType: Record<ClubBoostType, number> = {
+    ATTRIBUTE: getBoostPendingCap(levelsByType.get('TRAINING_CENTER')),
+    CARE: getBoostPendingCap(levelsByType.get('INFIRMARY')),
+    FATIGUE: getBoostPendingCap(levelsByType.get('INFIRMARY')),
+    MORALE: getBoostPendingCap(levelsByType.get('ACADEMY')),
+  };
   const facilities = FACILITY_TYPES
     .map((type) =>
       buildFacilityView({
@@ -139,6 +154,7 @@ export function buildFacilitiesOffice(club: FacilitiesClubRecord): FacilitiesOff
     boostBalances: buildBoostBalanceViews({
       balances: club.boostBalances,
       dailyAmounts,
+      maxPendingByType: boostMaxPendingByType,
     }),
     budgetMinor: club.budgetMinor,
     club: {

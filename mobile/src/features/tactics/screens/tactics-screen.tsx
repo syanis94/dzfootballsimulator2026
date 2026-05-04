@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import {
   ArrowLeft,
-  Bell,
   ChevronDown,
   CheckCircle2,
   Crown,
@@ -45,7 +44,9 @@ import {
   type TacticSlot,
 } from '@/features/tactics/api/tactics-api';
 import { getMyPlayerRoles, type ClubPlayerRoles } from '@/features/squad/api/squad-api';
+import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { AppText } from '@/shared/components/app-text';
+import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
 import { useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
@@ -818,19 +819,12 @@ export function TacticsScreen() {
 function TopControls() {
   const scale = useGameScale();
   return (
-    <View style={[styles.topControls, { left: scale.sx(18), right: scale.sx(18), top: scale.sy(6) }]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Retour effectif"
-        onPress={() => router.push('/squad')}
-        style={[styles.roundButton, { height: scale.s(30), width: scale.s(30) }]}>
-        <ArrowLeft color="#EAF3FF" size={scale.s(16)} strokeWidth={2.5} />
-      </Pressable>
-      <Pressable style={[styles.roundButton, { height: scale.s(30), width: scale.s(30) }]}>
-        <Bell color="#EAF3FF" size={scale.s(15)} strokeWidth={2.6} />
-        <View style={[styles.notificationDot, { height: scale.s(7), width: scale.s(7) }]} />
-      </Pressable>
-    </View>
+    <GameTopControls
+      left={<GameTopButton icon={ArrowLeft} label="Retour effectif" onPress={() => router.push('/squad')} scale={scale} />}
+      right={<ManagerNotificationsButton iconSize={15} scale={scale} />}
+      scale={scale}
+      style={{ left: scale.sx(18), right: scale.sx(18), top: scale.sy(6) }}
+    />
   );
 }
 

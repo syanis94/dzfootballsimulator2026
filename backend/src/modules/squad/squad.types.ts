@@ -116,6 +116,7 @@ export type MySquad = {
 
 export type SquadRepository = {
   ensureSquadsForManager: (userId: string) => Promise<void>;
+  applyConditionRecoveryForManager?: (userId: string, now: Date) => Promise<void>;
   findPlayerOwnedByManager: (
     userId: string,
     playerId: string,

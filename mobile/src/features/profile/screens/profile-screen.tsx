@@ -41,7 +41,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
 import { getCurrentUser } from '@/features/auth/api/auth-api';
 import { getMyClub } from '@/features/clubs/api/clubs-api';
+import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { AppText } from '@/shared/components/app-text';
+import { GameTopButton } from '@/shared/components/game-top-controls';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
@@ -163,7 +165,7 @@ export function ProfileScreen() {
           ]}>
           <View style={[styles.header, { height: scale.s(48) }]}>
             <View style={[styles.headerLeft, { gap: scale.s(7) }]}>
-              <RoundButton icon={Settings} label="Réglages" onPress={() => router.push('/settings')} scale={scale} />
+              <GameTopButton icon={Settings} iconSize={18} label="Réglages" onPress={() => router.push('/settings')} scale={scale} size={34} />
               <View>
                 <AppText style={textStyle(scale, 17, styles.headerTitle)}>Profil</AppText>
                 <AppText style={textStyle(scale, 9, styles.headerSubtitle)}>
@@ -171,7 +173,7 @@ export function ProfileScreen() {
                 </AppText>
               </View>
             </View>
-            <RoundButton dot icon={Bell} label="Notifications" scale={scale} />
+            <ManagerNotificationsButton iconSize={18} scale={scale} size={34} />
           </View>
 
           <View style={[styles.mainGrid, { gap: scale.s(6) }]}>
@@ -302,39 +304,6 @@ export function ProfileScreen() {
         </View>
       </SafeAreaView>
     </ImageBackground>
-  );
-}
-
-function RoundButton({
-  dot,
-  icon: Icon,
-  label,
-  onPress,
-  scale,
-}: {
-  dot?: boolean;
-  icon: ProfileIcon;
-  label: string;
-  onPress?: () => void;
-  scale: GameScale;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.roundButton,
-        {
-          borderRadius: scale.s(17),
-          height: scale.s(34),
-          opacity: pressed ? 0.72 : 1,
-          width: scale.s(34),
-        },
-      ]}>
-      <Icon color="#F2F7FF" size={scale.s(18)} strokeWidth={2.5} />
-      {dot && <View style={[styles.notificationDot, { height: scale.s(7), right: scale.s(1), top: scale.s(1), width: scale.s(7) }]} />}
-    </Pressable>
   );
 }
 

@@ -20,7 +20,57 @@ describe('FinanceService', () => {
     assert.equal(office.accounting.seasonSalaryDueMinor, 950_000);
     assert.equal(office.sponsors.availableOffers.length, 3);
     assert.equal(office.ticketSettings.championshipTicketPriceMinor, 150);
+    assert.deepEqual(office.activeCupTicket, {
+      key: 'wilayaCupTicketPriceMinor',
+      label: 'Coupe Wilaya',
+      priceMinor: 180,
+    });
     assert.equal(office.matchBonuses.winBonusMinor, 12_000);
+  });
+
+  it('returns the active cup ticket setting for national divisions', async () => {
+    const repository = createMemoryFinanceRepository({
+      algeriaCupTicketPriceMinor: 700,
+      divisionLevel: 'D1',
+      wilayaCupTicketPriceMinor: 420,
+    });
+    const service = new FinanceService(repository);
+
+    const office = await service.getMyClubFinance('manager-1');
+
+    assert.deepEqual(office.activeCupTicket, {
+      key: 'algeriaCupTicketPriceMinor',
+      label: 'Coupe d’Algérie',
+      priceMinor: 700,
+    });
+  });
+
+  it('settles stadium maintenance once when the Algeria calendar reaches the 15th', async () => {
+    const repository = createMemoryFinanceRepository({
+      budgetMinor: 500_000,
+      stadiumMaintenanceCostMinor: 15_000,
+    });
+    const service = new FinanceService(repository);
+
+    await service.getMyClubFinance('manager-1', new Date('2026-05-14T22:30:00.000Z'));
+    assert.equal(repository.club.budgetMinor, 500_000);
+    assert.deepEqual(repository.transactions, []);
+
+    await service.getMyClubFinance('manager-1', new Date('2026-05-14T23:05:00.000Z'));
+    await service.getMyClubFinance('manager-1', new Date('2026-05-15T09:00:00.000Z'));
+
+    assert.equal(repository.club.budgetMinor, 485_000);
+    assert.deepEqual(repository.transactions, [
+      {
+        amountMinor: -15_000,
+        clubId: 'club-1',
+        label: 'Maintenance stade 2026-05',
+        metadata: {
+          periodKey: '2026-05',
+        },
+        type: 'STADIUM_MAINTENANCE',
+      },
+    ]);
   });
 
   it('selects an available sponsor and credits only its controlled signing bonus', async () => {
@@ -122,7 +172,7 @@ describe('FinanceService', () => {
 });
 
 function createMemoryFinanceRepository(overrides: Partial<FinanceClubRecord> = {}) {
-  const transactions: FinanceTransactionDraft[] = [];
+  const transactions: Array<FinanceTransactionDraft & { metadata?: Record<string, unknown> }> = [];
   const club: FinanceClubRecord = {
     algeriaCupTicketPriceMinor: 0,
     budgetMinor: 500_000,
@@ -168,6 +218,14 @@ function createMemoryFinanceRepository(overrides: Partial<FinanceClubRecord> = {
     async recordTransaction(input) {
       transactions.push(input);
       club.budgetMinor += input.amountMinor;
+    },
+    async settleMonthlyMaintenance(input) {
+      if (transactions.some((transaction) => transaction.type === input.type && transaction.label === input.label)) {
+        return false;
+      }
+      transactions.push(input);
+      club.budgetMinor += input.amountMinor;
+      return true;
     },
     async updateMatchBonuses(_clubId, input) {
       club.matchDrawBonusMinor = input.drawBonusMinor;

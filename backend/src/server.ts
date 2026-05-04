@@ -4,6 +4,7 @@ import { env } from './config/env.js';
 import { prisma } from './database/prisma.js';
 import { createApp } from './http/app.js';
 import { attachNewsRealtime, emitFixturesUpdated } from './realtime/news-realtime.js';
+import { attachFriendsRealtime } from './realtime/friends-realtime.js';
 import { simulateScheduledDay } from './modules/seasons/season-admin.service.js';
 
 const app = createApp();
@@ -12,6 +13,7 @@ const MATCH_TICK_INTERVAL_MS = 30_000;
 let isMatchTickRunning = false;
 
 attachNewsRealtime(httpServer);
+attachFriendsRealtime(httpServer);
 
 async function runScheduledMatchTick() {
   if (isMatchTickRunning) {

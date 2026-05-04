@@ -12,6 +12,7 @@ import { getMyClubFacilities } from '@/features/facilities/api/facilities-api';
 import { simulateNextMatch } from '@/features/matches/api/matches-api';
 import { getMyDivisionNews, type LeagueNewsArticle } from '@/features/news/api/news-api';
 import { useLeagueNewsSocket } from '@/features/news/api/news-realtime';
+import { getManagerInbox, markManagerInboxRead } from '@/features/notifications/manager-inbox-api';
 import { getMyTactic } from '@/features/tactics/api/tactics-api';
 import { GAME_TAB_BAR_RESERVED_SPACE } from '@/shared/navigation/tab-bar-metrics';
 
@@ -54,6 +55,15 @@ jest.mock('@/features/news/api/news-realtime', () => ({
   useFixtureUpdatesSocket: jest.fn(),
   useLeagueNewsSocket: jest.fn(),
 }));
+
+jest.mock('@/features/notifications/manager-inbox-api', () => {
+  const actual = jest.requireActual('@/features/notifications/manager-inbox-api');
+  return {
+    ...actual,
+    getManagerInbox: jest.fn(),
+    markManagerInboxRead: jest.fn(),
+  };
+});
 
 jest.mock('@/features/tactics/api/tactics-api', () => ({
   getMyTactic: jest.fn(),
@@ -328,6 +338,32 @@ describe('HomeScreen', () => {
         maintenanceMinor: 1_250_000,
       },
     });
+    jest.mocked(getManagerInbox).mockResolvedValue({
+      inbox: {
+        items: [
+          homeInboxItemFixture('message-1', 'player-morale:p-1', 'Karim Bouali veut quitter le groupe', 'PLAYER_MORALE', 'HIGH'),
+          homeInboxItemFixture('message-2', 'player-raise:p-2', 'Yanis Haddad demande une augmentation', 'PLAYER_RAISE', 'MEDIUM'),
+          homeInboxItemFixture('message-3', 'player-contract:p-3', 'Contrat de Samir Amrane arrive à expiration', 'CONTRACT', 'HIGH'),
+        ],
+        playerCount: 3,
+        socialCount: 0,
+        unreadCount: 3,
+        urgentCount: 2,
+      },
+    });
+    jest.mocked(markManagerInboxRead).mockResolvedValue({
+      inbox: {
+        items: [
+          homeInboxItemFixture('message-1', 'player-morale:p-1', 'Karim Bouali veut quitter le groupe', 'PLAYER_MORALE', 'HIGH', '2026-05-04T12:00:00.000Z'),
+          homeInboxItemFixture('message-2', 'player-raise:p-2', 'Yanis Haddad demande une augmentation', 'PLAYER_RAISE', 'MEDIUM', '2026-05-04T12:00:00.000Z'),
+          homeInboxItemFixture('message-3', 'player-contract:p-3', 'Contrat de Samir Amrane arrive à expiration', 'CONTRACT', 'HIGH', '2026-05-04T12:00:00.000Z'),
+        ],
+        playerCount: 3,
+        socialCount: 0,
+        unreadCount: 0,
+        urgentCount: 0,
+      },
+    });
   });
 
   afterEach(() => {
@@ -367,6 +403,7 @@ describe('HomeScreen', () => {
       GAME_TAB_BAR_RESERVED_SPACE - 16,
     );
     expect(screen.getByText('Accueil')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rafraichir' })).toBeNull();
     expect((await screen.findAllByText('DZ United')).length).toBeGreaterThan(0);
     expect(screen.getByTestId('home-main-grid')).toBeTruthy();
     expect(StyleSheet.flatten(screen.getByTestId('home-main-grid').props.style)).toEqual(
@@ -393,6 +430,10 @@ describe('HomeScreen', () => {
     expect(screen.getByLabelText('Boost attribut: 5')).toBeTruthy();
     expect(screen.getByLabelText('Boost fatigue: 6')).toBeTruthy();
     expect(screen.getByLabelText('Boost soins: 4')).toBeTruthy();
+    expect(screen.getByTestId('home-boost-pending-FATIGUE')).toBeTruthy();
+    expect(screen.getByText('+2')).toBeTruthy();
+    expect(screen.getByTestId('home-boost-pending-CARE')).toBeTruthy();
+    expect(screen.getByText('+1')).toBeTruthy();
     expect(screen.getByTestId('home-boost-icon-MORALE').props.source).toBeTruthy();
     expect(screen.getByTestId('home-boost-icon-ATTRIBUTE').props.source).toBeTruthy();
     expect(screen.getByTestId('home-boost-icon-FATIGUE').props.source).toBeTruthy();
@@ -586,6 +627,38 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Article El Heddaf')).toBeTruthy();
   });
 
+  it('opens dynamic manager notifications from the home bell', async () => {
+    jest.mocked(getMyClub).mockResolvedValue({
+      club: {
+        awayKitId: 'away-01',
+        city: 'Kouba',
+        crestId: 'crest-01',
+        homeKitId: 'home-01',
+        id: 'club-1',
+        name: 'DZ United',
+        needsInterview: false,
+        stadiumName: 'Stade DZ',
+        ultrasName: 'Ultras DZ',
+        wilaya: 'Alger',
+      },
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: /Notifications/ }));
+
+    expect(await screen.findByTestId('manager-notifications-modal')).toBeTruthy();
+    expect(screen.getByText('Notifications manager')).toBeTruthy();
+    expect(screen.getByText('Karim Bouali veut quitter le groupe')).toBeTruthy();
+    expect(screen.getByText('Yanis Haddad demande une augmentation')).toBeTruthy();
+    expect(screen.getByText('Contrat de Samir Amrane arrive à expiration')).toBeTruthy();
+    await waitFor(() => {
+      expect(jest.mocked(markManagerInboxRead).mock.calls[0]?.[0]).toEqual({
+        messageIds: ['message-1', 'message-2', 'message-3'],
+      });
+    });
+  });
+
   it('opens a complete match sheet from the next match and calendar rows', async () => {
     jest.mocked(getMyClub).mockResolvedValue({
       club: {
@@ -648,3 +721,29 @@ describe('HomeScreen', () => {
     });
   });
 });
+
+function homeInboxItemFixture(
+  id: string,
+  fingerprint: string,
+  title: string,
+  category: 'CONTRACT' | 'PLAYER_MORALE' | 'PLAYER_RAISE',
+  priority: 'HIGH' | 'MEDIUM',
+  readAt: string | null = null,
+) {
+  return {
+    actionLabel: 'Traiter',
+    body: `${title} - détail manager`,
+    category,
+    createdAt: '2026-05-04T12:00:00.000Z',
+    fingerprint,
+    id,
+    metadata: null,
+    priority,
+    readAt,
+    resolvedAt: null,
+    source: category === 'CONTRACT' ? 'Administration' : 'Vestiaire',
+    summary: 'Message généré depuis la base.',
+    title,
+    updatedAt: '2026-05-04T12:00:00.000Z',
+  };
+}

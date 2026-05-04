@@ -6,6 +6,12 @@ import type {
   TicketSettings,
 } from './finance-engine.js';
 
+export type ActiveCupTicketSetting = {
+  key: 'algeriaCupTicketPriceMinor' | 'wilayaCupTicketPriceMinor';
+  label: string;
+  priceMinor: number;
+};
+
 export type FinanceClubRecord = {
   algeriaCupTicketPriceMinor: number;
   budgetMinor: number;
@@ -33,9 +39,11 @@ export type FinanceClubRecord = {
 export type FinanceTransactionRecord = FinanceTransactionDraft & {
   createdAt: Date;
   id: string;
+  metadata?: Record<string, unknown>;
 };
 
 export type FinanceOffice = {
+  activeCupTicket: ActiveCupTicketSetting;
   accounting: {
     budgetMinor: number;
     ledgerExpenseMinor: number;
@@ -68,6 +76,7 @@ export type FinanceRepository = {
   findClubFinanceByOwnerId: (userId: string) => Promise<FinanceClubRecord | null>;
   listRecentTransactions: (clubId: string) => Promise<FinanceTransactionRecord[]>;
   recordTransaction: (input: FinanceTransactionDraft) => Promise<void>;
+  settleMonthlyMaintenance: (input: FinanceTransactionDraft & { metadata: { periodKey: string } }) => Promise<boolean>;
   updateMatchBonuses: (clubId: string, input: MatchBonusSettings) => Promise<void>;
   updateSponsor: (
     clubId: string,

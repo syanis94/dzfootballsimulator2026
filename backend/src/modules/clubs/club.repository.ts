@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { AppError } from '../../http/app-error.js';
 import { generateDoubleRoundRobinFixtures, getScheduledAtForFixture, REQUIRED_CLUB_COUNT } from '../competitions/schedule-generator.js';
+import { BOOST_INITIAL_BALANCE, BOOST_TYPES, FACILITY_TYPES } from '../facilities/facilities-engine.js';
 import { calculateClubEconomySummary } from '../gameplay/finance-bootstrap-service.js';
 import { buildWilayaDivisionCode } from '../football-data/seed-plan.js';
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
@@ -400,6 +401,27 @@ async function replaceBotWithHumanClub(
     },
   });
 
+  const now = new Date();
+  await tx.clubFacility.createMany({
+    data: FACILITY_TYPES.map((type) => ({
+      clubId,
+      level: 1,
+      type,
+    })),
+    skipDuplicates: true,
+  });
+  await tx.clubBoostBalance.createMany({
+    data: BOOST_TYPES.map((type) => ({
+      balance: BOOST_INITIAL_BALANCE,
+      clubId,
+      id: `${clubId}:boost:${type}`,
+      lastGeneratedAt: now,
+      pending: 0,
+      type,
+    })),
+    skipDuplicates: true,
+  });
+
   await tx.user.update({
     data: {
       wilayaId: wilaya.id,
@@ -424,6 +446,11 @@ const clubInclude = {
   },
   players: true,
   region: true,
+  division: {
+    select: {
+      name: true,
+    },
+  },
 } satisfies Prisma.ClubInclude;
 
 type ClubWithRelations = Prisma.ClubGetPayload<{
@@ -453,6 +480,7 @@ function mapClub(club: ClubWithRelations, previousBotName: string | null = null)
     createdAt: club.createdAt,
     crestId: club.crestId,
     divisionId: club.divisionId,
+    divisionName: club.division?.name ?? null,
     economySummary: calculateClubEconomySummary({
       budgetMinor: club.budgetMinor,
       monthlyRevenueBase: club.monthlyRevenueBase,

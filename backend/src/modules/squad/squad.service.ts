@@ -36,8 +36,9 @@ export class SquadService {
     await this.repository.ensureSquadsForManager(userId);
   }
 
-  async getMySquad(userId: string): Promise<MySquad> {
+  async getMySquad(userId: string, now = new Date()): Promise<MySquad> {
     await this.ensureMySquad(userId);
+    await this.repository.applyConditionRecoveryForManager?.(userId, now);
     const players = await this.repository.findSquadByManager(userId);
     const squadPlayers = players.map(toSquadPlayer).sort(sortPlayers);
 

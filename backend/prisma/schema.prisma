@@ -115,6 +115,25 @@ enum ClubFacilityType {
   ACADEMY
 }
 
+enum ManagerInboxCategory {
+  CONTRACT
+  DISCIPLINE
+  FRIENDLY
+  NEWS
+  PLAYER_MORALE
+  PLAYER_RAISE
+  PLAYER_STARTING
+  PRESS
+  SOCIAL
+  TEAM_MORALE
+}
+
+enum ManagerInboxPriority {
+  HIGH
+  MEDIUM
+  LOW
+}
+
 enum MatchStatus {
   SCHEDULED
   LIVE
@@ -214,17 +233,24 @@ model User {
   managerName   String
   email         String?   @unique
   passwordHash  String?
+  friendCode    String    @unique @default("")
   type          UserType  @default(REGISTERED)
   emailVerified Boolean   @default(false)
+  lastActiveAt  DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   wilayaId      String?
   wilayaGeo     Wilaya?   @relation(fields: [wilayaId], references: [id], onDelete: SetNull)
   otpCodes      OtpCode[]
   club          Club?
+  friendshipsRequested Friendship[]    @relation("FriendshipRequester")
+  friendshipsReceived  Friendship[]    @relation("FriendshipReceiver")
+  messagesSent         FriendMessage[] @relation("MessageSender")
+  messagesReceived     FriendMessage[] @relation("MessageReceiver")
 
   @@index([type])
   @@index([wilayaId])
+  @@index([friendCode])
 }
 
 model Club {
@@ -282,12 +308,40 @@ model Club {
   financeTransactions FinanceTransaction[]
   facilities    ClubFacility[]
   boostBalances ClubBoostBalance[]
+  managerInboxMessages ManagerInboxMessage[]
+  friendlyChallengesSent     FriendlyChallenge[] @relation("ChallengerClub")
+  friendlyChallengesReceived FriendlyChallenge[] @relation("ChallengedClub")
 
   @@index([wilaya])
   @@index([wilayaId])
   @@index([regionId])
   @@index([sector])
   @@index([divisionId])
+}
+
+model ManagerInboxMessage {
+  id          String               @id @default(cuid())
+  clubId      String
+  club        Club                 @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  fingerprint String
+  category    ManagerInboxCategory
+  priority    ManagerInboxPriority
+  title       String
+  summary     String
+  body        String
+  source      String
+  actionLabel String?
+  generatedBy String               @default("SYSTEM")
+  metadata    Json?
+  readAt      DateTime?
+  resolvedAt  DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  @@unique([clubId, fingerprint])
+  @@index([clubId, resolvedAt, createdAt])
+  @@index([clubId, readAt])
+  @@index([clubId, category, createdAt])
 }
 
 model ClubFacility {
@@ -308,7 +362,7 @@ model ClubBoostBalance {
   clubId          String
   club            Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
   type            String
-  balance         Int      @default(0)
+  balance         Int      @default(10)
   pending         Int      @default(0)
   lastGeneratedAt DateTime?
   createdAt       DateTime @default(now())
@@ -516,6 +570,7 @@ model Player {
   ratingTrendTags String[]                @default([])
   morale        Int                       @default(70)
   fatigue       Int                       @default(10)
+  conditionRecoveredAt DateTime           @default(now())
   finishing     Int                       @default(50)
   crossing      Int                       @default(50)
   dribbling     Int                       @default(50)
@@ -741,4 +796,61 @@ model OtpCode {
   @@index([email, purpose, consumedAt])
   @@index([expiresAt])
   @@index([userId])
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  BLOCKED
+}
+
+enum FriendlyChallengeStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+model Friendship {
+  id          String           @id @default(cuid())
+  requesterId String
+  receiverId  String
+  requester   User             @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  receiver    User             @relation("FriendshipReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@unique([requesterId, receiverId])
+  @@index([receiverId, status])
+  @@index([requesterId, status])
+}
+
+model FriendMessage {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  sender     User     @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User     @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  content    String
+  readAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([senderId, receiverId, createdAt])
+  @@index([receiverId, readAt])
+}
+
+model FriendlyChallenge {
+  id               String                  @id @default(cuid())
+  challengerClubId String
+  challengedClubId String
+  challengerClub   Club                    @relation("ChallengerClub", fields: [challengerClubId], references: [id], onDelete: Cascade)
+  challengedClub   Club                    @relation("ChallengedClub", fields: [challengedClubId], references: [id], onDelete: Cascade)
+  status           FriendlyChallengeStatus @default(PENDING)
+  expiresAt        DateTime
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  @@index([challengedClubId, status])
 }

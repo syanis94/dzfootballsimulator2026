@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import {
   ArrowLeft,
-  Bell,
   Battery,
   BriefcaseBusiness,
   ChartNoAxesCombined,
@@ -38,7 +37,9 @@ import {
   type SquadPlayerPosition,
   type SquadPlayerStatus,
 } from '@/features/squad/api/squad-api';
+import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { AppText } from '@/shared/components/app-text';
+import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
 import { useGameScale, type GameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
@@ -205,10 +206,12 @@ export function SquadOverviewScreen() {
 
 function TopControls({ scale }: { scale: GameScale }) {
   return (
-    <View style={[styles.topControls, { left: scale.sx(18), right: scale.sx(18), top: scale.sy(6) }]}>
-      <RoundButton icon={Menu} label="Menu principal" scale={scale} />
-      <RoundButton dot icon={Bell} label="Notifications" scale={scale} />
-    </View>
+    <GameTopControls
+      left={<GameTopButton icon={Menu} label="Menu principal" scale={scale} />}
+      right={<ManagerNotificationsButton scale={scale} />}
+      scale={scale}
+      style={{ left: scale.sx(18), right: scale.sx(18), top: scale.sy(6) }}
+    />
   );
 }
 
@@ -231,15 +234,6 @@ function HeaderTitle({ scale }: { scale: GameScale }) {
 
 function HudPanel({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.panel, style]}>{children}</View>;
-}
-
-function RoundButton({ dot = false, icon: Icon, label, scale }: { dot?: boolean; icon: OverviewIcon; label: string; scale: GameScale }) {
-  return (
-    <Pressable accessibilityLabel={label} accessibilityRole="button" style={[styles.roundButton, { height: scale.s(30), width: scale.s(30) }]}>
-      <Icon color="#EAF3FF" size={scale.s(16)} strokeWidth={2.5} />
-      {dot && <View style={[styles.notificationDot, { height: scale.s(7), width: scale.s(7) }]} />}
-    </Pressable>
-  );
 }
 
 function HeaderButton({

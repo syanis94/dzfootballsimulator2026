@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Bell,
   CalendarDays,
   ChevronDown,
   Menu,
@@ -32,7 +31,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
 import { getMatchLiveStatus, getMatchStatusLabel } from '@/features/matches/match-live-status';
 import { useFixtureUpdatesSocket } from '@/features/news/api/news-realtime';
+import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { AppText } from '@/shared/components/app-text';
+import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
@@ -231,10 +232,12 @@ export function StandingsScreen() {
               paddingTop: scale.sy(5),
             },
           ]}>
-          <View style={[styles.topControls, { left: scale.sx(16), right: scale.sx(16), top: scale.sy(5) }]}>
-            <RoundButton icon={Menu} label="Menu principal" scale={scale} />
-            <RoundButton icon={Bell} label="Notifications" scale={scale} withDot />
-          </View>
+          <GameTopControls
+            left={<GameTopButton icon={Menu} label="Menu principal" scale={scale} size={27} iconSize={14} />}
+            right={<ManagerNotificationsButton iconSize={14} scale={scale} size={27} />}
+            scale={scale}
+            style={{ left: scale.sx(16), right: scale.sx(16), top: scale.sy(5) }}
+          />
 
           <LogoTitle scale={scale} title="Classements" />
 
@@ -1380,25 +1383,6 @@ function StandingRow({
       <AppText style={textStyle(scale, 7, styles.tinyCell)}>{standing.goalsAgainst}</AppText>
       <AppText style={textStyle(scale, 7, styles.diffCell)}>{formatDiff(standing.goalDifference)}</AppText>
       <AppText style={textStyle(scale, 10, styles.ptsCell)}>{standing.points}</AppText>
-    </View>
-  );
-}
-
-function RoundButton({
-  icon: Icon,
-  label,
-  scale,
-  withDot,
-}: {
-  icon: LucideIcon;
-  label: string;
-  scale: GameScale;
-  withDot?: boolean;
-}) {
-  return (
-    <View accessibilityLabel={label} accessibilityRole="button" style={[styles.roundButton, { height: scale.s(27), width: scale.s(27) }]}>
-      <Icon color="#EAF3FF" size={scale.s(14)} strokeWidth={2.5} />
-      {withDot && <View style={styles.notificationDot} />}
     </View>
   );
 }

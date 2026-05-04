@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
 import {
-  Bell,
   Building2,
   Dumbbell,
   GraduationCap,
@@ -26,11 +25,19 @@ import {
   type FacilityBoostType,
   type FacilityType,
 } from '@/features/facilities/api/facilities-api';
+import { getMyClubFinance, type FinanceOffice } from '@/features/finances/api/finances-api';
+import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { AppText } from '@/shared/components/app-text';
+import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../assets/backgroundnologo.png');
 const managerOfficeImage = require('../../../assets/images/manager-office.png');
+const FACILITY_MAX_LEVEL = 20;
+const BOOST_DAILY_CAP = 12;
+const CONDITION_RECOVERY_POINTS = 30;
+const CONDITION_RECOVERY_BASE_INTERVAL_HOURS = 5;
+const CONDITION_RECOVERY_MIN_INTERVAL_HOURS = 2;
 const boostAttributeImage = require('../../../assets/images/boosts/boost-attribute.png');
 const boostCareImage = require('../../../assets/images/boosts/boost-care.png');
 const boostFatigueImage = require('../../../assets/images/boosts/boost-fatigue.png');
@@ -101,13 +108,15 @@ export default function ClubTabScreen() {
   const club = data?.club;
   const economy = club?.economySummary;
   const clubName = club?.name ?? 'Bejaia FC';
-  const budgetMinor = economy?.budgetMinor ?? club?.budgetMinor ?? 42_500_000;
-  const netBalanceMinor = economy?.netBalanceMinor ?? 8_400_000;
-  const maintenanceMinor = economy?.maintenanceMinor ?? 1_250_000;
   const { data: facilitiesData, isLoading: isFacilitiesLoading } = useQuery({
     enabled: Boolean(club),
     queryFn: getMyClubFacilities,
     queryKey: ['my-club-facilities'],
+  });
+  const { data: financeData, isLoading: isFinanceLoading } = useQuery({
+    enabled: Boolean(club),
+    queryFn: getMyClubFinance,
+    queryKey: ['my-club-finance'],
   });
   const claimBoostMutation = useMutation({
     mutationFn: claimGeneratedBoost,
@@ -116,21 +125,27 @@ export default function ClubTabScreen() {
     },
   });
   const facilitiesOffice = facilitiesData?.facilities;
+  const financeOffice = financeData?.finance;
+  const budgetMinor = financeOffice?.accounting.budgetMinor ?? economy?.budgetMinor ?? club?.budgetMinor ?? 42_500_000;
+  const netBalanceMinor = financeOffice?.accounting.projectedNetBeforeSalaryMinor ?? economy?.netBalanceMinor ?? 8_400_000;
+  const maintenanceMinor = financeOffice?.accounting.maintenanceMinor ?? economy?.maintenanceMinor ?? 1_250_000;
   const displayedFacilities = facilitiesOffice?.facilities.length
     ? facilitiesOffice.facilities
     : buildFallbackFacilities(economy);
-  const installationButtons = buildInstallationButtons(displayedFacilities, economy);
+  const installationButtons = buildInstallationButtons(displayedFacilities, economy, facilitiesOffice?.boostBalances ?? [], financeOffice);
   const facilitiesProgress = calculateFacilitiesProgress(displayedFacilities);
-  const isScreenLoading = isLoading || (Boolean(club) && isFacilitiesLoading);
+  const isScreenLoading = isLoading || (Boolean(club) && (isFacilitiesLoading || isFinanceLoading));
 
   return (
     <ImageBackground resizeMode="cover" source={stadiumBackground} style={styles.background}>
       <View style={styles.backdrop} />
       <SafeAreaView edges={[]} style={styles.screen}>
-        <View style={[styles.topControls, { left: scale.sx(12), right: scale.sx(12), top: scale.sy(8) }]}>
-          <RoundButton icon={Menu} label="Menu principal" scale={scale} />
-          <RoundButton icon={Bell} label="Notifications" scale={scale} withDot />
-        </View>
+        <GameTopControls
+          left={<GameTopButton icon={Menu} label="Menu principal" scale={scale} />}
+          right={<ManagerNotificationsButton scale={scale} />}
+          scale={scale}
+          style={{ left: scale.sx(12), right: scale.sx(12), top: scale.sy(8) }}
+        />
 
         <View style={[styles.content, { gap: scale.s(7), paddingBottom: scale.s(46), paddingHorizontal: scale.sx(42), paddingTop: scale.sy(6) }]}>
           <BrandTitle scale={scale} />
@@ -143,10 +158,12 @@ export default function ClubTabScreen() {
             <>
               <OverviewBar
                 budgetLabel={formatCompactMoney(budgetMinor, 1)}
+                clubMeta={buildClubMeta(club)}
                 clubName={clubName}
                 facilitiesProgressLabel={`Niveau global : ${facilitiesProgress}%`}
                 facilitiesStars={formatStarRating(facilitiesProgress)}
                 maintenanceLabel={formatCompactMoney(maintenanceMinor, 2)}
+                maintenanceNextLabel={`Prochaine : ${formatNextMonthlyMaintenanceDate()}`}
                 netLabel={`(+${formatCompactMoney(netBalanceMinor, 1)})`}
                 scale={scale}
               />
@@ -177,7 +194,12 @@ export default function ClubTabScreen() {
   );
 }
 
-function buildInstallationButtons(facilities: FacilityView[], economy: ClubEconomySummary): InstallationButtonData[] {
+function buildInstallationButtons(
+  facilities: FacilityView[],
+  economy: ClubEconomySummary,
+  boostBalances: FacilityBoostBalance[],
+  financeOffice: FinanceOffice | undefined,
+): InstallationButtonData[] {
   return [...facilities]
     .sort((left, right) => left.sortOrder - right.sortOrder)
     .map((facility) => {
@@ -189,7 +211,7 @@ function buildInstallationButtons(facilities: FacilityView[], economy: ClubEcono
         id: presentation.id,
         level: facility.level,
         metric: buildInstallationMetric(facility, economy),
-        stats: buildInstallationStats(facility, economy),
+        stats: buildInstallationStats(facility, economy, boostBalances, financeOffice),
         title: facility.label,
       };
     });
@@ -204,7 +226,7 @@ function buildFallbackFacilities(economy: ClubEconomySummary): FacilityView[] {
       effectLabel: `${formatNumber(economy?.stadiumCapacity ?? 1_500)} places`,
       label: 'Stade',
       level: 1,
-      maxLevel: 10,
+      maxLevel: FACILITY_MAX_LEVEL,
       nextEffectLabel: null,
       sortOrder: 1,
       type: 'STADIUM',
@@ -217,7 +239,7 @@ function buildFallbackFacilities(economy: ClubEconomySummary): FacilityView[] {
       effectLabel: 'Récupération de base',
       label: 'Infirmerie',
       level: 1,
-      maxLevel: 10,
+      maxLevel: FACILITY_MAX_LEVEL,
       nextEffectLabel: null,
       sortOrder: 2,
       type: 'INFIRMARY',
@@ -230,7 +252,7 @@ function buildFallbackFacilities(economy: ClubEconomySummary): FacilityView[] {
       effectLabel: 'Formation locale',
       label: 'Centre de formation',
       level: 1,
-      maxLevel: 10,
+      maxLevel: FACILITY_MAX_LEVEL,
       nextEffectLabel: null,
       sortOrder: 3,
       type: 'ACADEMY',
@@ -243,7 +265,7 @@ function buildFallbackFacilities(economy: ClubEconomySummary): FacilityView[] {
       effectLabel: 'Entraînement de base',
       label: "Centre d'entraînement",
       level: 1,
-      maxLevel: 10,
+      maxLevel: FACILITY_MAX_LEVEL,
       nextEffectLabel: null,
       sortOrder: 4,
       type: 'TRAINING_CENTER',
@@ -258,15 +280,18 @@ function buildInstallationMetric(facility: FacilityView, economy: ClubEconomySum
     case 'STADIUM':
       return `${formatNumber(getStadiumCapacity(economy, facility))} places`;
     case 'INFIRMARY':
-      return `${calculateRecoverySpeed(facility.level)}% global`;
     case 'ACADEMY':
-      return `${calculateAcademyQuality(facility.level)}% global`;
     case 'TRAINING_CENTER':
-      return `${calculateTrainingQuality(facility.level)}% global`;
+      return `${calculateLevelProgress(facility)}% global`;
   }
 }
 
-function buildInstallationStats(facility: FacilityView, economy: ClubEconomySummary): InstallationStatData[] {
+function buildInstallationStats(
+  facility: FacilityView,
+  economy: ClubEconomySummary,
+  boostBalances: FacilityBoostBalance[],
+  financeOffice: FinanceOffice | undefined,
+): InstallationStatData[] {
   const upgradeStat = {
     id: 'upgrade',
     label: 'Amélioration',
@@ -277,8 +302,8 @@ function buildInstallationStats(facility: FacilityView, economy: ClubEconomySumm
   switch (facility.type) {
     case 'STADIUM': {
       const capacity = getStadiumCapacity(economy, facility);
-      const leagueTicketPrice = economy?.stadiumTicketPriceMinor ?? 0;
-      const cupTicketPrice = calculateCupTicketPrice(leagueTicketPrice);
+      const leagueTicketPrice = financeOffice?.ticketSettings.championshipTicketPriceMinor ?? economy?.stadiumTicketPriceMinor ?? 0;
+      const cupTicketPrice = financeOffice?.activeCupTicket.priceMinor ?? calculateCupTicketPrice(leagueTicketPrice);
 
       return [
         upgradeStat,
@@ -303,35 +328,36 @@ function buildInstallationStats(facility: FacilityView, economy: ClubEconomySumm
       ];
     }
     case 'INFIRMARY': {
-      const recoverySpeed = calculateRecoverySpeed(facility.level);
-      const boostsPerDay = calculateBoostsPerDay(facility.level);
+      const recoveryIntervalHours = calculateConditionRecoveryIntervalHours(facility.level);
+      const careBoostsPerDay = getBoostDailyAmount(boostBalances, 'CARE', facility.level);
+      const fatigueBoostsPerDay = getBoostDailyAmount(boostBalances, 'FATIGUE', facility.level);
 
       return [
         upgradeStat,
         {
           id: 'recovery-speed',
-          label: 'Vitesse récupération',
-          progress: recoverySpeed,
-          value: `${recoverySpeed}%`,
+          label: 'Récupération fatigue',
+          progress: calculateConditionRecoveryProgress(facility.level),
+          value: `${CONDITION_RECOVERY_POINTS}% / ${formatHours(recoveryIntervalHours)}h`,
         },
         {
           id: 'care-boosts',
           label: 'Boost soins/jour',
-          progress: calculateLevelProgress(facility),
-          value: `+${boostsPerDay}`,
+          progress: progressFromRange(careBoostsPerDay, 1, BOOST_DAILY_CAP),
+          value: `+${careBoostsPerDay}`,
         },
         {
           id: 'fatigue-boosts',
           label: 'Boost fatigue/jour',
-          progress: calculateLevelProgress(facility),
-          value: `+${boostsPerDay}`,
+          progress: progressFromRange(fatigueBoostsPerDay, 1, BOOST_DAILY_CAP),
+          value: `+${fatigueBoostsPerDay}`,
         },
       ];
     }
     case 'ACADEMY': {
       const quality = calculateAcademyQuality(facility.level);
       const potential = calculateAcademyPotential(facility.level);
-      const moraleBoosts = calculateBoostsPerDay(facility.level);
+      const moraleBoosts = getBoostDailyAmount(boostBalances, 'MORALE', facility.level);
 
       return [
         upgradeStat,
@@ -350,14 +376,14 @@ function buildInstallationStats(facility: FacilityView, economy: ClubEconomySumm
         {
           id: 'morale-boosts',
           label: 'Boost moral/jour',
-          progress: calculateLevelProgress(facility),
+          progress: progressFromRange(moraleBoosts, 1, BOOST_DAILY_CAP),
           value: `+${moraleBoosts}`,
         },
       ];
     }
     case 'TRAINING_CENTER': {
       const trainingQuality = calculateTrainingQuality(facility.level);
-      const attributeBoost = calculateBoostsPerDay(facility.level);
+      const attributeBoost = getBoostDailyAmount(boostBalances, 'ATTRIBUTE', facility.level);
       const physicalRecovery = calculatePhysicalRecovery(facility.level);
 
       return [
@@ -377,7 +403,7 @@ function buildInstallationStats(facility: FacilityView, economy: ClubEconomySumm
                 {
           id: 'attribute-boosts',
           label: 'Boost attribut/jour',
-          progress: calculateLevelProgress(facility),
+          progress: progressFromRange(attributeBoost, 1, BOOST_DAILY_CAP),
           value: `+${attributeBoost}`,
         },
       ];
@@ -403,11 +429,14 @@ function calculateLevelProgress(facility: Pick<FacilityView, 'level' | 'maxLevel
 }
 
 function calculateBoostsPerDay(level: number) {
-  return Math.max(1, Math.min(10, Math.round(level)));
+  const normalizedLevel = Math.max(1, Math.min(FACILITY_MAX_LEVEL, Math.round(level)));
+  const scaledAmount = 1 + ((normalizedLevel - 1) / (FACILITY_MAX_LEVEL - 1)) * (BOOST_DAILY_CAP - 1);
+
+  return Math.max(1, Math.min(BOOST_DAILY_CAP, Math.round(scaledAmount)));
 }
 
-function calculateRecoverySpeed(level: number) {
-  return boundedPercent(60 + level * 4);
+function getBoostDailyAmount(boostBalances: FacilityBoostBalance[], type: FacilityBoostType, fallbackLevel: number) {
+  return boostBalances.find((boost) => boost.type === type)?.dailyAmount ?? calculateBoostsPerDay(fallbackLevel);
 }
 
 function calculateAcademyQuality(level: number) {
@@ -445,6 +474,29 @@ function progressFromRange(value: number, min: number, max: number) {
   }
 
   return boundedPercent(((value - min) / (max - min)) * 100);
+}
+
+function calculateConditionRecoveryIntervalHours(level: number) {
+  const normalizedLevel = Math.max(1, Math.min(FACILITY_MAX_LEVEL, Math.round(level)));
+  const speedGain =
+    ((normalizedLevel - 1) / (FACILITY_MAX_LEVEL - 1)) *
+    (CONDITION_RECOVERY_BASE_INTERVAL_HOURS - CONDITION_RECOVERY_MIN_INTERVAL_HOURS);
+
+  return roundToPrecision(CONDITION_RECOVERY_BASE_INTERVAL_HOURS - speedGain, 2);
+}
+
+function calculateConditionRecoveryProgress(level: number) {
+  const interval = calculateConditionRecoveryIntervalHours(level);
+  return progressFromRange(
+    CONDITION_RECOVERY_BASE_INTERVAL_HOURS - interval,
+    0,
+    CONDITION_RECOVERY_BASE_INTERVAL_HOURS - CONDITION_RECOVERY_MIN_INTERVAL_HOURS,
+  );
+}
+
+function roundToPrecision(value: number, precision: number) {
+  const factor = 10 ** precision;
+  return Math.round(value * factor) / factor;
 }
 
 function boundedPercent(value: number) {
@@ -555,18 +607,22 @@ function BrandTitle({ scale }: { scale: GameScale }) {
 
 function OverviewBar({
   budgetLabel,
+  clubMeta,
   clubName,
   facilitiesProgressLabel,
   facilitiesStars,
   maintenanceLabel,
+  maintenanceNextLabel,
   netLabel,
   scale,
 }: {
   budgetLabel: string;
+  clubMeta: string;
   clubName: string;
   facilitiesProgressLabel: string;
   facilitiesStars: string;
   maintenanceLabel: string;
+  maintenanceNextLabel: string;
   netLabel: string;
   scale: GameScale;
 }) {
@@ -583,10 +639,7 @@ function OverviewBar({
             {clubName}
           </AppText>
           <AppText numberOfLines={1} style={[styles.clubMeta, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-            Fondé en 1964   •   Ligue 1 Algérie
-          </AppText>
-          <AppText numberOfLines={1} style={[styles.objective, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-            Objectif : <AppText style={styles.greenText}>montée au classement</AppText>
+            {clubMeta}
           </AppText>
         </View>
       </Pressable>
@@ -596,7 +649,7 @@ function OverviewBar({
       <View style={styles.metricDivider} />
       <MetricTile icon={Building2} label="Niveau installations" primary={facilitiesStars} scale={scale} secondary={facilitiesProgressLabel} star />
       <View style={styles.metricDivider} />
-      <MetricTile icon={Wrench} label="Maintenance mensuelle" primary={maintenanceLabel} scale={scale} secondary="Prochaine : 12/09/2026" />
+      <MetricTile icon={Wrench} label="Maintenance mensuelle" primary={maintenanceLabel} scale={scale} secondary={maintenanceNextLabel} />
     </View>
   );
 }
@@ -766,17 +819,42 @@ function Crest({ scale, title }: { scale: GameScale; title: string }) {
   );
 }
 
-function RoundButton({ icon: Icon, label, scale, withDot }: { icon: ClubIcon; label: string; scale: GameScale; withDot?: boolean }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} style={[styles.roundButton, { height: scale.s(30), width: scale.s(30) }]}>
-      <Icon color="#EAF3FF" size={scale.s(16)} strokeWidth={2.5} />
-      {withDot ? <View style={[styles.notificationDot, { height: scale.s(7), width: scale.s(7) }]} /> : null}
-    </Pressable>
-  );
+function buildClubMeta(club: Club | null | undefined) {
+  const foundedLabel = club?.foundedAt ? `Fondé le ${formatDateShort(club.foundedAt)}` : 'Fondation inconnue';
+  const divisionLabel = club?.divisionName ?? (club?.wilaya ? `Ligue Wilaya ${club.wilaya}` : 'Championnat inconnu');
+
+  return `${foundedLabel} • ${divisionLabel}`;
+}
+
+function formatNextMonthlyMaintenanceDate(nowMs = Date.now()) {
+  const date = new Date(nowMs);
+  const nextDate = new Date(date);
+  if (date.getDate() > 15) {
+    nextDate.setMonth(nextDate.getMonth() + 1);
+  }
+  nextDate.setDate(15);
+
+  return formatDateShort(nextDate.toISOString());
+}
+
+function formatDateShort(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '--/--/----';
+  }
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear();
+
+  return `${day}/${month}/${year}`;
 }
 
 function formatNumber(value: number) {
   return Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+function formatHours(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace('.', ',');
 }
 
 function formatCompactMoney(value: number, decimals: 1 | 2) {
@@ -813,7 +891,6 @@ const styles = StyleSheet.create({
   generatedBoostsList: { flex: 1, flexDirection: 'row', minWidth: 0 },
   generatedBoostsTitle: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
   generatedBoostValue: { color: '#99E600', fontWeight: '900' },
-  greenText: { color: '#99E600', fontWeight: '900' },
   improveButton: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: '#99E600', borderColor: 'rgba(226,255,189,0.7)', borderRadius: 6, borderWidth: 1, flexDirection: 'row', gap: 5, justifyContent: 'center' },
   improveButtonText: { color: '#0A2408', fontWeight: '900', textTransform: 'uppercase' },
   installationButton: { backgroundColor: 'rgba(4,20,34,0.9)', borderColor: 'rgba(153,230,0,0.56)', borderRadius: 8, borderWidth: 1, flex: 1, gap: 6, justifyContent: 'space-between', minWidth: 0 },
@@ -850,7 +927,6 @@ const styles = StyleSheet.create({
   metricText: { flex: 1, minWidth: 0 },
   metricTile: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 7, minWidth: 0 },
   notificationDot: { backgroundColor: '#99E600', borderColor: '#DDFBCB', borderRadius: 999, borderWidth: 1, position: 'absolute', right: 7, top: 4 },
-  objective: { color: '#C8D3DF', fontWeight: '700' },
   overviewBar: { alignItems: 'center', backgroundColor: 'rgba(4,20,34,0.92)', borderColor: 'rgba(190,205,215,0.52)', borderRadius: 8, borderWidth: 1, flexDirection: 'row', flexShrink: 0, gap: 10 },
   pageTitle: { color: '#FFFFFF', fontWeight: '900', textShadowColor: 'rgba(0,0,0,0.8)', textShadowRadius: 4 },
   pressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },

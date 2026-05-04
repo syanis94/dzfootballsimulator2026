@@ -57,6 +57,11 @@ describe('financeOfficeResponseSchema', () => {
             tier: 'LOCAL',
           },
         },
+        activeCupTicket: {
+          key: 'wilayaCupTicketPriceMinor',
+          label: 'Coupe Wilaya',
+          priceMinor: 180,
+        },
         ticketSettings: {
           algeriaCupTicketPriceMinor: 210,
           championshipTicketPriceMinor: 150,
@@ -67,6 +72,7 @@ describe('financeOfficeResponseSchema', () => {
 
     expect(parsed.finance.accounting.seasonSalaryDueMinor).toBe(950_000);
     expect(parsed.finance.sponsors.current?.id).toBe('LOCAL_COMMUNITY');
+    expect(parsed.finance.activeCupTicket.label).toBe('Coupe Wilaya');
     expect(parsed.finance.ticketSettings.championshipTicketPriceMinor).toBe(150);
   });
 });

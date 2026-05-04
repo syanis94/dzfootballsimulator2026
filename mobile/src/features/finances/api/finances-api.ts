@@ -33,6 +33,12 @@ const ticketSettingsSchema = z.object({
   wilayaCupTicketPriceMinor: z.number(),
 });
 
+const activeCupTicketSchema = z.object({
+  key: z.enum(['algeriaCupTicketPriceMinor', 'wilayaCupTicketPriceMinor']),
+  label: z.string(),
+  priceMinor: z.number(),
+});
+
 const matchBonusesSchema = z.object({
   drawBonusMinor: z.number(),
   winBonusMinor: z.number(),
@@ -48,6 +54,7 @@ const financeTransactionSchema = z.object({
 });
 
 export const financeOfficeSchema = z.object({
+  activeCupTicket: activeCupTicketSchema,
   accounting: financeAccountingSchema,
   club: z.object({
     id: z.string(),

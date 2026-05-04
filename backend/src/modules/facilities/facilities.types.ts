@@ -45,6 +45,7 @@ export type FacilitiesRepository = {
     input: Array<{
       amount: number;
       generatedAt: Date;
+      maxPending: number;
       type: ClubBoostType;
     }>,
   ) => Promise<void>;

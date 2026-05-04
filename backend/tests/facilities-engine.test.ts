@@ -9,6 +9,8 @@ import {
   calculateFacilityUpgrade,
   countElapsedGenerationDays,
   getFacilityDefinition,
+  getBoostPendingCap,
+  getConditionRecoveryIntervalHours,
 } from '../src/modules/facilities/facilities-engine.js';
 
 describe('facilities engine', () => {
@@ -25,17 +27,22 @@ describe('facilities engine', () => {
     });
 
     assert.equal(view.level, 1);
-    assert.equal(view.maxLevel, 10);
+    assert.equal(view.maxLevel, 20);
     assert.equal(view.canUpgrade, true);
     assert.equal(view.upgradeCostMinor, 180_000);
     assert.equal(view.effectLabel, '1 500 places · entretien 15 000 DZD');
     assert.equal(view.nextEffectLabel, '2 200 places · entretien 22 000 DZD');
   });
 
-  it('prevents upgrades above level 10 and marks insufficient budget', () => {
-    const maxed = calculateFacilityUpgrade({
-      budgetMinor: 5_000_000,
+  it('allows upgrades until level 20 and marks insufficient budget', () => {
+    const levelTen = calculateFacilityUpgrade({
+      budgetMinor: 10_000_000,
       level: 10,
+      type: 'TRAINING_CENTER',
+    });
+    const maxed = calculateFacilityUpgrade({
+      budgetMinor: 500_000_000,
+      level: 20,
       type: 'TRAINING_CENTER',
     });
     const expensive = calculateFacilityUpgrade({
@@ -44,6 +51,8 @@ describe('facilities engine', () => {
       type: 'ACADEMY',
     });
 
+    assert.equal(levelTen.canUpgrade, true);
+    assert.equal(levelTen.upgradeCostMinor, 5_110_000);
     assert.equal(maxed.canUpgrade, false);
     assert.equal(maxed.upgradeCostMinor, null);
     assert.equal(expensive.canUpgrade, false);
@@ -61,19 +70,25 @@ describe('facilities engine', () => {
     assert.deepEqual(training.applyClubUpdate(3), {});
   });
 
+  it('starts player condition recovery at 30 percent every 5 hours and speeds it up with infirmary levels', () => {
+    assert.equal(getConditionRecoveryIntervalHours(1), 5);
+    assert.equal(getConditionRecoveryIntervalHours(20), 2);
+    assert.equal(getFacilityDefinition('INFIRMARY').effectLabel(1), 'Récupération 30% / 5h · risque blessure -2%');
+  });
+
   it('generates daily boosts from medical, training and academy levels', () => {
     const dailyAmounts = buildFacilityBoostDailyAmounts(new Map([
       ['ACADEMY', 4],
       ['INFIRMARY', 3],
       ['STADIUM', 6],
-      ['TRAINING_CENTER', 5],
+      ['TRAINING_CENTER', 20],
     ]));
 
     assert.deepEqual(dailyAmounts, {
-      ATTRIBUTE: 5,
-      CARE: 3,
-      FATIGUE: 3,
-      MORALE: 4,
+      ATTRIBUTE: 12,
+      CARE: 2,
+      FATIGUE: 2,
+      MORALE: 3,
     });
   });
 
@@ -88,10 +103,20 @@ describe('facilities engine', () => {
     );
     assert.equal(
       countElapsedGenerationDays(
-        new Date('2026-05-01T23:00:00.000Z'),
+        new Date('2026-05-01T21:00:00.000Z'),
         new Date('2026-05-03T08:00:00.000Z'),
       ),
       2,
+    );
+  });
+
+  it('opens a new boost generation day at midnight in Algeria', () => {
+    assert.equal(
+      countElapsedGenerationDays(
+        new Date('2026-05-03T22:30:00.000Z'),
+        new Date('2026-05-03T23:05:00.000Z'),
+      ),
+      1,
     );
   });
 
@@ -118,5 +143,11 @@ describe('facilities engine', () => {
         shouldMarkGenerated: true,
       },
     );
+  });
+
+  it('increases boost storage cap as facility level grows', () => {
+    assert.equal(getBoostPendingCap(5), 10);
+    assert.equal(getBoostPendingCap(12), 11);
+    assert.equal(getBoostPendingCap(20), 12);
   });
 });

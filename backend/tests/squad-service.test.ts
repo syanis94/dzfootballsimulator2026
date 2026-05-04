@@ -57,8 +57,13 @@ function createPlayerRecord(overrides: Partial<SquadPlayerRecord> = {}): SquadPl
 
 describe('SquadService', () => {
   it('returns only the connected manager squad with calculated overall', async () => {
+    let recoveredAt: Date | null = null;
     const repository: SquadRepository = {
       async ensureSquadsForManager() {},
+      async applyConditionRecoveryForManager(userId, now) {
+        assert.equal(userId, 'manager-1');
+        recoveredAt = now;
+      },
       async findPlayerOwnedByManager() {
         return null;
       },
@@ -81,8 +86,10 @@ describe('SquadService', () => {
     };
     const service = new SquadService(repository);
 
-    const squad = await service.getMySquad('manager-1');
+    const now = new Date('2026-05-03T15:00:00.000Z');
+    const squad = await service.getMySquad('manager-1', now);
 
+    assert.equal(recoveredAt, now);
     assert.equal(squad.players.length, 1);
     assert.equal(squad.players[0]?.overall, 64);
     assert.equal(squad.players[0]?.clubName, 'DZ United');
