@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 
-import { getMyClub, updateMyClub } from '@/features/clubs/api/clubs-api';
+import { getClubSetupCatalog, getMyClub, updateMyClub } from '@/features/clubs/api/clubs-api';
 import { ClubCustomizationScreen } from './club-customization-screen';
 
 jest.mock('expo-router', () => ({
@@ -13,6 +13,7 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@/features/clubs/api/clubs-api', () => ({
+  getClubSetupCatalog: jest.fn(),
   getMyClub: jest.fn(),
   updateMyClub: jest.fn(),
 }));
@@ -36,6 +37,21 @@ function TestProviders({ children }: { children: ReactNode }) {
 describe('ClubCustomizationScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(getClubSetupCatalog).mockResolvedValue({
+      awayKits: [
+        { accent: '#8DFF1A', id: 'away-01', name: 'Maillot 11', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/maillot11.png', url: 'https://cdn.test/maillot11.png' },
+        { accent: '#8DFF1A', id: 'away-07', name: 'Maillot 17', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/maillot17.png', url: 'https://cdn.test/maillot17.png' },
+      ],
+      crests: [
+        { accent: '#8DFF1A', id: 'crest-01', name: 'Logo 01', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/logo1.png', url: 'https://cdn.test/logo1.png' },
+        { accent: '#8DFF1A', id: 'crest-09', name: 'Logo 09', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/logo9.png', url: 'https://cdn.test/logo9.png' },
+      ],
+      homeKits: [
+        { accent: '#8DFF1A', id: 'home-01', name: 'Maillot 01', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/maillot1.png', url: 'https://cdn.test/maillot1.png' },
+        { accent: '#8DFF1A', id: 'home-04', name: 'Maillot 04', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/maillot4.png', url: 'https://cdn.test/maillot4.png' },
+      ],
+      wilayas: [],
+    });
     jest.mocked(getMyClub).mockResolvedValue({
       club: {
         awayKitId: 'away-01',
@@ -78,9 +94,9 @@ describe('ClubCustomizationScreen', () => {
     fireEvent.changeText(screen.getByLabelText('Nom du club'), 'US Soummam');
     fireEvent.changeText(screen.getByLabelText('Nom du stade'), 'Stade Soummam');
     fireEvent.changeText(screen.getByLabelText('Nom des ultras'), 'Ultras Soummam');
-    fireEvent.press(screen.getByRole('button', { name: 'Numidia' }));
-    fireEvent.press(screen.getByRole('button', { name: 'Noir Or' }));
-    fireEvent.press(screen.getByRole('button', { name: 'Indigo' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Logo 09' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Maillot 04' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Maillot 17' }));
     fireEvent.press(screen.getByRole('button', { name: 'Enregistrer les modifications' }));
 
     await waitFor(() => {
@@ -106,5 +122,31 @@ describe('ClubCustomizationScreen', () => {
 
     expect(screen.getByText('Entre un nom de club valide.')).toBeTruthy();
     expect(updateMyClub).not.toHaveBeenCalled();
+  });
+
+  it('renders logo and kit image assets in customization choices', async () => {
+    render(<ClubCustomizationScreen />, { wrapper: TestProviders });
+
+    await screen.findByDisplayValue('JS Akbou');
+
+    expect(screen.getByTestId('club-choice-image-crest-01')).toBeTruthy();
+    expect(screen.getByTestId('club-choice-image-home-01')).toBeTruthy();
+    expect(screen.getByTestId('club-choice-image-away-01')).toBeTruthy();
+  });
+
+  it('uses lightweight thumbnails in customization choices', async () => {
+    render(<ClubCustomizationScreen />, { wrapper: TestProviders });
+
+    await screen.findByDisplayValue('JS Akbou');
+
+    expect(screen.getByTestId('club-choice-image-crest-01').props.source).toEqual({
+      uri: 'https://cdn.test/thumbs/logo1.png',
+    });
+    expect(screen.getByTestId('club-choice-image-home-01').props.source).toEqual({
+      uri: 'https://cdn.test/thumbs/maillot1.png',
+    });
+    expect(screen.getByTestId('club-choice-image-away-01').props.source).toEqual({
+      uri: 'https://cdn.test/thumbs/maillot11.png',
+    });
   });
 });

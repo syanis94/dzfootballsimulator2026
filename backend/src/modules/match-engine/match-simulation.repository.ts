@@ -71,10 +71,10 @@ export function createMatchSimulationRepository(prisma: PrismaClient): MatchSimu
         include: fixtureInclude,
         orderBy: [
           {
-            matchday: 'asc',
+            scheduledAt: 'asc',
           },
           {
-            scheduledAt: 'asc',
+            matchday: 'asc',
           },
         ],
         where: {
@@ -100,6 +100,11 @@ export function createMatchSimulationRepository(prisma: PrismaClient): MatchSimu
                 {
                   competitionType: {
                     equals: 'CHAMPIONSHIP',
+                  },
+                },
+                {
+                  competitionType: {
+                    equals: 'FRIENDLY',
                   },
                 },
                 {
@@ -195,9 +200,10 @@ async function saveSimulationInTransaction(
   }
   if (
     currentFixture.competitionType !== 'CHAMPIONSHIP' &&
+    currentFixture.competitionType !== 'FRIENDLY' &&
     !isCupFixtureEligibleForDivision({
-      competitionType: currentFixture.competitionType,
-      divisionLevel: currentFixture.division.level,
+      competitionType: currentFixture.competitionType as never,
+      divisionLevel: currentFixture.division?.level ?? 1,
     })
   ) {
     throw new AppError("Votre division n'est pas qualifiée pour cette coupe.", 409, 'CUP_NOT_QUALIFIED');
@@ -258,6 +264,7 @@ async function saveSimulationInTransaction(
   }
   await applyPostMatchGameplayUpdates(tx, {
     clubIds: [simulation.fixture.homeClubId, simulation.fixture.awayClubId],
+    competitionType: simulation.fixture.competitionType,
     divisionId: simulation.fixture.divisionId,
     playerRatings: simulation.engineResult.playerRatings,
   });

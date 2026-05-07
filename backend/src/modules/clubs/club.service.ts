@@ -1,4 +1,5 @@
 import { AppError } from '../../http/app-error.js';
+import { resolveClubAssets } from './club-assets.js';
 import type { Club, ClubRepository, CreateClubInput, PublicClub, UpdateClubInput } from './club.types.js';
 
 export class ClubService {
@@ -54,15 +55,21 @@ function normalizeClubUpdateInput(input: UpdateClubInput): UpdateClubInput {
 }
 
 function toPublicClub(club: Club): PublicClub {
+  const assets = resolveClubAssets(club);
+
   return {
+    assets,
     awayKitId: club.awayKitId,
+    awayKitUrl: assets.awayKit?.url ?? null,
     city: club.city,
     crestId: club.crestId,
+    crestUrl: assets.crest?.url ?? null,
     divisionId: club.divisionId,
     divisionName: club.divisionName ?? null,
     economySummary: club.economySummary,
     foundedAt: club.createdAt.toISOString(),
     homeKitId: club.homeKitId,
+    homeKitUrl: assets.homeKit?.url ?? null,
     id: club.id,
     kind: club.kind,
     name: club.name,

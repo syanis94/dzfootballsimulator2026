@@ -675,7 +675,7 @@ function getNotificationResponseChoices(item: ManagerInboxItem): InboxResponseCh
       return [{ action: 'ARCHIVE', label: 'Aller a la conference', navigate: true }];
     case 'FRIENDLY':
     case 'SOCIAL':
-      return [{ action: 'ARCHIVE', label: 'Repondre' }];
+      return [{ action: 'ARCHIVE', label: 'Voir' }];
     case 'NEWS':
       return [{ action: 'ARCHIVE', label: 'Classer' }];
     case 'DISCIPLINE':

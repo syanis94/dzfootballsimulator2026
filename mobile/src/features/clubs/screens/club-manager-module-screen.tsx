@@ -1,31 +1,59 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
   BarChart3,
   BriefcaseBusiness,
   CalendarDays,
   CheckCircle2,
+  Clock3,
   CircleDollarSign,
+  Calculator,
+  ChevronDown,
   Handshake,
+  FileSignature,
+  Footprints,
   Mail,
   Medal,
+  Minus,
+  Plus,
+  Save,
   Send,
   ShieldCheck,
+  Shirt,
+  Smile,
   Sparkles,
+  Search,
+  SlidersHorizontal,
   Target,
+  Ticket,
+  TrendingUp,
   Trophy,
+  UserPlus,
   UsersRound,
+  WalletCards,
+  Wrench,
   X,
+  Zap,
 } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ImageBackground, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Image, ImageBackground, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ClubAssetImage } from '@/features/clubs/components/club-asset-image';
 import { getMyClub, type Club } from '@/features/clubs/api/clubs-api';
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
 import { getMyClubFacilities, type FacilitiesOffice } from '@/features/facilities/api/facilities-api';
-import { getMyClubFinance, type FinanceOffice } from '@/features/finances/api/finances-api';
+import {
+  chooseFinanceSponsor,
+  getMyClubFinance,
+  updateFinanceMatchBonuses,
+  updateFinanceTicketSettings,
+  type FinanceMatchBonuses,
+  type FinanceOffice,
+  type FinanceSponsorOffer,
+  type FinanceTicketSettings,
+} from '@/features/finances/api/finances-api';
 import {
   emptyManagerInbox,
   getManagerInbox,
@@ -37,11 +65,61 @@ import {
   type ManagerInboxResponseAction,
 } from '@/features/notifications/manager-inbox-api';
 import { getMySquad, type MySquad, type SquadPlayer } from '@/features/squad/api/squad-api';
+import { getMyClubTrophies, type TrophyItem, type TrophyOffice } from '@/features/trophies/api/trophies-api';
+import {
+  createTransferNegotiation,
+  getTransferMarket,
+  listTransferNegotiations,
+  respondTransferNegotiationAsSeller,
+  sendTransferNegotiationOffer,
+  type TransferMarketOffice,
+  type TransferMarketPlayer,
+  type TransferMarketSourceFilter,
+  type TransferNegotiationRole,
+  type TransferNegotiationTerms,
+  type TransferNegotiationView,
+  type TransferPlayerPosition,
+} from '@/features/transfers/api/transfers-api';
 import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 import { GAME_TAB_BAR_RESERVED_SPACE } from '@/shared/navigation/tab-bar-metrics';
 
 const backgroundImage = require('../../../../assets/backgroundnologo.png');
+const sponsorLogoSources = {
+  CIVITAF: require('../../../../assets/sponsors/civitaf.png'),
+  MOBILIZ: require('../../../../assets/sponsors/mobiliz.png'),
+  SONATRAK: require('../../../../assets/sponsors/sontrak.png'),
+} as const;
+const trophyImageSources: Record<string, number> = {
+  'champion-national-1': require('../../../../assets/trophies/champion-national-1.png'),
+  'champion-national-2': require('../../../../assets/trophies/champion-national-2.png'),
+  'champion-national-3': require('../../../../assets/trophies/champion-national-3.png'),
+  'champion-regional': require('../../../../assets/trophies/champion-regional.png'),
+  'champion-sector': require('../../../../assets/trophies/champion-sector.png'),
+  'champion-wilaya': require('../../../../assets/trophies/champion-wilaya.png'),
+  'cup-algeria': require('../../../../assets/trophies/cup-algeria.png'),
+  'cup-centre': require('../../../../assets/trophies/cup-centre.png'),
+  'cup-east': require('../../../../assets/trophies/cup-east.png'),
+  'cup-regional': require('../../../../assets/trophies/cup-regional.png'),
+  'cup-south': require('../../../../assets/trophies/cup-south.png'),
+  'cup-west': require('../../../../assets/trophies/cup-west.png'),
+  'cup-wilaya': require('../../../../assets/trophies/cup-wilaya.png'),
+};
+const fallbackTrophyCatalog: TrophyItem[] = [
+  { assetKey: 'champion-wilaya', category: 'CHAMPIONSHIP', count: 0, label: 'Champion Wilaya', order: 10, type: 'CHAMPION_WILAYA' },
+  { assetKey: 'champion-sector', category: 'CHAMPIONSHIP', count: 0, label: 'Champion Secteur', order: 20, type: 'CHAMPION_SECTOR' },
+  { assetKey: 'champion-regional', category: 'CHAMPIONSHIP', count: 0, label: 'Champion Régional', order: 30, type: 'CHAMPION_REGIONAL' },
+  { assetKey: 'champion-national-3', category: 'CHAMPIONSHIP', count: 0, label: 'Champion Nationale 3', order: 40, type: 'CHAMPION_NATIONAL_3' },
+  { assetKey: 'champion-national-2', category: 'CHAMPIONSHIP', count: 0, label: 'Champion Nationale 2', order: 50, type: 'CHAMPION_NATIONAL_2' },
+  { assetKey: 'champion-national-1', category: 'CHAMPIONSHIP', count: 0, label: 'Champion Nationale 1', order: 60, type: 'CHAMPION_NATIONAL_1' },
+  { assetKey: 'cup-wilaya', category: 'CUP', count: 0, label: 'Coupe Wilaya', order: 110, type: 'CUP_WILAYA' },
+  { assetKey: 'cup-regional', category: 'CUP', count: 0, label: 'Coupe Régionale', order: 120, type: 'CUP_REGIONAL' },
+  { assetKey: 'cup-centre', category: 'CUP', count: 0, label: 'Coupe Centre', order: 130, type: 'CUP_CENTRE' },
+  { assetKey: 'cup-east', category: 'CUP', count: 0, label: 'Coupe Est', order: 140, type: 'CUP_EAST' },
+  { assetKey: 'cup-west', category: 'CUP', count: 0, label: 'Coupe Ouest', order: 150, type: 'CUP_WEST' },
+  { assetKey: 'cup-south', category: 'CUP', count: 0, label: 'Coupe Sud', order: 160, type: 'CUP_SOUTH' },
+  { assetKey: 'cup-algeria', category: 'CUP', count: 0, label: "Coupe d'Algérie", order: 170, type: 'CUP_ALGERIA' },
+];
 
 type ManagerModuleKind = 'achievements' | 'contracts' | 'finance' | 'mail' | 'statistics' | 'transfers' | 'trophies';
 type ModuleIcon = typeof Mail;
@@ -82,6 +160,8 @@ type ModuleData = {
   inbox: ManagerInbox | null;
   season: MySeason | null;
   squad: MySquad | null;
+  transferMarket: TransferMarketOffice | null;
+  trophies: TrophyOffice | null;
 };
 
 const moduleConfigs: Record<ManagerModuleKind, ModuleConfig> = {
@@ -95,11 +175,11 @@ const moduleConfigs: Record<ManagerModuleKind, ModuleConfig> = {
   },
   contracts: {
     accent: '#FF9F6E',
-    description: 'Salaires, prolongations, clauses, primes et priorités de renouvellement.',
-    eyebrow: 'Contrats',
+    description: 'Offres envoyées, offres reçues, renouvellements et historique des dossiers.',
+    eyebrow: 'Négociations',
     icon: Handshake,
     kind: 'contracts',
-    title: 'Négociation contrat',
+    title: 'Négociations',
   },
   finance: {
     accent: '#99E600',
@@ -174,6 +254,7 @@ export function ClubManagerStatisticsScreen() {
 function ManagerModuleScreen({ kind }: { kind: ManagerModuleKind }) {
   const scale = useGameScale();
   const queryClient = useQueryClient();
+  const params = useLocalSearchParams<{ playerId?: string }>();
   const markingInboxReadRef = useRef(false);
   const [selectedMail, setSelectedMail] = useState<ManagerInboxItem | null>(null);
   const [respondingMailId, setRespondingMailId] = useState<string | null>(null);
@@ -186,6 +267,24 @@ function ManagerModuleScreen({ kind }: { kind: ManagerModuleKind }) {
     enabled: needsFinance(kind),
     queryFn: getMyClubFinance,
     queryKey: ['my-club-finance'],
+  });
+  const chooseSponsorMutation = useMutation({
+    mutationFn: chooseFinanceSponsor,
+    onSuccess: (response) => {
+      queryClient.setQueryData(['my-club-finance'], response);
+    },
+  });
+  const updateTicketsMutation = useMutation({
+    mutationFn: updateFinanceTicketSettings,
+    onSuccess: (response) => {
+      queryClient.setQueryData(['my-club-finance'], response);
+    },
+  });
+  const updateBonusesMutation = useMutation({
+    mutationFn: updateFinanceMatchBonuses,
+    onSuccess: (response) => {
+      queryClient.setQueryData(['my-club-finance'], response);
+    },
   });
   const squadQuery = useQuery({
     enabled: needsSquad(kind),
@@ -201,6 +300,16 @@ function ManagerModuleScreen({ kind }: { kind: ManagerModuleKind }) {
     enabled: needsFacilities(kind),
     queryFn: getMyClubFacilities,
     queryKey: ['my-club-facilities'],
+  });
+  const trophiesQuery = useQuery({
+    enabled: needsTrophies(kind),
+    queryFn: getMyClubTrophies,
+    queryKey: ['my-club-trophies'],
+  });
+  const transferMarketQuery = useQuery({
+    enabled: kind === 'transfers',
+    queryFn: getTransferMarket,
+    queryKey: ['transfer-market'],
   });
   const inboxQuery = useQuery({
     enabled: kind === 'mail',
@@ -245,6 +354,8 @@ function ManagerModuleScreen({ kind }: { kind: ManagerModuleKind }) {
     inbox: inboxQuery.data?.inbox ?? null,
     season: seasonQuery.data ?? null,
     squad: squadQuery.data ?? null,
+    transferMarket: transferMarketQuery.data?.transferMarket ?? null,
+    trophies: trophiesQuery.data?.trophies ?? null,
   });
   const handleRespondToMail = (messageId: string, action: ManagerInboxResponseAction) => {
     setRespondingMailId(messageId);
@@ -265,13 +376,17 @@ function ManagerModuleScreen({ kind }: { kind: ManagerModuleKind }) {
     setSelectedMail(null);
     if (item.category === 'PRESS') {
       router.push('/(tabs)/match');
+    } else if (isTransferNegotiationInboxItem(item)) {
+      router.push('/club/manager-office/transfers');
+    } else if (isFinanceInboxItem(item)) {
+      router.push('/club/manager-office/finance');
     }
   };
 
   return (
     <ImageBackground resizeMode="cover" source={backgroundImage} style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={[]} style={[styles.screen, { paddingBottom: GAME_TAB_BAR_RESERVED_SPACE }]}>
+      <SafeAreaView edges={['top','left','right']} style={[styles.screen, { paddingBottom: GAME_TAB_BAR_RESERVED_SPACE }]}>
         <View style={[styles.content, { gap: scale.s(8), paddingHorizontal: scale.sx(34), paddingTop: scale.sy(8) }]}>
           <ManagerHeader config={config} scale={scale} />
 
@@ -297,28 +412,92 @@ function ManagerModuleScreen({ kind }: { kind: ManagerModuleKind }) {
             </View>
           </View>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            style={styles.scroll}
-            contentContainerStyle={[styles.scrollContent, { gap: scale.s(8), paddingBottom: scale.s(10) }]}>
-            <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
-              {content.metrics.map((metric) => (
-                <MetricCard key={metric.label} accent={config.accent} metric={metric} scale={scale} />
-              ))}
-            </View>
+          {kind === 'finance' ? (
+            <FinanceDashboard
+              accent={config.accent}
+              club={clubQuery.data?.club ?? null}
+              finance={financeQuery.data?.finance ?? null}
+              facilities={facilitiesQuery.data?.facilities ?? null}
+              onChooseSponsor={(sponsorId) => chooseSponsorMutation.mutate(sponsorId)}
+              onSaveBonuses={(draft) => updateBonusesMutation.mutate(draft)}
+              onSaveTickets={(draft) => updateTicketsMutation.mutate(draft)}
+              pendingBonusSave={updateBonusesMutation.isPending}
+              pendingSponsorId={chooseSponsorMutation.isPending ? chooseSponsorMutation.variables ?? null : null}
+              pendingTicketSave={updateTicketsMutation.isPending}
+              scale={scale}
+              sponsorError={chooseSponsorMutation.error instanceof Error ? chooseSponsorMutation.error.message : null}
+            />
+          ) : kind === 'achievements' ? (
+            <AchievementsDashboard
+              accent={config.accent}
+              club={clubQuery.data?.club ?? null}
+              facilities={facilitiesQuery.data?.facilities ?? null}
+              finance={financeQuery.data?.finance ?? null}
+              scale={scale}
+              season={seasonQuery.data ?? null}
+              squad={squadQuery.data ?? null}
+              trophies={trophiesQuery.data?.trophies ?? null}
+            />
+          ) : kind === 'trophies' ? (
+            <TrophiesDashboard
+              accent={config.accent}
+              club={clubQuery.data?.club ?? null}
+              scale={scale}
+              trophies={trophiesQuery.data?.trophies ?? null}
+            />
+          ) : kind === 'statistics' ? (
+            <StatisticsDashboard
+              accent={config.accent}
+              club={clubQuery.data?.club ?? null}
+              facilities={facilitiesQuery.data?.facilities ?? null}
+              finance={financeQuery.data?.finance ?? null}
+              scale={scale}
+              season={seasonQuery.data ?? null}
+              squad={squadQuery.data ?? null}
+            />
+          ) : kind === 'contracts' ? (
+            <ContractNegotiationDashboard
+              accent={config.accent}
+              club={clubQuery.data?.club ?? null}
+              finance={financeQuery.data?.finance ?? null}
+              requestedPlayerId={typeof params.playerId === 'string' ? params.playerId : null}
+              scale={scale}
+              season={seasonQuery.data ?? null}
+              squad={squadQuery.data ?? null}
+            />
+          ) : kind === 'transfers' ? (
+            <TransferMarketDashboard
+              accent={config.accent}
+              club={clubQuery.data?.club ?? null}
+              finance={financeQuery.data?.finance ?? null}
+              scale={scale}
+              squad={squadQuery.data ?? null}
+              transferMarket={transferMarketQuery.data?.transferMarket ?? null}
+            />
+          ) : (
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={styles.scroll}
+              contentContainerStyle={[styles.scrollContent, { gap: scale.s(8), paddingBottom: scale.s(10) }]}>
+              <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
+                {content.metrics.map((metric) => (
+                  <MetricCard key={metric.label} accent={config.accent} metric={metric} scale={scale} />
+                ))}
+              </View>
 
-            <View style={[styles.sectionGrid, { gap: scale.s(8) }]}>
-              {content.sections.map((section) => (
-                <DetailSectionCard
-                  accent={config.accent}
-                  key={section.title}
-                  onMailOpen={kind === 'mail' ? setSelectedMail : undefined}
-                  scale={scale}
-                  section={section}
-                />
-              ))}
-            </View>
-          </ScrollView>
+              <View style={[styles.sectionGrid, { gap: scale.s(8) }]}>
+                {content.sections.map((section) => (
+                  <DetailSectionCard
+                    accent={config.accent}
+                    key={section.title}
+                    onMailOpen={kind === 'mail' ? setSelectedMail : undefined}
+                    scale={scale}
+                    section={section}
+                  />
+                ))}
+              </View>
+            </ScrollView>
+          )}
           {kind === 'mail' ? (
             <InboxMessageModal
               item={selectedMail}
@@ -446,6 +625,2373 @@ function DetailSectionCard({
   );
 }
 
+type AchievementStatus = 'IN_PROGRESS' | 'LOCKED' | 'TRACKING' | 'UNLOCKED';
+type AchievementCategory = {
+  icon: ModuleIcon;
+  id: string;
+  items: AchievementItem[];
+  title: string;
+};
+type AchievementItem = {
+  description: string;
+  id: string;
+  progress: number;
+  progressLabel: string;
+  status: AchievementStatus;
+  target: number;
+  title: string;
+};
+
+function AchievementsDashboard({
+  accent,
+  club,
+  facilities,
+  finance,
+  scale,
+  season,
+  squad,
+  trophies,
+}: {
+  accent: string;
+  club: Club | null;
+  facilities: FacilitiesOffice | null;
+  finance: FinanceOffice | null;
+  scale: GameScale;
+  season: MySeason | null;
+  squad: MySquad | null;
+  trophies: TrophyOffice | null;
+}) {
+  const categories = buildAchievementCatalog({
+    club,
+    facilities,
+    finance,
+    inbox: null,
+    season,
+    squad,
+    transferMarket: null,
+    trophies,
+  });
+  const items = categories.flatMap((category) => category.items);
+  const unlocked = items.filter((item) => item.status === 'UNLOCKED').length;
+  const inProgress = items.filter((item) => item.status === 'IN_PROGRESS').length;
+
+  return (
+    <ScrollView
+      contentContainerStyle={[styles.achievementScrollContent, { gap: scale.s(8), paddingBottom: scale.s(12) }]}
+      showsVerticalScrollIndicator={false}
+      style={styles.scroll}
+      testID="achievements-dashboard">
+      <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
+        <MetricCard accent={accent} metric={{ detail: 'jalons validés', label: 'Débloquées', value: String(unlocked) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: 'objectifs proches', label: 'En cours', value: String(inProgress) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: 'catalogue manager', label: 'Total', value: String(items.length) }} scale={scale} />
+      </View>
+
+      <View style={[styles.achievementCategoryGrid, { gap: scale.s(8) }]}>
+        {categories.map((category) => (
+          <AchievementCategoryCard accent={accent} category={category} key={category.id} scale={scale} />
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+function AchievementCategoryCard({
+  accent,
+  category,
+  scale,
+}: {
+  accent: string;
+  category: AchievementCategory;
+  scale: GameScale;
+}) {
+  const Icon = category.icon;
+  const unlocked = category.items.filter((item) => item.status === 'UNLOCKED').length;
+
+  return (
+    <View style={[styles.achievementCategoryCard, { minHeight: scale.s(148), padding: scale.s(8) }]}>
+      <View style={styles.achievementCategoryHeader}>
+        <View style={[styles.achievementCategoryIcon, { borderColor: accent, height: scale.s(28), width: scale.s(28) }]}>
+          <Icon color={accent} size={scale.s(15)} strokeWidth={2.7} />
+        </View>
+        <View style={styles.achievementCategoryTitleBlock}>
+          <AppText numberOfLines={1} style={[styles.sectionTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            {category.title}
+          </AppText>
+          <AppText numberOfLines={1} style={[styles.achievementCategoryMeta, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+            {unlocked}/{category.items.length} débloquées
+          </AppText>
+        </View>
+      </View>
+
+      <View style={[styles.achievementItemList, { gap: scale.s(6) }]}>
+        {category.items.map((item) => (
+          <AchievementRow accent={accent} item={item} key={item.id} scale={scale} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function AchievementRow({ accent, item, scale }: { accent: string; item: AchievementItem; scale: GameScale }) {
+  const tone = getAchievementStatusTone(item.status, accent);
+  const progressRatio = item.status === 'TRACKING' ? 0 : Math.min(1, Math.max(0, item.progress / Math.max(1, item.target)));
+
+  return (
+    <View
+      style={[
+        styles.achievementRow,
+        item.status === 'UNLOCKED' && { borderColor: accent },
+        { minHeight: scale.s(50), padding: scale.s(7) },
+      ]}>
+      <View style={styles.achievementRowTop}>
+        <View style={styles.achievementText}>
+          <AppText numberOfLines={1} style={[styles.achievementTitle, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+            {item.title}
+          </AppText>
+          <AppText numberOfLines={1} style={[styles.achievementDescription, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+            {item.description}
+          </AppText>
+        </View>
+        <AppText numberOfLines={1} style={[styles.achievementStatus, { color: tone, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          {getAchievementStatusLabel(item.status)}
+        </AppText>
+      </View>
+      <View style={styles.achievementProgressRow}>
+        <View style={styles.achievementProgressTrack}>
+          <View style={[styles.achievementProgressFill, { backgroundColor: tone, width: `${Math.round(progressRatio * 100)}%` }]} />
+        </View>
+        <AppText numberOfLines={1} style={[styles.achievementProgressText, { color: tone, fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+          {item.progressLabel}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
+function TrophiesDashboard({
+  accent,
+  club,
+  scale,
+  trophies,
+}: {
+  accent: string;
+  club: Club | null;
+  scale: GameScale;
+  trophies: TrophyOffice | null;
+}) {
+  const office = trophies ?? buildFallbackTrophyOffice(club);
+  const trophyItems = filterTrophyItemsForClubZone(office.trophies, {
+    regionName: office.club.regionName,
+    sector: office.club.sector,
+    wilayaName: office.club.wilayaName ?? club?.wilaya ?? null,
+  });
+  const championships = trophyItems
+    .filter((item) => item.category === 'CHAMPIONSHIP')
+    .sort((left, right) => left.order - right.order);
+  const cups = trophyItems
+    .filter((item) => item.category === 'CUP')
+    .sort((left, right) => left.order - right.order);
+
+  return (
+    <ScrollView
+      contentContainerStyle={[styles.trophyScrollContent, { gap: scale.s(8), paddingBottom: scale.s(12) }]}
+      showsVerticalScrollIndicator={false}
+      style={styles.scroll}
+      testID="trophies-dashboard">
+      <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
+        <MetricCard accent={accent} metric={{ detail: 'palmarès complet', label: 'Titres', value: String(office.totals.all) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: 'championnats gagnés', label: 'Championnats', value: String(office.totals.championships) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: 'coupes gagnées', label: 'Coupes', value: String(office.totals.cups) }} scale={scale} />
+      </View>
+
+      <TrophyShelf accent={accent} items={championships} scale={scale} title="Palmarès championnat" />
+      <TrophyShelf accent={accent} items={cups} scale={scale} title="Palmarès coupes" />
+
+      <View style={[styles.sectionCard, { minHeight: scale.s(88), padding: scale.s(8) }]}>
+        <View style={styles.sectionHeader}>
+          <View style={[styles.sectionMark, { backgroundColor: accent }]} />
+          <AppText numberOfLines={1} style={[styles.sectionTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            Historique récent
+          </AppText>
+        </View>
+        <View style={[styles.rowList, { gap: scale.s(5) }]}>
+          {office.recent.length > 0 ? (
+            office.recent.map((item) => (
+              <View key={item.id} style={styles.detailRow}>
+                <View style={styles.detailText}>
+                  <AppText numberOfLines={1} style={[styles.detailLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                    {item.title}
+                  </AppText>
+                  <AppText numberOfLines={1} style={[styles.detailSub, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                    {item.detail}
+                  </AppText>
+                </View>
+                <AppText numberOfLines={1} style={[styles.detailValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                  {formatShortDate(item.wonAt)}
+                </AppText>
+              </View>
+            ))
+          ) : (
+            <View style={styles.detailRow}>
+              <View style={styles.detailText}>
+                <AppText numberOfLines={1} style={[styles.detailLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                  Aucun titre gagné
+                </AppText>
+                <AppText numberOfLines={1} style={[styles.detailSub, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                  Le palmarès commencera au premier trophée.
+                </AppText>
+              </View>
+              <AppText numberOfLines={1} style={[styles.detailValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                0
+              </AppText>
+            </View>
+          )}
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+function TrophyShelf({
+  accent,
+  items,
+  scale,
+  title,
+}: {
+  accent: string;
+  items: TrophyItem[];
+  scale: GameScale;
+  title: string;
+}) {
+  return (
+    <View style={[styles.sectionCard, { minHeight: scale.s(124), padding: scale.s(8) }]}>
+      <View style={styles.sectionHeader}>
+        <View style={[styles.sectionMark, { backgroundColor: accent }]} />
+        <AppText numberOfLines={1} style={[styles.sectionTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+          {title}
+        </AppText>
+      </View>
+      <View style={[styles.trophyGrid, { gap: scale.s(7) }]}>
+        {items.map((item) => (
+          <TrophyTile accent={accent} item={item} key={item.type} scale={scale} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function TrophyTile({ accent, item, scale }: { accent: string; item: TrophyItem; scale: GameScale }) {
+  const imageSource = trophyImageSources[item.assetKey] ?? trophyImageSources['champion-wilaya'];
+
+  return (
+    <View
+      testID={`trophy-tile-${item.type.toLowerCase()}`}
+      style={[
+        styles.trophyTile,
+        item.count > 0 && { borderColor: accent },
+        { minHeight: scale.s(78), padding: scale.s(7) },
+      ]}>
+      <View style={[styles.trophyIconFrame, { height: scale.s(42), width: scale.s(42) }]}>
+        <Image accessibilityLabel={`Trophée ${item.label}`} resizeMode="contain" source={imageSource} style={styles.trophyIconImage} />
+      </View>
+      <View style={styles.trophyTileText}>
+        <AppText numberOfLines={2} style={[styles.trophyTileLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          {item.label}
+        </AppText>
+        <AppText style={[styles.trophyTileCount, { color: item.count > 0 ? accent : '#AFC0D0', fontSize: scale.fs(12), lineHeight: scale.fs(14) }]}>
+          x{item.count}
+        </AppText>
+      </View>
+    </View>
+  );
+}
+
+function StatisticsDashboard({
+  accent,
+  club,
+  facilities,
+  finance,
+  scale,
+  season,
+  squad,
+}: {
+  accent: string;
+  club: Club | null;
+  facilities: FacilitiesOffice | null;
+  finance: FinanceOffice | null;
+  scale: GameScale;
+  season: MySeason | null;
+  squad: MySquad | null;
+}) {
+  const statistics = buildStatisticsDashboardData({
+    club,
+    facilities,
+    finance,
+    inbox: null,
+    season,
+    squad,
+    transferMarket: null,
+    trophies: null,
+  });
+
+  return (
+    <ScrollView
+      contentContainerStyle={[styles.scrollContent, { gap: scale.s(8), paddingBottom: scale.s(12) }]}
+      showsVerticalScrollIndicator={false}
+      style={styles.scroll}
+      testID="statistics-dashboard">
+      <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
+        <MetricCard accent={accent} metric={{ detail: 'toutes compétitions', label: 'Matchs joués', value: String(statistics.total.played) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: 'victoires-nuls-défaites', label: 'Bilan', value: formatRecord(statistics.total) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: 'marqués / encaissés', label: 'Buts', value: `${statistics.total.goalsFor}/${statistics.total.goalsAgainst}` }} scale={scale} />
+      </View>
+
+      <View style={[styles.sectionGrid, { gap: scale.s(8) }]}>
+        {statistics.sections.map((section) => (
+          <DetailSectionCard accent={accent} key={section.title} scale={scale} section={section} />
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+function ContractNegotiationDashboard({
+  accent,
+  club,
+  finance,
+  requestedPlayerId,
+  scale,
+  season,
+  squad,
+}: {
+  accent: string;
+  club: Club | null;
+  finance: FinanceOffice | null;
+  requestedPlayerId: string | null;
+  scale: GameScale;
+  season: MySeason | null;
+  squad: MySquad | null;
+}) {
+  const queryClient = useQueryClient();
+  const players = (squad?.players ?? []).filter((player) => player.contract);
+  const renewalPlayers = players
+    .filter((player) => isContractInOneSeasonWindow(player.contract?.expiresAt ?? null, season))
+    .slice()
+    .sort((left, right) => new Date(left.contract!.expiresAt).getTime() - new Date(right.contract!.expiresAt).getTime());
+  const salaryTotal = finance?.accounting.seasonSalaryDueMinor ?? players.reduce((total, player) => total + (player.contract?.salaryMinor ?? 0), 0);
+  const [selectedPlayer, setSelectedPlayer] = useState<SquadPlayer | null>(null);
+  const [selectedNegotiation, setSelectedNegotiation] = useState<TransferNegotiationView | null>(null);
+  const [dismissedRequestedPlayerId, setDismissedRequestedPlayerId] = useState<string | null>(null);
+  const [negotiationError, setNegotiationError] = useState<string | null>(null);
+  const negotiationsQuery = useQuery({
+    queryFn: listTransferNegotiations,
+    queryKey: ['transfer-negotiations'],
+  });
+  const createNegotiationMutation = useMutation({
+    mutationFn: createTransferNegotiation,
+    onError: (error) => setNegotiationError(error instanceof Error ? error.message : 'Impossible de lancer la négociation.'),
+    onSuccess(response) {
+      setNegotiationError(null);
+      setSelectedPlayer(null);
+      setSelectedNegotiation(response.negotiation);
+      const renewalApplied = isAcceptedContractRenewal(response.negotiation);
+      if (renewalApplied) {
+        queryClient.setQueryData(['my-squad'], (current: MySquad | undefined) => applyAcceptedRenewalToSquad(current, response.negotiation));
+      }
+      queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
+        negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['my-squad'], refetchType: renewalApplied ? 'inactive' : 'active' });
+    },
+  });
+  const sendOfferMutation = useMutation({
+    mutationFn: sendTransferNegotiationOffer,
+    onError: (error) => setNegotiationError(error instanceof Error ? error.message : 'Impossible d’envoyer l’offre.'),
+    onSuccess(response) {
+      setNegotiationError(null);
+      setSelectedNegotiation(response.negotiation);
+      const renewalApplied = isAcceptedContractRenewal(response.negotiation);
+      if (renewalApplied) {
+        queryClient.setQueryData(['my-squad'], (current: MySquad | undefined) => applyAcceptedRenewalToSquad(current, response.negotiation));
+      }
+      queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
+        negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['my-squad'], refetchType: renewalApplied ? 'inactive' : 'active' });
+    },
+  });
+  const sellerResponseMutation = useMutation({
+    mutationFn: respondTransferNegotiationAsSeller,
+    onError: (error) => setNegotiationError(error instanceof Error ? error.message : 'Impossible de répondre à cette offre.'),
+    onSuccess(response) {
+      setNegotiationError(null);
+      setSelectedNegotiation(response.negotiation);
+      queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
+        negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['manager-inbox'] });
+      void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
+    },
+  });
+  const negotiations = negotiationsQuery.data?.negotiations ?? [];
+  const activeNegotiationCount = negotiations.filter((item) => !isTerminalNegotiationStatus(item.negotiation.status)).length;
+  const historyNegotiationCount = negotiations.filter((item) => isTerminalNegotiationStatus(item.negotiation.status)).length;
+
+  useEffect(() => {
+    if (!requestedPlayerId) {
+      setDismissedRequestedPlayerId(null);
+    }
+  }, [requestedPlayerId]);
+
+  useEffect(() => {
+    if (!requestedPlayerId || dismissedRequestedPlayerId === requestedPlayerId || selectedPlayer || selectedNegotiation) {
+      return;
+    }
+    const player = renewalPlayers.find((item) => item.id === requestedPlayerId) ?? players.find((item) => item.id === requestedPlayerId);
+    if (player) {
+      setSelectedPlayer(player);
+    }
+  }, [dismissedRequestedPlayerId, players, renewalPlayers, requestedPlayerId, selectedNegotiation, selectedPlayer]);
+
+  return (
+    <ScrollView
+      contentContainerStyle={[styles.scrollContent, { gap: scale.s(8), paddingBottom: scale.s(12) }]}
+      showsVerticalScrollIndicator={false}
+      style={styles.scroll}
+      testID="contract-negotiation-dashboard">
+      <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
+        <MetricCard accent={accent} metric={{ detail: 'saison en cours', label: 'Masse salariale', value: formatCompactMoney(salaryTotal) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: '1 saison ou moins', label: 'À renouveler', value: String(renewalPlayers.length) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: `${historyNegotiationCount} dossier(s) terminés`, label: 'En cours', value: String(activeNegotiationCount) }} scale={scale} />
+      </View>
+
+      <TransferNegotiationsPanel
+        accent={accent}
+        myClubId={club?.id ?? 'club'}
+        negotiations={negotiations}
+        onOpen={(negotiation) => {
+          setDismissedRequestedPlayerId(null);
+          setSelectedPlayer(null);
+          setSelectedNegotiation(negotiation);
+        }}
+        scale={scale}
+      />
+
+      <View style={[styles.sectionCard, { minHeight: scale.s(120), padding: scale.s(8) }]}>
+        <View style={styles.sectionHeader}>
+          <View style={[styles.sectionMark, { backgroundColor: accent }]} />
+          <AppText numberOfLines={1} style={[styles.sectionTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            Contrats à 1 saison
+          </AppText>
+        </View>
+        <View style={[styles.transferNegotiationList, { gap: scale.s(6) }]}>
+          {renewalPlayers.length ? (
+            renewalPlayers.map((player) => (
+              <Pressable
+                accessibilityLabel={`Renouveler ${player.displayName}`}
+                accessibilityRole="button"
+                key={player.id}
+                onPress={() => {
+                  setDismissedRequestedPlayerId(null);
+                  setSelectedNegotiation(null);
+                  setSelectedPlayer(player);
+                }}
+                style={({ pressed }) => [
+                  styles.transferNegotiationRow,
+                  { minHeight: scale.s(44), padding: scale.s(7) },
+                  pressed && styles.pressedSoft,
+                ]}>
+                <View style={styles.transferNegotiationText}>
+                  <AppText numberOfLines={1} style={[styles.detailLabel, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                    {player.displayName}
+                  </AppText>
+                  <AppText numberOfLines={1} style={[styles.detailSub, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                    {formatPosition(player.position)} - fin {formatShortDate(player.contract!.expiresAt)} - {formatContractSeasonWindow(player.contract!.expiresAt, season)}
+                  </AppText>
+                </View>
+                <View style={[styles.transferNegotiationStatus, { borderColor: accent }]}>
+                  <AppText style={[styles.detailValue, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                    {formatCompactMoney(player.contract!.salaryMinor)}
+                  </AppText>
+                </View>
+              </Pressable>
+            ))
+          ) : (
+            <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+              Aucun contrat à une saison ou moins.
+            </AppText>
+          )}
+        </View>
+      </View>
+
+      <TransferNegotiationsPanel
+        accent={accent}
+        myClubId={club?.id ?? 'club'}
+        negotiations={negotiations}
+        mode="history"
+        onOpen={(negotiation) => {
+          setDismissedRequestedPlayerId(null);
+          setSelectedPlayer(null);
+          setSelectedNegotiation(negotiation);
+        }}
+        scale={scale}
+        title="Historique"
+      />
+
+      <TransferNegotiationModal
+        accent={accent}
+        error={negotiationError}
+        myClubId={club?.id ?? 'club'}
+        negotiation={selectedNegotiation}
+        onBuyerOffer={(negotiationId, terms) => sendOfferMutation.mutate({ negotiationId, terms })}
+        onClose={() => {
+          setNegotiationError(null);
+          if (requestedPlayerId) {
+            setDismissedRequestedPlayerId(requestedPlayerId);
+          }
+          setSelectedNegotiation(null);
+          setSelectedPlayer(null);
+        }}
+        onCreate={(playerId, terms) => createNegotiationMutation.mutate({ playerId, terms })}
+        onSellerResponse={(negotiationId, decision, terms) => sellerResponseMutation.mutate({ decision, negotiationId, terms })}
+        pending={createNegotiationMutation.isPending || sendOfferMutation.isPending || sellerResponseMutation.isPending}
+        player={selectedPlayer ? squadPlayerToNegotiationPlayer(selectedPlayer) : null}
+        scale={scale}
+        squadPlayers={squad?.players ?? []}
+      />
+    </ScrollView>
+  );
+}
+
+function TransferMarketDashboard({
+  accent,
+  club,
+  finance,
+  scale,
+  squad,
+  transferMarket,
+}: {
+  accent: string;
+  club: Club | null;
+  finance: FinanceOffice | null;
+  scale: GameScale;
+  squad: MySquad | null;
+  transferMarket: TransferMarketOffice | null;
+}) {
+  const market = transferMarket ?? buildFallbackTransferMarketOffice(club, finance, squad);
+  const queryClient = useQueryClient();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<TransferMarketSourceFilter>('ALL');
+  const [positionFilter, setPositionFilter] = useState<TransferPlayerPosition | 'ALL'>('ALL');
+  const [minimumOverallText, setMinimumOverallText] = useState('');
+  const [minimumPotentialText, setMinimumPotentialText] = useState('');
+  const [maximumAgeText, setMaximumAgeText] = useState('');
+  const [maximumPriceText, setMaximumPriceText] = useState('');
+  const [page, setPage] = useState(1);
+  const [selectedPlayer, setSelectedPlayer] = useState<TransferMarketPlayer | null>(null);
+  const [negotiationPlayer, setNegotiationPlayer] = useState<TransferMarketPlayer | null>(null);
+  const [selectedNegotiation, setSelectedNegotiation] = useState<TransferNegotiationView | null>(null);
+  const [negotiationError, setNegotiationError] = useState<string | null>(null);
+  const negotiationsQuery = useQuery({
+    queryFn: listTransferNegotiations,
+    queryKey: ['transfer-negotiations'],
+  });
+  const createNegotiationMutation = useMutation({
+    mutationFn: createTransferNegotiation,
+    onError: (error) => setNegotiationError(error instanceof Error ? error.message : 'Impossible de lancer la négociation.'),
+    onSuccess: (response) => {
+      setNegotiationError(null);
+      setNegotiationPlayer(null);
+      setSelectedNegotiation(response.negotiation);
+      queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
+        negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['manager-inbox'] });
+    },
+  });
+  const sendOfferMutation = useMutation({
+    mutationFn: sendTransferNegotiationOffer,
+    onError: (error) => setNegotiationError(error instanceof Error ? error.message : 'Impossible d’envoyer cette offre.'),
+    onSuccess: (response) => {
+      setNegotiationError(null);
+      setSelectedNegotiation(response.negotiation);
+      queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
+        negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['manager-inbox'] });
+    },
+  });
+  const sellerResponseMutation = useMutation({
+    mutationFn: respondTransferNegotiationAsSeller,
+    onError: (error) => setNegotiationError(error instanceof Error ? error.message : 'Impossible de répondre à cette offre.'),
+    onSuccess: (response) => {
+      setNegotiationError(null);
+      setSelectedNegotiation(response.negotiation);
+      queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
+        negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['manager-inbox'] });
+    },
+  });
+  const pageSize = 6;
+  const minimumOverall = parsePositiveInteger(minimumOverallText) ?? 0;
+  const minimumPotential = parsePositiveInteger(minimumPotentialText) ?? 0;
+  const ageFilter = parsePositiveInteger(maximumAgeText);
+  const maximumPriceMinor = parseTransferPriceLimitMinor(maximumPriceText);
+  const visiblePlayers = market.players.filter((player) => {
+    if (sourceFilter !== 'ALL' && player.source !== sourceFilter) return false;
+    if (positionFilter !== 'ALL' && player.position !== positionFilter) return false;
+    if (player.overall < minimumOverall) return false;
+    if (player.potential < minimumPotential) return false;
+    if (ageFilter !== null && player.age !== ageFilter) return false;
+    if (maximumPriceMinor !== null && player.valueMinor > maximumPriceMinor) return false;
+    return true;
+  });
+  const totalPages = Math.max(1, Math.ceil(visiblePlayers.length / pageSize));
+  const activePage = Math.min(page, totalPages);
+  const paginatedPlayers = visiblePlayers.slice((activePage - 1) * pageSize, activePage * pageSize);
+  const sourceFilters = market.filters.sources.length
+    ? market.filters.sources
+    : (['ALL', 'FREE_AGENT', 'LISTED_BY_CLUB'] as TransferMarketSourceFilter[]);
+  const positionFilters: Array<TransferPlayerPosition | 'ALL'> = ['ALL', ...market.filters.positions];
+  const windowTitle = market.window.isOpen ? market.window.currentWindowLabel ?? 'Mercato ouvert' : 'Mercato fermé';
+  const windowDetail = market.window.isOpen
+    ? `Encore ${market.window.daysRemaining ?? 1} jour(s)`
+    : `${market.window.nextWindowLabel} le ${formatShortDate(market.window.nextWindowOpensAt)}`;
+  const negotiations = negotiationsQuery.data?.negotiations ?? [];
+  useEffect(() => {
+    setPage(1);
+  }, [maximumAgeText, maximumPriceText, minimumOverallText, minimumPotentialText, positionFilter, sourceFilter]);
+
+  return (
+    <>
+      <ScrollView
+        contentContainerStyle={[styles.transferScrollContent, { gap: scale.s(8), paddingBottom: scale.s(12) }]}
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+        testID="transfer-market-dashboard">
+      <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
+        <MetricCard accent={accent} metric={{ detail: windowDetail, label: 'Mercato', value: windowTitle }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: 'budget conseillé', label: 'Enveloppe sûre', value: formatCompactMoney(market.summary.safeTransferBudgetMinor) }} scale={scale} />
+        <MetricCard accent={accent} metric={{ detail: 'cibles disponibles', label: 'Joueurs', value: String(market.summary.availablePlayers) }} scale={scale} />
+      </View>
+
+      <TransferNegotiationsPanel
+        accent={accent}
+        myClubId={market.club.id}
+        negotiations={negotiations}
+        onOpen={(negotiation) => {
+          setNegotiationError(null);
+          setNegotiationPlayer(null);
+          setSelectedNegotiation(negotiation);
+        }}
+        scale={scale}
+      />
+
+      <TransferNegotiationsPanel
+        accent={accent}
+        mode="history"
+        myClubId={market.club.id}
+        negotiations={negotiations}
+        onOpen={(negotiation) => {
+          setNegotiationError(null);
+          setNegotiationPlayer(null);
+          setSelectedNegotiation(negotiation);
+        }}
+        scale={scale}
+        title="Historique récent"
+      />
+
+      <View style={[styles.transferFilterPanel, { padding: scale.s(8) }]}>
+        <View style={styles.transferFilterHeader}>
+          <View style={styles.financePanelTitleRow}>
+            <SlidersHorizontal color={accent} size={scale.s(14)} strokeWidth={2.8} />
+            <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+              Filtres
+            </AppText>
+          </View>
+          <Pressable
+            accessibilityLabel={filtersOpen ? 'Masquer filtres transfert' : 'Afficher filtres transfert'}
+            accessibilityRole="button"
+            onPress={() => setFiltersOpen((open) => !open)}
+            style={({ pressed }) => [
+              styles.transferResetButton,
+              { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(4) },
+              pressed && styles.pressedSoft,
+            ]}>
+            <AppText style={[styles.transferResetText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+              {filtersOpen ? 'Masquer' : 'Afficher'}
+            </AppText>
+          </Pressable>
+        </View>
+
+        {filtersOpen ? (
+          <View style={{ marginTop: scale.s(7), gap: scale.s(7) }}>
+            <View style={[styles.transferSelectRow, { gap: scale.s(7) }]}>
+              <TransferSelectButton
+                accessibilityLabel="Changer situation joueur transfert"
+                accent={accent}
+                label="Situation joueur"
+                onPress={() => setSourceFilter(nextTransferFilter(sourceFilters, sourceFilter))}
+                scale={scale}
+                value={formatTransferSourceFilter(sourceFilter)}
+              />
+              <TransferSelectButton
+                accessibilityLabel="Changer poste transfert"
+                accent={accent}
+                label="Poste"
+                onPress={() => setPositionFilter(nextTransferFilter(positionFilters, positionFilter))}
+                scale={scale}
+                value={positionFilter === 'ALL' ? 'Tous postes' : formatPosition(positionFilter)}
+              />
+            </View>
+            <View style={[styles.transferInputGrid, { gap: scale.s(7) }]}>
+              <TransferNumberFilterInput
+                label="GEN min"
+                onChangeText={setMinimumOverallText}
+                placeholder="GEN min"
+                scale={scale}
+                value={minimumOverallText}
+              />
+              <TransferNumberFilterInput
+                label="Âge"
+                onChangeText={setMaximumAgeText}
+                placeholder="Âge"
+                scale={scale}
+                value={maximumAgeText}
+              />
+              <TransferNumberFilterInput
+                label="Potentiel min"
+                onChangeText={setMinimumPotentialText}
+                placeholder="Pot. min"
+                scale={scale}
+                value={minimumPotentialText}
+              />
+              <TransferNumberFilterInput
+                label="Prix max (M)"
+                onChangeText={setMaximumPriceText}
+                placeholder="Prix max (M)"
+                scale={scale}
+                value={maximumPriceText}
+              />
+            </View>
+            <View style={styles.transferFilterFooter}>
+              <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                {visiblePlayers.length} joueur(s) affiché(s)
+              </AppText>
+              <Pressable
+                accessibilityLabel="Réinitialiser les filtres transfert"
+                accessibilityRole="button"
+                onPress={() => {
+                  setSourceFilter('ALL');
+                  setPositionFilter('ALL');
+                  setMinimumOverallText('');
+                  setMinimumPotentialText('');
+                  setMaximumAgeText('');
+                  setMaximumPriceText('');
+                }}
+                style={({ pressed }) => [
+                  styles.transferResetButton,
+                  { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(4) },
+                  pressed && styles.pressedSoft,
+                ]}>
+                <AppText style={[styles.transferResetText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                  Reset
+                </AppText>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10), marginTop: scale.s(6) }]}>
+            {formatTransferSourceFilter(sourceFilter)} - {positionFilter === 'ALL' ? 'Tous postes' : formatPosition(positionFilter)}
+          </AppText>
+        )}
+      </View>
+
+      <View style={[styles.transferListPanel, { padding: scale.s(8) }]}>
+        <View style={styles.transferPanelHeader}>
+          <View style={styles.financePanelTitleRow}>
+            <Search color={accent} size={scale.s(14)} strokeWidth={2.8} />
+            <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+              Marché des joueurs
+            </AppText>
+          </View>
+          <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+            {visiblePlayers.length} cible(s)
+          </AppText>
+        </View>
+        <View style={styles.transferListHeader}>
+          <AppText style={[styles.transferListHeaderText, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+            Joueur
+          </AppText>
+          <AppText style={[styles.transferListColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+            GEN
+          </AppText>
+          <AppText style={[styles.transferListColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+            POT
+          </AppText>
+          <AppText style={[styles.transferListWideColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+            Prix
+          </AppText>
+          <AppText style={[styles.transferListWideColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+            Salaire approx.
+          </AppText>
+          <AppText style={[styles.transferListWideColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+            Type
+          </AppText>
+        </View>
+        {visiblePlayers.length ? (
+          paginatedPlayers.map((player) => (
+            <TransferPlayerRow
+              accent={accent}
+              key={player.id}
+              onPress={() => setSelectedPlayer(player)}
+              player={player}
+              scale={scale}
+            />
+          ))
+        ) : (
+          <View style={[styles.transferEmptyState, { padding: scale.s(10) }]}>
+            <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+              Aucun joueur pour ces filtres
+            </AppText>
+            <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+              Relâche le poste, le GEN ou le potentiel pour élargir la liste.
+            </AppText>
+          </View>
+        )}
+        <View style={[styles.transferPaginationRow, { marginTop: scale.s(8) }]}>
+          <Pressable
+            accessibilityLabel="Page précédente transferts"
+            accessibilityRole="button"
+            disabled={activePage <= 1}
+            onPress={() => setPage((current) => Math.max(1, current - 1))}
+            style={({ pressed }) => [
+              styles.transferPageButton,
+              { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) },
+              activePage <= 1 && styles.disabledAction,
+              pressed && styles.pressedSoft,
+            ]}>
+            <AppText style={[styles.transferPageButtonText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+              Préc.
+            </AppText>
+          </Pressable>
+          <AppText style={[styles.transferPageText, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+            Page {activePage} / {totalPages}
+          </AppText>
+          <Pressable
+            accessibilityLabel="Page suivante transferts"
+            accessibilityRole="button"
+            disabled={activePage >= totalPages}
+            onPress={() => setPage((current) => Math.min(totalPages, current + 1))}
+            style={({ pressed }) => [
+              styles.transferPageButton,
+              { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) },
+              activePage >= totalPages && styles.disabledAction,
+              pressed && styles.pressedSoft,
+            ]}>
+            <AppText style={[styles.transferPageButtonText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+              Suiv.
+            </AppText>
+          </Pressable>
+        </View>
+      </View>
+      </ScrollView>
+      <TransferPlayerDetailModal
+        accent={accent}
+        onClose={() => setSelectedPlayer(null)}
+        onNegotiate={(player) => {
+          setNegotiationError(null);
+          setSelectedNegotiation(null);
+          setNegotiationPlayer(player);
+        }}
+        player={selectedPlayer}
+        scale={scale}
+      />
+      <TransferNegotiationModal
+        accent={accent}
+        error={negotiationError}
+        myClubId={market.club.id}
+        negotiation={selectedNegotiation}
+        onBuyerOffer={(negotiationId, terms) => sendOfferMutation.mutate({ negotiationId, terms })}
+        onClose={() => {
+          setNegotiationError(null);
+          setNegotiationPlayer(null);
+          setSelectedNegotiation(null);
+        }}
+        onCreate={(playerId, terms) => createNegotiationMutation.mutate({ playerId, terms })}
+        onSellerResponse={(negotiationId, decision, terms) => sellerResponseMutation.mutate({ decision, negotiationId, terms })}
+        pending={createNegotiationMutation.isPending || sendOfferMutation.isPending || sellerResponseMutation.isPending}
+        player={negotiationPlayer}
+        scale={scale}
+        squadPlayers={squad?.players ?? []}
+      />
+    </>
+  );
+}
+
+function TransferInfoPill({
+  accent,
+  label,
+  scale,
+  value,
+}: {
+  accent: string;
+  label: string;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <View style={[styles.transferInfoPill, { borderColor: accent, minHeight: scale.s(38), padding: scale.s(6) }]}>
+      <AppText numberOfLines={1} style={[styles.transferInfoLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+        {label}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.transferInfoValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
+function TransferSelectButton({
+  accessibilityLabel,
+  accent,
+  label,
+  onPress,
+  scale,
+  value,
+}: {
+  accessibilityLabel: string;
+  accent: string;
+  label: string;
+  onPress: () => void;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.transferSelectButton,
+        { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(6) },
+        pressed && styles.pressedSoft,
+      ]}>
+      <View style={styles.transferSelectTextBlock}>
+        <AppText numberOfLines={1} style={[styles.transferSelectLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+          {label}
+        </AppText>
+        <AppText numberOfLines={1} style={[styles.transferSelectValue, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+          {value}
+        </AppText>
+      </View>
+      <ChevronDown color={accent} size={scale.s(12)} strokeWidth={2.7} />
+    </Pressable>
+  );
+}
+
+function TransferNumberFilterInput({
+  label,
+  onChangeText,
+  placeholder,
+  scale,
+  value,
+}: {
+  label: string;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <View style={[styles.transferNumberInputWrap, { paddingHorizontal: scale.s(7), paddingVertical: scale.s(5) }]}>
+      <AppText style={[styles.transferSelectLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+        {label}
+      </AppText>
+      <TextInput
+        keyboardType="decimal-pad"
+        onChangeText={(text) => onChangeText(text.replace(/[^\d,.]/g, ''))}
+        placeholder={placeholder}
+        placeholderTextColor="#7890A8"
+        style={[styles.transferNumberInput, { fontSize: scale.fs(8), lineHeight: scale.fs(10), minHeight: scale.s(21) }]}
+        value={value}
+      />
+    </View>
+  );
+}
+
+function TransferPlayerRow({
+  accent,
+  onPress,
+  player,
+  scale,
+}: {
+  accent: string;
+  onPress: () => void;
+  player: TransferMarketPlayer;
+  scale: GameScale;
+}) {
+  const expensive = player.affordability === 'EXPENSIVE';
+
+  return (
+    <Pressable
+      accessibilityLabel={`Ouvrir fiche ${player.displayName}`}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.transferListRow,
+        expensive && styles.transferPlayerCardExpensive,
+        { paddingHorizontal: scale.s(7), paddingVertical: scale.s(6) },
+        pressed && styles.pressedSoft,
+      ]}>
+      <View style={styles.transferListMainCell}>
+        <View style={styles.transferListIdentityCell}>
+          <ClubAssetImage
+            fallback={<ShieldCheck color="#AEBAD0" size={scale.s(10)} strokeWidth={2.5} />}
+            size={scale.s(20)}
+            style={styles.transferClubCrest}
+            url={player.clubCrestUrl}
+          />
+          <View style={styles.transferListNameBlock}>
+            <AppText numberOfLines={1} style={[styles.sponsorName, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+              {player.displayName}
+            </AppText>
+            <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+              {formatPosition(player.position)} - {player.age} ans - {player.clubName ?? 'Sans club'}
+            </AppText>
+            <AppText numberOfLines={1} style={[styles.financeMutedText, { color: accent, fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+              {player.negotiationStatusLabel}
+            </AppText>
+            <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+              {player.arrivalLabel}
+            </AppText>
+          </View>
+        </View>
+      </View>
+      <AppText style={[styles.transferListColumnValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        {player.overall}
+      </AppText>
+      <AppText style={[styles.transferListColumnValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        {player.potential}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.transferListWideValue, { color: expensive ? '#FFB870' : '#EAF3FF', fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+        {formatCompactMoney(player.valueMinor)}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.transferListWideValue, { color: '#EAF3FF', fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+        {formatCompactMoney(player.salaryMinor)}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.transferListWideValue, { color: accent, fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+        {player.sourceLabel}
+      </AppText>
+    </Pressable>
+  );
+}
+
+function TransferPlayerDetailModal({
+  accent,
+  onClose,
+  onNegotiate,
+  player,
+  scale,
+}: {
+  accent: string;
+  onClose: () => void;
+  onNegotiate: (player: TransferMarketPlayer) => void;
+  player: TransferMarketPlayer | null;
+  scale: GameScale;
+}) {
+  const attributes = player ? buildTransferAttributeGroups(player) : [];
+
+  return (
+    <Modal animationType="fade" transparent visible={Boolean(player)} onRequestClose={onClose}>
+      <View style={styles.mailModalBackdrop}>
+        {player ? (
+          <View style={[styles.transferDetailModal, { borderColor: accent, padding: scale.s(10) }]}>
+            <View style={styles.mailModalHeader}>
+              <View style={styles.mailModalTitleBlock}>
+                <AppText style={[styles.mailModalMeta, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                  Fiche joueur
+                </AppText>
+                <AppText numberOfLines={1} style={[styles.mailModalTitle, { fontSize: scale.fs(14), lineHeight: scale.fs(17) }]}>
+                  {player.displayName}
+                </AppText>
+              </View>
+              <Pressable
+                accessibilityLabel="Fermer fiche joueur"
+                accessibilityRole="button"
+                onPress={onClose}
+                style={({ pressed }) => [styles.mailModalCloseButton, pressed && styles.pressedSoft]}>
+                <X color="#EAF3FF" size={scale.s(14)} strokeWidth={2.8} />
+              </Pressable>
+            </View>
+
+            <ScrollView contentContainerStyle={{ gap: scale.s(9), paddingBottom: scale.s(2) }} showsVerticalScrollIndicator={false}>
+              <View testID="transfer-player-sheet" style={[styles.transferPlayerSheetHero, { gap: scale.s(10), padding: scale.s(10) }]}>
+                <View style={[styles.transferJersey, { height: scale.s(86), width: scale.s(78) }]}>
+                  <Shirt color={accent} size={scale.s(54)} strokeWidth={1.8} />
+                  <View style={styles.transferJerseyTextLayer}>
+                    <AppText style={[styles.transferJerseyNumber, { fontSize: scale.fs(16), lineHeight: scale.fs(18) }]}>
+                      {player.overall}
+                    </AppText>
+                    <AppText style={[styles.transferJerseyPosition, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                      {formatPosition(player.position)}
+                    </AppText>
+                  </View>
+                </View>
+
+                <View style={styles.transferPlayerIdentity}>
+                  <AppText numberOfLines={1} style={[styles.transferPlayerLastName, { fontSize: scale.fs(16), lineHeight: scale.fs(19) }]}>
+                    {player.displayName}
+                  </AppText>
+                  <AppText style={[styles.transferPlayerRoleLine, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                    {positionLongLabel(player.position)} ({formatPosition(player.position)}) - {player.age} ans
+                  </AppText>
+
+                  <View style={[styles.transferRatingLine, { gap: scale.s(8), marginTop: scale.s(6) }]}>
+                    <View style={[styles.transferRatingCircle, { height: scale.s(42), width: scale.s(42) }]}>
+                      <AppText style={[styles.transferRatingValue, { fontSize: scale.fs(15), lineHeight: scale.fs(17) }]}>
+                        {player.overall}
+                      </AppText>
+                    </View>
+                    <View>
+                      <AppText style={[styles.transferPotentialValue, { color: accent, fontSize: scale.fs(14), lineHeight: scale.fs(16) }]}>
+                        {player.potential}
+                      </AppText>
+                      <AppText style={[styles.transferRatingCaption, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                        POTENTIEL
+                      </AppText>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={[styles.transferStatusStack, { gap: scale.s(5) }]}>
+                  <TransferDetailMetric accent={accent} icon={BriefcaseBusiness} label="Situation" scale={scale} value={player.sourceLabel} />
+                  <TransferDetailMetric accent={accent} icon={Clock3} label="Arrivée" scale={scale} value={player.arrivalLabel} />
+                  <TransferDetailMetric accent={accent} icon={UserPlus} label="Négociation" scale={scale} value={player.negotiationStatusLabel} />
+                </View>
+              </View>
+
+              <View style={[styles.transferProfileSection, { padding: scale.s(8) }]}>
+                <View style={styles.transferProfileRow}>
+                  <View style={styles.transferProfileLabelRow}>
+                    <Footprints color="#AEBAD0" size={scale.s(11)} strokeWidth={2.4} />
+                  <AppText style={[styles.transferProfileLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                    Pied fort
+                  </AppText>
+                </View>
+                <AppText style={[styles.transferProfileValue, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                    {formatPreferredFoot(player.preferredFoot)}
+                </AppText>
+              </View>
+                <View style={styles.transferProfileRow}>
+                  <View style={styles.transferProfileLabelRow}>
+                    <ClubAssetImage
+                      fallback={<Smile color="#AEBAD0" size={scale.s(11)} strokeWidth={2.4} />}
+                      size={scale.s(18)}
+                      style={styles.transferClubCrest}
+                      url={player.clubCrestUrl}
+                    />
+                    <AppText style={[styles.transferProfileLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                      Club actuel
+                    </AppText>
+                  </View>
+                  <AppText numberOfLines={1} style={[styles.transferProfileValue, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                    {player.clubName ?? 'Sans club'}
+                  </AppText>
+                </View>
+              </View>
+
+              <View style={[styles.transferContractGrid, { gap: scale.s(7) }]}>
+                <TransferContractItem accent={accent} icon={CalendarDays} label="Fin de contrat" scale={scale} value={formatTransferContractDate(player.contractExpiresAt)} />
+                <TransferContractItem accent={accent} icon={WalletCards} label="Salaire" scale={scale} value={formatCompactMoney(player.salaryMinor)} />
+                <TransferContractItem accent={accent} icon={CircleDollarSign} label="Valeur" scale={scale} value={formatCompactMoney(player.valueMinor)} />
+                <TransferContractItem accent={accent} icon={FileSignature} label="Clause" scale={scale} value={player.releaseClauseMinor ? formatCompactMoney(player.releaseClauseMinor) : 'Libre'} />
+              </View>
+
+              <View style={styles.transferAttributesSection}>
+                <View style={styles.transferAttributesHeader}>
+                  <AppText style={[styles.transferAttributesTitle, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
+                    ATTRIBUTS CLÉS
+                  </AppText>
+                  <AppText style={[styles.transferAttributesMeta, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                    GEN {player.overall}
+                  </AppText>
+                </View>
+                <View style={[styles.transferAttributesGrid, { gap: scale.s(7), marginTop: scale.s(7) }]}>
+                  {attributes.map((group) => (
+                    <TransferAttributeCard accent={accent} group={group} key={group.title} scale={scale} />
+                  ))}
+                </View>
+              </View>
+
+              <Pressable
+                accessibilityLabel={`Négocier ${player.displayName}`}
+                accessibilityRole="button"
+                onPress={() => onNegotiate(player)}
+                style={({ pressed }) => [
+                  styles.transferNegotiateButton,
+                  { backgroundColor: accent, minHeight: scale.s(34), paddingHorizontal: scale.s(10) },
+                  pressed && styles.pressedSoft,
+                ]}>
+                <UserPlus color="#061421" size={scale.s(13)} strokeWidth={2.8} />
+                <AppText style={[styles.transferNegotiateText, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                  Négocier
+                </AppText>
+              </Pressable>
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
+  );
+}
+
+function TransferNegotiationsPanel({
+  accent,
+  myClubId,
+  mode = 'active',
+  negotiations,
+  onOpen,
+  scale,
+  title = 'Négociations en cours',
+}: {
+  accent: string;
+  myClubId: string;
+  mode?: 'active' | 'history';
+  negotiations: TransferNegotiationView[];
+  onOpen: (negotiation: TransferNegotiationView) => void;
+  scale: GameScale;
+  title?: string;
+}) {
+  const shownNegotiations = negotiations
+    .filter((item) => mode === 'history' ? isTerminalNegotiationStatus(item.negotiation.status) : !isTerminalNegotiationStatus(item.negotiation.status))
+    .slice(0, 4);
+  const emptyLabel = mode === 'history'
+    ? 'Aucun dossier terminé pour le moment.'
+    : 'Aucune négociation active pour le moment.';
+
+  return (
+    <View style={[styles.transferNegotiationPanel, { padding: scale.s(8) }]}>
+      <View style={styles.transferPanelHeader}>
+        <View style={styles.financePanelTitleRow}>
+          <Handshake color={accent} size={scale.s(14)} strokeWidth={2.8} />
+          <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            {title}
+          </AppText>
+        </View>
+        <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+          {shownNegotiations.length}
+        </AppText>
+      </View>
+
+      {shownNegotiations.length ? (
+        <View style={[styles.transferNegotiationList, { gap: scale.s(6), marginTop: scale.s(7) }]}>
+          {shownNegotiations.map((item) => {
+            const incoming = item.negotiation.sellerClubId === myClubId;
+            const tone = getNegotiationStatusTone(item.negotiation.status, accent);
+            return (
+              <Pressable
+                accessibilityLabel={`Ouvrir négociation ${item.negotiation.player.displayName}`}
+                accessibilityRole="button"
+                key={item.negotiation.id}
+                onPress={() => onOpen(item)}
+                style={({ pressed }) => [
+                  styles.transferNegotiationRow,
+                  { borderColor: tone, padding: scale.s(7) },
+                  pressed && styles.pressedSoft,
+                ]}>
+                <View style={styles.transferNegotiationText}>
+                  <AppText numberOfLines={1} style={[styles.sponsorName, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                    {item.negotiation.player.displayName}
+                  </AppText>
+                  <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                    {incoming ? 'Offre reçue' : 'Offre envoyée'}
+                  </AppText>
+                  <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                    {formatCompactMoney(item.negotiation.transferFeeMinor)}
+                  </AppText>
+                </View>
+                <AppText numberOfLines={1} style={[styles.transferNegotiationStatus, { color: tone, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                  {formatNegotiationStatusLabel(item.negotiation.status)}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : (
+        <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10), marginTop: scale.s(6) }]}>
+          {emptyLabel}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
+function TransferNegotiationModal({
+  accent,
+  error,
+  myClubId,
+  negotiation,
+  onBuyerOffer,
+  onClose,
+  onCreate,
+  onSellerResponse,
+  pending,
+  player,
+  scale,
+  squadPlayers,
+}: {
+  accent: string;
+  error: string | null;
+  myClubId: string;
+  negotiation: TransferNegotiationView | null;
+  onBuyerOffer: (negotiationId: string, terms: TransferNegotiationTerms) => void;
+  onClose: () => void;
+  onCreate: (playerId: string, terms: TransferNegotiationTerms) => void;
+  onSellerResponse: (negotiationId: string, decision: 'ACCEPT' | 'COUNTER' | 'REJECT', terms?: TransferNegotiationTerms) => void;
+  pending: boolean;
+  player: TransferMarketPlayer | null;
+  scale: GameScale;
+  squadPlayers: SquadPlayer[];
+}) {
+  const active = negotiation?.negotiation ?? null;
+  const targetName = player?.displayName ?? active?.player.displayName ?? 'Joueur';
+  const isTransfer = player?.source === 'LISTED_BY_CLUB' || active?.kind === 'TRANSFER';
+  const sellerTurn = Boolean(active && active.sellerClubId === myClubId && active.status === 'WAITING_CLUB');
+  const isClubPhase = isTransfer && (!active || active.stage === 'CLUB');
+  const isPlayerPhase = !isClubPhase;
+  const waitingForClub = Boolean(active && active.buyerClubId === myClubId && active.status === 'WAITING_CLUB');
+  const terminalStatus = Boolean(active && isTerminalNegotiationStatus(active.status));
+  const buyerCanReply = Boolean(
+    active &&
+    active.buyerClubId === myClubId &&
+    (['CLUB_COUNTERED', 'PLAYER_COUNTERED'].includes(active.status) || (active.stage === 'PLAYER' && active.status === 'WAITING_PLAYER')),
+  );
+  const visible = Boolean(player || negotiation);
+  const resetKey = player ? `player:${player.id}` : active ? `negotiation:${active.id}:${active.updatedAt}` : 'closed';
+  const exchangeOptions = squadPlayers.filter((item) => item.id !== active?.playerId);
+  const [transferFeeText, setTransferFeeText] = useState('');
+  const [salaryText, setSalaryText] = useState('');
+  const [signingBonusText, setSigningBonusText] = useState('');
+  const [releaseClauseText, setReleaseClauseText] = useState('');
+  const [yearsText, setYearsText] = useState('3');
+  const [role, setRole] = useState<TransferNegotiationRole>('ROTATION');
+  const [exchangePlayerId, setExchangePlayerId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const defaults = buildNegotiationDraftDefaults(player, negotiation);
+    setTransferFeeText(defaults.transferFeeText);
+    setSalaryText(defaults.salaryText);
+    setSigningBonusText(defaults.signingBonusText);
+    setReleaseClauseText(defaults.releaseClauseText);
+    setYearsText(defaults.yearsText);
+    setRole(defaults.role);
+    setExchangePlayerId(defaults.exchangePlayerId);
+  }, [resetKey]);
+
+  const exchangePlayer = exchangeOptions.find((item) => item.id === exchangePlayerId) ?? null;
+  const terms = buildNegotiationTerms({
+    exchangePlayerId,
+    isTransfer,
+    releaseClauseText,
+    role,
+    salaryText,
+    signingBonusText,
+    transferFeeText,
+    yearsText,
+  });
+  const canSendBuyerOffer = Boolean((player && !waitingForClub) || buyerCanReply);
+  const modalTitle = sellerTurn ? 'Réponse club vendeur' : isClubPhase ? 'Négociation club vendeur' : 'Négociation joueur';
+  const phaseHint = sellerTurn
+    ? 'Répondez à l’offre reçue: accepter, refuser ou demander mieux.'
+    : terminalStatus && active
+      ? `${formatNegotiationStatusLabel(active.status)}. Le dossier reste consultable dans l’historique.`
+    : waitingForClub
+      ? 'Offre envoyée au club vendeur. Elle apparaît maintenant dans les négociations en cours.'
+    : active?.stage === 'PLAYER' && active.status === 'WAITING_PLAYER'
+      ? 'Le club vendeur a donné son accord. Envoyez maintenant le contrat au joueur.'
+    : isClubPhase
+      ? "D'abord l'accord du club vendeur: prix, échange et indemnité. Le contrat joueur arrive ensuite."
+      : 'Discussion avec le joueur: salaire, rôle, durée, prime et clause.';
+  const buyerActionLabel = player
+    ? isClubPhase
+      ? `Envoyer offre au club de ${targetName}`
+      : `Envoyer offre au joueur de ${targetName}`
+    : isClubPhase
+      ? `Répondre au club de ${targetName}`
+      : `Envoyer offre au joueur de ${targetName}`;
+
+  return (
+    <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
+      <View style={styles.mailModalBackdrop}>
+        {visible ? (
+          <View testID="transfer-negotiation-modal" style={[styles.transferNegotiationModal, { borderColor: accent, padding: scale.s(10) }]}>
+            <View style={styles.mailModalHeader}>
+              <View style={styles.mailModalTitleBlock}>
+                <AppText style={[styles.mailModalMeta, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                  {modalTitle}
+                </AppText>
+                <AppText numberOfLines={1} style={[styles.mailModalTitle, { fontSize: scale.fs(14), lineHeight: scale.fs(17) }]}>
+                  {targetName}
+                </AppText>
+              </View>
+              <Pressable accessibilityLabel="Fermer négociation transfert" accessibilityRole="button" onPress={onClose} style={styles.mailModalCloseButton}>
+                <X color="#EAF3FF" size={scale.s(14)} strokeWidth={2.7} />
+              </Pressable>
+            </View>
+
+            <ScrollView contentContainerStyle={{ gap: scale.s(8), paddingBottom: scale.s(2) }} showsVerticalScrollIndicator={false}>
+              <View style={[styles.transferNegotiationSummary, { padding: scale.s(8) }]}>
+                <TransferInfoPill accent={accent} label="Statut" scale={scale} value={active ? formatNegotiationStatusLabel(active.status) : 'Nouvelle offre'} />
+                <TransferInfoPill accent={accent} label="Club" scale={scale} value={player?.clubName ?? active?.sellerClub?.name ?? 'Libre'} />
+                <TransferInfoPill accent={accent} label="Valeur" scale={scale} value={formatCompactMoney(player?.valueMinor ?? active?.player.marketValueMinor ?? 0)} />
+              </View>
+              <AppText style={[styles.transferNegotiationHint, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                {phaseHint}
+              </AppText>
+
+              <View style={[styles.transferNegotiationFormGrid, { gap: scale.s(7) }]}>
+                {isTransfer ? (
+                  <TransferNumberFilterInput
+                    label="Prix transfert"
+                    onChangeText={setTransferFeeText}
+                    placeholder="Prix transfert"
+                    scale={scale}
+                    value={transferFeeText}
+                  />
+                ) : null}
+                {isPlayerPhase ? (
+                  <>
+                    <TransferNumberFilterInput label="Salaire saison" onChangeText={setSalaryText} placeholder="Salaire" scale={scale} value={salaryText} />
+                    <TransferNumberFilterInput label="Prime signature" onChangeText={setSigningBonusText} placeholder="Prime" scale={scale} value={signingBonusText} />
+                    <TransferNumberFilterInput label="Clause" onChangeText={setReleaseClauseText} placeholder="Clause" scale={scale} value={releaseClauseText} />
+                    <TransferNumberFilterInput label="Années" onChangeText={setYearsText} placeholder="Années" scale={scale} value={yearsText} />
+                    <TransferSelectButton
+                      accessibilityLabel="Changer rôle négociation"
+                      accent={accent}
+                      label="Rôle"
+                      onPress={() => setRole(nextTransferFilter(negotiationRoleOptions, role))}
+                      scale={scale}
+                      value={formatNegotiationRole(role)}
+                    />
+                  </>
+                ) : null}
+                {isTransfer && exchangeOptions.length ? (
+                  <TransferSelectButton
+                    accessibilityLabel="Changer joueur échange"
+                    accent={accent}
+                    label="Échange"
+                    onPress={() => setExchangePlayerId(nextExchangePlayerId(exchangeOptions, exchangePlayerId))}
+                    scale={scale}
+                    value={exchangePlayer?.displayName ?? 'Aucun échange'}
+                  />
+                ) : null}
+              </View>
+
+              {exchangePlayer ? (
+                <View style={[styles.transferExchangeBox, { padding: scale.s(8) }]}>
+                  <FinanceInfoRow compact label="Joueur échangé" scale={scale} value={exchangePlayer.displayName} />
+                  <FinanceInfoRow compact label="GEN / POT" scale={scale} value={`${exchangePlayer.overall}/${exchangePlayer.potential}`} />
+                  <FinanceInfoRow compact label="Valeur estimée" scale={scale} value={formatCompactMoney(exchangePlayer.contract?.valueMinor ?? 0)} />
+                </View>
+              ) : null}
+
+              {active ? (
+                <View style={[styles.transferTimelineBox, { padding: scale.s(8) }]}>
+                  <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
+                    Historique
+                  </AppText>
+                  {negotiation?.timeline.slice(-4).map((item) => (
+                    <View key={item.id} style={styles.transferTimelineRow}>
+                      <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                        {formatNegotiationActor(item.actor)} - {formatNegotiationDecision(item.decision)}
+                      </AppText>
+                      <AppText numberOfLines={2} style={[styles.transferTimelineMessage, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                        {item.message}
+                      </AppText>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              {error ? (
+                <AppText style={[styles.financeErrorText, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                  {error}
+                </AppText>
+              ) : null}
+
+              <View style={[styles.transferNegotiationActionRow, { gap: scale.s(7) }]}>
+                {sellerTurn && active ? (
+                  <>
+                    <NegotiationActionButton accent={accent} disabled={pending} label={`Accepter ${targetName}`} onPress={() => onSellerResponse(active.id, 'ACCEPT')} scale={scale} />
+                    <NegotiationActionButton
+                      accent={accent}
+                      disabled={pending}
+                      label={`Contre-proposer pour ${targetName}`}
+                      onPress={() => onSellerResponse(active.id, 'COUNTER', terms)}
+                      scale={scale}
+                      secondary
+                    />
+                    <NegotiationActionButton accent="#FF7F7F" disabled={pending} label={`Refuser ${targetName}`} onPress={() => onSellerResponse(active.id, 'REJECT')} scale={scale} secondary />
+                  </>
+                ) : canSendBuyerOffer ? (
+                    <NegotiationActionButton
+                      accent={accent}
+                      disabled={pending}
+                    label={buyerActionLabel}
+                    onPress={() => {
+                      if (player) {
+                        onCreate(player.id, terms);
+                      } else if (active) {
+                        onBuyerOffer(active.id, terms);
+                      }
+                    }}
+                    scale={scale}
+                  />
+                ) : null}
+              </View>
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+    </Modal>
+  );
+}
+
+function NegotiationActionButton({
+  accent,
+  disabled,
+  label,
+  onPress,
+  scale,
+  secondary,
+}: {
+  accent: string;
+  disabled: boolean;
+  label: string;
+  onPress: () => void;
+  scale: GameScale;
+  secondary?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        secondary ? styles.mailSecondaryAction : styles.mailPrimaryAction,
+        secondary ? { borderColor: accent } : { backgroundColor: accent },
+        { minHeight: scale.s(31) },
+        disabled && styles.disabledAction,
+        pressed && styles.pressedSoft,
+      ]}>
+      <Handshake color={secondary ? accent : '#061421'} size={scale.s(13)} strokeWidth={2.8} />
+      <AppText
+        style={[
+          secondary ? styles.mailSecondaryActionText : styles.mailPrimaryActionText,
+          secondary && { color: accent },
+          { fontSize: scale.fs(8), lineHeight: scale.fs(10) },
+        ]}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+type TransferIcon = typeof CalendarDays;
+
+type TransferAttributeGroup = {
+  icon: TransferIcon;
+  lines: Array<{ label: string; value: number }>;
+  title: string;
+};
+
+function TransferDetailMetric({
+  accent,
+  icon: Icon,
+  label,
+  scale,
+  value,
+}: {
+  accent: string;
+  icon: TransferIcon;
+  label: string;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <View style={[styles.transferDetailMetric, { padding: scale.s(6) }]}>
+      <Icon color="#AEBAD0" size={scale.s(13)} strokeWidth={2.4} />
+      <AppText numberOfLines={1} style={[styles.transferDetailMetricLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+        {label}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.transferDetailMetricValue, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
+function TransferContractItem({
+  accent,
+  icon: Icon,
+  label,
+  scale,
+  value,
+}: {
+  accent: string;
+  icon: TransferIcon;
+  label: string;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <View style={[styles.transferContractItem, { padding: scale.s(7) }]}>
+      <Icon color="#AEBAD0" size={scale.s(12)} strokeWidth={2.4} />
+      <AppText style={[styles.transferContractLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+        {label}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.transferContractValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
+function TransferAttributeCard({
+  accent,
+  group,
+  scale,
+}: {
+  accent: string;
+  group: TransferAttributeGroup;
+  scale: GameScale;
+}) {
+  const Icon = group.icon;
+
+  return (
+    <View style={[styles.transferAttributeCard, { padding: scale.s(7) }]}>
+      <View style={styles.transferAttributeTitleRow}>
+        <View style={[styles.transferAttributeIcon, { height: scale.s(20), width: scale.s(20) }]}>
+          <Icon color={accent} size={scale.s(12)} strokeWidth={2.5} />
+        </View>
+        <AppText style={[styles.transferAttributeCardTitle, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+          {group.title}
+        </AppText>
+      </View>
+      {group.lines.map((line) => (
+        <View key={line.label} style={[styles.transferAttributeLine, { marginTop: scale.s(5) }]}>
+          <View style={styles.transferAttributeLabelRow}>
+            <AppText style={[styles.transferAttributeLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+              {line.label}
+            </AppText>
+            <AppText style={[styles.transferAttributeValue, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+              {line.value}
+            </AppText>
+          </View>
+          <View style={[styles.transferAttributeTrack, { height: scale.s(4) }]}>
+            <View style={[styles.transferAttributeFill, { backgroundColor: accent, width: `${clampPercent(line.value)}%` }]} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function buildTransferAttributeGroups(player: TransferMarketPlayer): TransferAttributeGroup[] {
+  return [
+    {
+      icon: Target,
+      lines: [
+        { label: 'Technique', value: player.attributes.technique },
+        { label: 'Dribbles', value: player.attributes.dribbling },
+        { label: 'Passes', value: player.attributes.passing },
+        { label: 'Finition', value: player.attributes.finishing },
+        { label: 'Centres', value: player.attributes.crossing },
+        { label: 'Coups francs', value: player.attributes.setPieces },
+      ],
+      title: 'Technique',
+    },
+    {
+      icon: Zap,
+      lines: [
+        { label: 'Vitesse', value: player.attributes.pace },
+        { label: 'Endurance', value: player.attributes.stamina },
+        { label: 'Force', value: player.attributes.strength },
+        { label: 'Agilité', value: player.attributes.agility },
+        { label: 'Jeu de tête', value: player.attributes.heading },
+      ],
+      title: 'Physique',
+    },
+    {
+      icon: Smile,
+      lines: [
+        { label: 'Vision', value: player.attributes.vision },
+        { label: 'Décisions', value: player.attributes.decisions },
+        { label: 'Activité', value: player.attributes.workRate },
+        { label: 'Leadership', value: player.attributes.leadership },
+        { label: 'Placement', value: player.attributes.positioning },
+      ],
+      title: 'Mental',
+    },
+    {
+      icon: ShieldCheck,
+      lines: [
+        { label: 'Tacles', value: player.attributes.tackling },
+        { label: 'Réflexes', value: player.attributes.reflexes },
+        { label: 'Prise de balle', value: player.attributes.handling },
+      ],
+      title: 'Gardien',
+    },
+  ];
+}
+
+type FinanceGuidance = NonNullable<FinanceOffice['guidance']>;
+type FinanceRange = FinanceGuidance['ticketBounds']['championship'];
+type FinanceTicketKey = keyof FinanceTicketSettings;
+type FinanceBonusKey = keyof FinanceMatchBonuses;
+
+function FinanceDashboard({
+  accent,
+  club,
+  facilities,
+  finance,
+  onChooseSponsor,
+  onSaveBonuses,
+  onSaveTickets,
+  pendingBonusSave,
+  pendingSponsorId,
+  pendingTicketSave,
+  scale,
+  sponsorError,
+}: {
+  accent: string;
+  club: Club | null;
+  facilities: FacilitiesOffice | null;
+  finance: FinanceOffice | null;
+  onChooseSponsor: (sponsorId: string) => void;
+  onSaveBonuses: (draft: FinanceMatchBonuses) => void;
+  onSaveTickets: (draft: FinanceTicketSettings) => void;
+  pendingBonusSave: boolean;
+  pendingSponsorId: string | null;
+  pendingTicketSave: boolean;
+  scale: GameScale;
+  sponsorError: string | null;
+}) {
+  const [ticketDraft, setTicketDraft] = useState<FinanceTicketSettings | null>(finance?.ticketSettings ?? null);
+  const [bonusDraft, setBonusDraft] = useState<FinanceMatchBonuses | null>(finance?.matchBonuses ?? null);
+  const economy = club?.economySummary;
+  const accounting = finance?.accounting;
+  const guidance = finance?.guidance ?? buildFallbackFinanceGuidance(finance, club, facilities);
+  const budgetMinor = accounting?.budgetMinor ?? economy?.budgetMinor ?? club?.budgetMinor ?? 0;
+  const projectedNetMinor = accounting?.projectedNetAfterSeasonSalaryMinor ?? economy?.netBalanceMinor ?? 0;
+  const activeSponsorId = finance?.sponsors.current?.id ?? null;
+  const sponsorContractLocked = finance?.sponsors.contractLocked ?? false;
+  const sponsorOffers = finance?.sponsors.availableOffers ?? [];
+  const facilityRows = [...(facilities?.facilities ?? [])].sort((a, b) => a.sortOrder - b.sortOrder).slice(0, 4);
+  const activeCupKey = finance?.activeCupTicket.key ?? 'wilayaCupTicketPriceMinor';
+  const activeCupRange = activeCupKey === 'algeriaCupTicketPriceMinor'
+    ? guidance.ticketBounds.algeriaCup
+    : guidance.ticketBounds.wilayaCup;
+  const activeCupRewardMinor = getActiveCupRewardMinor(finance, guidance);
+
+  useEffect(() => {
+    if (finance?.ticketSettings) {
+      setTicketDraft(finance.ticketSettings);
+    }
+  }, [
+    finance?.ticketSettings?.algeriaCupTicketPriceMinor,
+    finance?.ticketSettings?.championshipTicketPriceMinor,
+    finance?.ticketSettings?.wilayaCupTicketPriceMinor,
+  ]);
+
+  useEffect(() => {
+    if (finance?.matchBonuses) {
+      setBonusDraft(finance.matchBonuses);
+    }
+  }, [finance?.matchBonuses?.drawBonusMinor, finance?.matchBonuses?.winBonusMinor]);
+
+  const confirmSponsorChoice = (sponsor: FinanceSponsorOffer) => {
+    const sponsorImpactMinor = Math.max(0, sponsor.seasonIncomeMinor - (accounting?.projectedSponsorIncomeMinor ?? 0));
+    Alert.alert(
+      `Signer ${sponsor.name}`,
+      [
+        `Budget après signature: ${formatCompactMoney(budgetMinor + sponsor.signingBonusMinor)}`,
+        `Revenu sponsor saison: ${formatCompactMoney(sponsor.seasonIncomeMinor)}`,
+        `Prévision saison estimée: ${formatSignedMoney(projectedNetMinor + sponsorImpactMinor)}`,
+        'Le sponsor restera verrouillé jusqu’à la fin de saison.',
+      ].join('\n'),
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Confirmer', onPress: () => onChooseSponsor(sponsor.id) },
+      ],
+    );
+  };
+
+  const confirmTicketSave = (draft: FinanceTicketSettings) => {
+    const currentPrice = finance?.ticketSettings.championshipTicketPriceMinor ?? draft.championshipTicketPriceMinor;
+    const currentIncomeMinor = estimateFinanceTicketIncome(club, currentPrice);
+    const nextIncomeMinor = estimateFinanceTicketIncome(club, draft.championshipTicketPriceMinor);
+    Alert.alert(
+      'Enregistrer tarifs',
+      [
+        `Recette domicile estimée: ${formatCompactMoney(nextIncomeMinor)} par match championnat`,
+        `Impact vs tarif actuel: ${formatSignedMoney(nextIncomeMinor - currentIncomeMinor)} par match`,
+        `Prix coupe actif: ${formatTicket(draft[activeCupKey])}`,
+      ].join('\n'),
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Confirmer', onPress: () => onSaveTickets(draft) },
+      ],
+    );
+  };
+
+  const confirmBonusSave = (draft: FinanceMatchBonuses) => {
+    const currentWinBonus = finance?.matchBonuses.winBonusMinor ?? draft.winBonusMinor;
+    const currentDrawBonus = finance?.matchBonuses.drawBonusMinor ?? draft.drawBonusMinor;
+    Alert.alert(
+      'Enregistrer primes',
+      [
+        `Coût si victoire: ${formatCompactMoney(draft.winBonusMinor)} par match gagné`,
+        `Coût si nul: ${formatCompactMoney(draft.drawBonusMinor)} par match nul`,
+        `Impact victoire: ${formatSignedMoney(-(draft.winBonusMinor - currentWinBonus))}`,
+        `Impact nul: ${formatSignedMoney(-(draft.drawBonusMinor - currentDrawBonus))}`,
+      ].join('\n'),
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Confirmer', onPress: () => onSaveBonuses(draft) },
+      ],
+    );
+  };
+
+  return (
+    <ScrollView
+      contentContainerStyle={[styles.financeScrollContent, { gap: scale.s(8), paddingBottom: scale.s(12) }]}
+      showsVerticalScrollIndicator={false}
+      style={styles.scroll}
+      testID="finance-dashboard">
+      <View style={[styles.financeSummaryGrid, { gap: scale.s(7) }]}>
+        <FinanceMiniCard
+          accent={accent}
+          detail="argent en caisse"
+          icon={WalletCards}
+          label="Budget actuel"
+          scale={scale}
+          value={formatCompactMoney(budgetMinor)}
+        />
+        <FinanceMiniCard
+          accent="#63D6FF"
+          detail="à ne pas dépenser"
+          icon={ShieldCheck}
+          label="Réserve à garder"
+          scale={scale}
+          value={formatCompactMoney(guidance.transferPlan.safetyReserveMinor)}
+        />
+        <FinanceMiniCard
+          accent="#F9C840"
+          detail={`max ${guidance.transferPlan.maxSuggestedSignings} joueurs`}
+          icon={UsersRound}
+          label="Budget transfert"
+          scale={scale}
+          value={formatCompactMoney(guidance.transferPlan.safeTransferBudgetMinor)}
+        />
+        <FinanceMiniCard
+          accent={projectedNetMinor >= 0 ? '#99E600' : '#FF7F7F'}
+          detail="fin de saison prévue"
+          icon={TrendingUp}
+          label="Prévision saison"
+          scale={scale}
+          value={formatSignedMoney(projectedNetMinor)}
+        />
+      </View>
+
+      <View style={[styles.financePanel, { gap: scale.s(7), padding: scale.s(9) }]}>
+        <FinancePanelTitle accent={accent} icon={Calculator} scale={scale} title="Lecture rapide" />
+        <FinanceInfoRow label="Budget actuel" scale={scale} value={formatCompactMoney(budgetMinor)} detail="trésorerie disponible aujourd'hui" />
+        <FinanceInfoRow label="Réserve à garder" scale={scale} value={formatCompactMoney(guidance.transferPlan.safetyReserveMinor)} detail="salaires + maintenance à protéger" />
+        <FinanceInfoRow label="Budget transfert" scale={scale} value={formatCompactMoney(guidance.transferPlan.safeTransferBudgetMinor)} detail="montant prudent pour recruter" />
+        <FinanceInfoRow
+          detail="revenus prévus moins charges et salaires"
+          label="Prévision saison"
+          scale={scale}
+          tone={projectedNetMinor >= 0 ? '#99E600' : '#FF7F7F'}
+          value={formatSignedMoney(projectedNetMinor)}
+        />
+      </View>
+
+      <View style={[styles.financePanel, { gap: scale.s(8), padding: scale.s(9) }]}>
+        <FinancePanelTitle accent={accent} icon={Handshake} scale={scale} title="Choisir un sponsor" />
+        {finance?.sponsors.current ? (
+          <FinanceInfoRow
+            detail={finance.sponsors.contractExpiresAt ? `jusqu'au ${formatShortDate(finance.sponsors.contractExpiresAt)}` : 'contrat actif'}
+            label="Sponsor actif"
+            scale={scale}
+            tone={accent}
+            value={finance.sponsors.current.name}
+          />
+        ) : null}
+        {sponsorError ? (
+          <AppText style={[styles.financeErrorText, { fontSize: scale.fs(8), lineHeight: scale.fs(11) }]}>
+            {sponsorError}
+          </AppText>
+        ) : null}
+        <View style={[styles.sponsorGrid, { gap: scale.s(7) }]}>
+          {sponsorOffers.length > 0 ? (
+            sponsorOffers.map((sponsor) => (
+              <SponsorOfferCard
+                active={activeSponsorId === sponsor.id}
+                accent={accent}
+                contractLocked={sponsorContractLocked}
+                key={sponsor.id}
+                onChoose={() => confirmSponsorChoice(sponsor)}
+                pending={pendingSponsorId === sponsor.id}
+                scale={scale}
+                sponsor={sponsor}
+              />
+            ))
+          ) : (
+            <AppText style={[styles.financeMutedText, { fontSize: scale.fs(8), lineHeight: scale.fs(11) }]}>
+              Aucune offre sponsor disponible pour le moment.
+            </AppText>
+          )}
+        </View>
+      </View>
+
+      {ticketDraft ? (
+        <View style={[styles.financePanel, { gap: scale.s(8), padding: scale.s(9) }]}>
+          <FinancePanelTitle accent={accent} icon={Ticket} scale={scale} title="Tarifs billetterie" />
+          <View style={[styles.financeControlGrid, { gap: scale.s(7) }]}>
+            <FinanceNumberControl
+              accent={accent}
+              accessibilityName="prix billet championnat finance"
+              label="Championnat"
+              onChange={(delta) =>
+                setTicketDraft(updateFinanceTicketDraft(ticketDraft, 'championshipTicketPriceMinor', delta, guidance.ticketBounds.championship))
+              }
+              range={guidance.ticketBounds.championship}
+              scale={scale}
+              step={10}
+              value={ticketDraft.championshipTicketPriceMinor}
+              valueLabel={formatTicket(ticketDraft.championshipTicketPriceMinor)}
+            />
+            <FinanceNumberControl
+              accent={accent}
+              accessibilityName={`prix billet ${finance?.activeCupTicket.label ?? 'coupe'} finance`}
+              label={finance?.activeCupTicket.label ?? 'Coupe'}
+              onChange={(delta) => {
+                setTicketDraft(updateFinanceTicketDraft(ticketDraft, activeCupKey, delta, activeCupRange));
+              }}
+              range={activeCupRange}
+              scale={scale}
+              step={10}
+              value={ticketDraft[activeCupKey]}
+              valueLabel={formatTicket(ticketDraft[activeCupKey])}
+            />
+          </View>
+          <FinanceActionButton
+            accent={accent}
+            disabled={pendingTicketSave}
+            icon={Save}
+            label={pendingTicketSave ? 'Enregistrement...' : 'Enregistrer tarifs'}
+            onPress={() => confirmTicketSave(ticketDraft)}
+            scale={scale}
+          />
+        </View>
+      ) : null}
+
+      {bonusDraft ? (
+        <View style={[styles.financePanel, { gap: scale.s(8), padding: scale.s(9) }]}>
+          <FinancePanelTitle accent={accent} icon={Calculator} scale={scale} title="Primes de match" />
+          <View style={[styles.financeControlGrid, { gap: scale.s(7) }]}>
+            <FinanceNumberControl
+              accent={accent}
+              accessibilityName="prime victoire finance"
+              label="Victoire"
+              onChange={(delta) => setBonusDraft(updateFinanceBonusDraft(bonusDraft, 'winBonusMinor', delta, guidance.matchBonusBounds.win))}
+              range={guidance.matchBonusBounds.win}
+              scale={scale}
+              step={1_000}
+              value={bonusDraft.winBonusMinor}
+              valueLabel={formatCompactMoney(bonusDraft.winBonusMinor)}
+            />
+            <FinanceNumberControl
+              accent={accent}
+              accessibilityName="prime nul finance"
+              label="Nul"
+              onChange={(delta) => setBonusDraft(updateFinanceBonusDraft(bonusDraft, 'drawBonusMinor', delta, guidance.matchBonusBounds.draw))}
+              range={guidance.matchBonusBounds.draw}
+              scale={scale}
+              step={1_000}
+              value={bonusDraft.drawBonusMinor}
+              valueLabel={formatCompactMoney(bonusDraft.drawBonusMinor)}
+            />
+          </View>
+          <FinanceActionButton
+            accent={accent}
+            disabled={pendingBonusSave}
+            icon={Save}
+            label={pendingBonusSave ? 'Enregistrement...' : 'Enregistrer primes'}
+            onPress={() => confirmBonusSave(bonusDraft)}
+            scale={scale}
+          />
+        </View>
+      ) : null}
+
+      <View style={[styles.financeTwoColumn, { gap: scale.s(8) }]}>
+        <View style={[styles.financePanel, styles.financeHalfPanel, { gap: scale.s(7), padding: scale.s(9) }]}>
+          <FinancePanelTitle accent={accent} icon={Wrench} scale={scale} title="Charges et installations" />
+          <FinanceInfoRow label="Salaires saison" scale={scale} value={formatCompactMoney(accounting?.seasonSalaryDueMinor ?? economy?.monthlySalaryBill ?? 0)} />
+          <FinanceInfoRow label="Maintenance" scale={scale} value={formatCompactMoney(accounting?.maintenanceMinor ?? facilities?.maintenanceMinor ?? economy?.maintenanceMinor ?? 0)} />
+          <FinanceInfoRow label="Sponsor projeté" scale={scale} tone="#99E600" value={formatCompactMoney(accounting?.projectedSponsorIncomeMinor ?? economy?.sponsorIncomeMinor ?? 0)} />
+          <FinanceInfoRow label="Recette stade" scale={scale} tone="#99E600" value={formatCompactMoney(accounting?.projectedStadiumIncomeMinor ?? economy?.stadiumIncomeMinor ?? 0)} />
+          {facilityRows.map((facility) => (
+            <FinanceInfoRow
+              detail={`niveau ${facility.level}`}
+              key={facility.type}
+              label={facility.label}
+              scale={scale}
+              value={facility.upgradeCostMinor === null ? 'Max' : formatCompactMoney(facility.upgradeCostMinor)}
+            />
+          ))}
+        </View>
+
+        <View style={[styles.financePanel, styles.financeHalfPanel, { gap: scale.s(7), padding: scale.s(9) }]}>
+          <FinancePanelTitle accent={accent} icon={Trophy} scale={scale} title="Primes titres et coupes" />
+          <FinanceInfoRow label="Champion" scale={scale} tone="#99E600" value={formatCompactMoney(guidance.rewards.championMinor)} />
+          <FinanceInfoRow label="2e place" scale={scale} value={formatCompactMoney(guidance.rewards.runnerUpMinor)} />
+          <FinanceInfoRow label="3e place" scale={scale} value={formatCompactMoney(guidance.rewards.thirdPlaceMinor)} />
+          <FinanceInfoRow label="Accession" scale={scale} tone="#99E600" value={formatCompactMoney(guidance.rewards.promotionMinor)} />
+          <FinanceInfoRow label={finance?.activeCupTicket.label ?? 'Coupe active'} scale={scale} tone="#99E600" value={formatCompactMoney(activeCupRewardMinor)} />
+        </View>
+      </View>
+
+      <View style={[styles.financePanel, { gap: scale.s(7), padding: scale.s(9) }]}>
+        <FinancePanelTitle accent={accent} icon={CalendarDays} scale={scale} title="Journal récent" />
+        {(finance?.recentTransactions ?? []).length > 0 ? (
+          finance!.recentTransactions.slice(0, 5).map((transaction) => (
+            <FinanceInfoRow
+              detail={formatShortDate(transaction.createdAt)}
+              key={transaction.id}
+              label={transaction.label}
+              scale={scale}
+              tone={transaction.amountMinor >= 0 ? '#99E600' : '#FF7F7F'}
+              value={formatSignedMoney(transaction.amountMinor)}
+            />
+          ))
+        ) : (
+          <FinanceInfoRow detail="aucune écriture récente" label="Journal" scale={scale} value="Vide" />
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+function FinancePanelTitle({
+  accent,
+  icon: Icon,
+  scale,
+  title,
+}: {
+  accent: string;
+  icon: ModuleIcon;
+  scale: GameScale;
+  title: string;
+}) {
+  return (
+    <View style={styles.financePanelTitleRow}>
+      <Icon color={accent} size={scale.s(14)} strokeWidth={2.8} />
+      <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(11), lineHeight: scale.fs(13) }]}>
+        {title}
+      </AppText>
+    </View>
+  );
+}
+
+function FinanceMiniCard({
+  accent,
+  detail,
+  icon: Icon,
+  label,
+  scale,
+  value,
+}: {
+  accent: string;
+  detail: string;
+  icon: ModuleIcon;
+  label: string;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <View style={[styles.financeMiniCard, { borderColor: accent, minHeight: scale.s(55), padding: scale.s(8) }]}>
+      <View style={styles.financeMiniHeader}>
+        <Icon color={accent} size={scale.s(13)} strokeWidth={2.7} />
+        <AppText numberOfLines={1} style={[styles.financeMiniLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          {label}
+        </AppText>
+      </View>
+      <AppText numberOfLines={1} style={[styles.financeMiniValue, { color: accent, fontSize: scale.fs(13), lineHeight: scale.fs(16) }]}>
+        {value}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.financeMiniDetail, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+        {detail}
+      </AppText>
+    </View>
+  );
+}
+
+function SponsorOfferCard({
+  accent,
+  active,
+  contractLocked,
+  onChoose,
+  pending,
+  scale,
+  sponsor,
+}: {
+  accent: string;
+  active: boolean;
+  contractLocked: boolean;
+  onChoose: () => void;
+  pending: boolean;
+  scale: GameScale;
+  sponsor: FinanceSponsorOffer;
+}) {
+  const visual = getSponsorVisual(sponsor);
+  const isPerformance = sponsor.contractType === 'WIN_BONUS';
+
+  return (
+    <View style={[styles.sponsorCard, { borderColor: active ? accent : 'rgba(145,185,225,0.32)', minHeight: scale.s(118), padding: scale.s(8) }]}>
+      <View style={styles.sponsorTopRow}>
+        <SponsorLogo scale={scale} sponsorId={sponsor.id} visual={visual} />
+        <View style={styles.sponsorTitleBlock}>
+          <AppText numberOfLines={1} style={[styles.sponsorName, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            {sponsor.name}
+          </AppText>
+          <AppText numberOfLines={1} style={[styles.sponsorType, { color: visual.text, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+            {sponsor.payoutLabel ?? getSponsorPayoutLabel(sponsor)}
+          </AppText>
+        </View>
+      </View>
+      <AppText numberOfLines={2} style={[styles.sponsorDescription, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+        {sponsor.description ?? getSponsorFallbackDescription(sponsor)}
+      </AppText>
+      <View style={[styles.sponsorNumbers, { gap: scale.s(4) }]}>
+        <FinanceInfoRow
+          compact
+          label={isPerformance ? 'Projection saison' : 'Revenu saison'}
+          scale={scale}
+          tone="#99E600"
+          value={formatCompactMoney(sponsor.seasonIncomeMinor)}
+        />
+        <FinanceInfoRow
+          compact
+          label={isPerformance ? 'Par victoire' : sponsor.contractType === 'WEEKLY' ? 'Par semaine' : 'Garanti'}
+          scale={scale}
+          value={formatCompactMoney(isPerformance ? sponsor.winBonusMinor ?? 0 : sponsor.recurringIncomeMinor || sponsor.guaranteedIncomeMinor || sponsor.seasonIncomeMinor)}
+        />
+        <FinanceInfoRow compact label="Signature" scale={scale} value={formatCompactMoney(sponsor.signingBonusMinor)} />
+      </View>
+      <Pressable
+        accessibilityLabel={active ? `${sponsor.name} actif` : `Signer ${sponsor.name}`}
+        accessibilityRole="button"
+        disabled={active || pending || contractLocked}
+        onPress={onChoose}
+        style={({ pressed }) => [
+          styles.sponsorButton,
+          { backgroundColor: active ? 'rgba(153,230,0,0.2)' : accent, minHeight: scale.s(25) },
+          (active || pending || contractLocked) && styles.disabledAction,
+          pressed && styles.pressedSoft,
+        ]}>
+        <AppText style={[styles.sponsorButtonText, { color: active ? accent : '#061421', fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+          {active ? 'Actif' : pending ? 'Signature...' : contractLocked ? 'Verrouillé' : 'Signer'}
+        </AppText>
+      </Pressable>
+    </View>
+  );
+}
+
+function SponsorLogo({
+  scale,
+  sponsorId,
+  visual,
+}: {
+  scale: GameScale;
+  sponsorId: string;
+  visual: ReturnType<typeof getSponsorVisual>;
+}) {
+  const source = sponsorLogoSources[sponsorId as keyof typeof sponsorLogoSources];
+
+  return (
+    <View style={[styles.sponsorLogo, { backgroundColor: visual.background, borderColor: visual.border, height: scale.s(42), width: scale.s(54) }]}>
+      {source ? (
+        <Image
+          accessibilityIgnoresInvertColors
+          resizeMode="contain"
+          source={source}
+          style={{ height: scale.s(36), width: scale.s(48) }}
+          testID={`sponsor-logo-${sponsorId.toLowerCase()}`}
+        />
+      ) : (
+        <AppText style={[styles.sponsorLogoText, { color: visual.text, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+          {sponsorId.slice(0, 2)}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
+function FinanceNumberControl({
+  accent,
+  accessibilityName,
+  label,
+  onChange,
+  range,
+  scale,
+  step,
+  valueLabel,
+}: {
+  accent: string;
+  accessibilityName: string;
+  label: string;
+  onChange: (delta: number) => void;
+  range: FinanceRange;
+  scale: GameScale;
+  step: number;
+  value: number;
+  valueLabel: string;
+}) {
+  return (
+    <View style={[styles.financeControl, { minHeight: scale.s(60), padding: scale.s(7) }]}>
+      <View style={styles.financeControlHeader}>
+        <AppText numberOfLines={1} style={[styles.financeControlLabel, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+          {label}
+        </AppText>
+        <AppText numberOfLines={1} style={[styles.financeControlRange, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+          {formatCompactRange(range)}
+        </AppText>
+      </View>
+      <View style={styles.financeStepper}>
+        <FinanceStepButton
+          accessibilityLabel={`Diminuer ${accessibilityName}`}
+          accent={accent}
+          icon={Minus}
+          onPress={() => onChange(-step)}
+          scale={scale}
+        />
+        <AppText numberOfLines={1} style={[styles.financeControlValue, { color: accent, fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+          {valueLabel}
+        </AppText>
+        <FinanceStepButton
+          accessibilityLabel={`Augmenter ${accessibilityName}`}
+          accent={accent}
+          icon={Plus}
+          onPress={() => onChange(step)}
+          scale={scale}
+        />
+      </View>
+    </View>
+  );
+}
+
+function FinanceStepButton({
+  accent,
+  accessibilityLabel,
+  icon: Icon,
+  onPress,
+  scale,
+}: {
+  accent: string;
+  accessibilityLabel: string;
+  icon: ModuleIcon;
+  onPress: () => void;
+  scale: GameScale;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.financeStepButton,
+        { borderColor: accent, height: scale.s(22), width: scale.s(22) },
+        pressed && styles.pressedSoft,
+      ]}>
+      <Icon color={accent} size={scale.s(12)} strokeWidth={3} />
+    </Pressable>
+  );
+}
+
+function FinanceActionButton({
+  accent,
+  disabled,
+  icon: Icon,
+  label,
+  onPress,
+  scale,
+}: {
+  accent: string;
+  disabled: boolean;
+  icon: ModuleIcon;
+  label: string;
+  onPress: () => void;
+  scale: GameScale;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.financeActionButton,
+        { backgroundColor: accent, minHeight: scale.s(28) },
+        disabled && styles.disabledAction,
+        pressed && styles.pressedSoft,
+      ]}>
+      <Icon color="#061421" size={scale.s(13)} strokeWidth={3} />
+      <AppText style={[styles.financeActionText, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>{label}</AppText>
+    </Pressable>
+  );
+}
+
+function FinanceInfoRow({
+  compact,
+  detail,
+  label,
+  scale,
+  tone,
+  value,
+}: {
+  compact?: boolean;
+  detail?: string;
+  label: string;
+  scale: GameScale;
+  tone?: string;
+  value: string;
+}) {
+  return (
+    <View style={[styles.financeInfoRow, compact && styles.financeInfoRowCompact]}>
+      <View style={styles.financeInfoText}>
+        <AppText numberOfLines={1} style={[styles.financeInfoLabel, { fontSize: scale.fs(compact ? 6 : 7), lineHeight: scale.fs(compact ? 8 : 9) }]}>
+          {label}
+        </AppText>
+        {detail ? (
+          <AppText numberOfLines={1} style={[styles.financeInfoDetail, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+            {detail}
+          </AppText>
+        ) : null}
+      </View>
+      <AppText numberOfLines={1} style={[styles.financeInfoValue, { color: tone ?? '#EAF3FF', fontSize: scale.fs(compact ? 7 : 8), lineHeight: scale.fs(compact ? 9 : 10) }]}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
+
 function InboxMessageModal({
   item,
   onClose,
@@ -461,7 +3007,7 @@ function InboxMessageModal({
   responding: boolean;
   scale: GameScale;
 }) {
-  const choices = item ? getInboxResponseChoices(item.category) : [];
+  const choices = item ? getInboxResponseChoices(item) : [];
 
   return (
     <Modal animationType="fade" transparent visible={Boolean(item)} onRequestClose={onClose}>
@@ -688,14 +3234,15 @@ function buildFinanceContent(data: ModuleData) {
 }
 
 function buildTransfersContent(data: ModuleData) {
-  const budgetMinor = data.finance?.accounting.budgetMinor ?? data.club?.economySummary?.budgetMinor ?? data.club?.budgetMinor ?? 0;
-  const prospects = [...(data.squad?.players ?? [])].sort((a, b) => b.potential - a.potential).slice(0, 4);
+  const market = data.transferMarket;
+  const budgetMinor = market?.summary.safeTransferBudgetMinor ?? data.finance?.accounting.budgetMinor ?? data.club?.economySummary?.budgetMinor ?? data.club?.budgetMinor ?? 0;
+  const prospects = market?.players.slice(0, 4) ?? [...(data.squad?.players ?? [])].sort((a, b) => b.potential - a.potential).slice(0, 4);
 
   return {
-    clubName: data.club?.name ?? 'Mon club',
+    clubName: market?.club.name ?? data.club?.name ?? 'Mon club',
     metrics: [
       { detail: 'enveloppe actuelle', label: 'Budget recrutement', value: formatCompactMoney(budgetMinor) },
-      { detail: 'à garder bas', label: 'Pression transfert', value: `${data.club?.economySummary?.transferPressure ?? 0}%` },
+      { detail: 'à garder bas', label: 'Pression transfert', value: `${market?.summary.transferPressure ?? data.club?.economySummary?.transferPressure ?? 0}%` },
       { detail: 'suivi interne', label: 'Joueurs observés', value: String(prospects.length) },
     ],
     sections: [
@@ -734,6 +3281,69 @@ function buildTransfersContent(data: ModuleData) {
         title: 'Règles de négociation',
       },
     ],
+  };
+}
+
+function buildFallbackTransferMarketOffice(
+  club: Club | null,
+  finance: FinanceOffice | null,
+  squad: MySquad | null,
+): TransferMarketOffice {
+  const guidance = finance?.guidance ?? buildFallbackFinanceGuidance(finance, club, null);
+  const now = new Date();
+  const nextWindowOpensAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const nextWindowClosesAt = new Date(nextWindowOpensAt.getTime() + 3 * 24 * 60 * 60 * 1000);
+  const positions = Array.from(new Set((squad?.players ?? []).map((player) => player.position))).slice(0, 8) as TransferPlayerPosition[];
+
+  return {
+    club: {
+      id: club?.id ?? 'club',
+      name: club?.name ?? 'Mon club',
+    },
+    filters: {
+      age: {
+        max: 37,
+        min: 16,
+      },
+      overall: {
+        max: 80,
+        min: 45,
+      },
+      positions,
+      potential: {
+        max: 85,
+        min: 50,
+      },
+      priceMinor: {
+        max: guidance.transferPlan.safeTransferBudgetMinor,
+        min: 0,
+      },
+      sources: ['ALL', 'FREE_AGENT', 'LISTED_BY_CLUB'],
+    },
+    players: [],
+    summary: {
+      availablePlayers: 0,
+      averageTargetPlayerValueMinor: guidance.transferPlan.averageTargetPlayerValueMinor,
+      freeAgents: 0,
+      listedByClub: 0,
+      maxSuggestedSignings: guidance.transferPlan.maxSuggestedSignings,
+      retiredFiltered: 0,
+      safeTransferBudgetMinor: guidance.transferPlan.safeTransferBudgetMinor,
+      transferPressure: club?.economySummary?.transferPressure ?? 0,
+    },
+    window: {
+      arrivalLabel: 'Arrivée au prochain mercato',
+      arrivalMode: 'NEXT_WINDOW',
+      closesAt: null,
+      code: 'CLOSED',
+      currentWindowLabel: null,
+      daysRemaining: null,
+      isOpen: false,
+      negotiationsAllowed: true,
+      nextWindowClosesAt: nextWindowClosesAt.toISOString(),
+      nextWindowLabel: 'Mercato hivernal',
+      nextWindowOpensAt: nextWindowOpensAt.toISOString(),
+    },
   };
 }
 
@@ -793,52 +3403,617 @@ function buildContractsContent(data: ModuleData) {
 }
 
 function buildTrophiesContent(data: ModuleData) {
-  const standing = getCurrentStanding(data.season);
-  const nextMatch = data.season?.nextMatch;
-  const form = data.season?.recentForm.join(' ') || 'Aucune';
+  const trophies = data.trophies ?? buildFallbackTrophyOffice(data.club);
 
   return {
-    clubName: data.club?.name ?? 'Mon club',
+    clubName: trophies.club.name,
     metrics: [
-      { detail: data.season?.division.name ?? 'championnat', label: 'Classement', value: standing ? formatOrdinal(standing.position) : '-' },
-      { detail: 'total championnat', label: 'Points', value: String(standing?.points ?? 0) },
-      { detail: 'derniers matchs', label: 'Forme', value: form },
+      { detail: 'palmarès complet', label: 'Titres', value: String(trophies.totals.all) },
+      { detail: 'championnats gagnés', label: 'Championnats', value: String(trophies.totals.championships) },
+      { detail: 'coupes gagnées', label: 'Coupes', value: String(trophies.totals.cups) },
     ],
+    sections: [],
+  };
+}
+
+function buildFallbackTrophyOffice(club: Club | null): TrophyOffice {
+  return {
+    club: {
+      id: club?.id ?? 'club',
+      name: club?.name ?? 'Mon club',
+      wilayaName: club?.wilaya ?? null,
+    },
+    recent: [],
+    totals: {
+      all: 0,
+      championships: 0,
+      cups: 0,
+    },
+    trophies: filterTrophyItemsForClubZone(fallbackTrophyCatalog, { wilayaName: club?.wilaya ?? null }),
+  };
+}
+
+function filterTrophyItemsForClubZone(
+  items: TrophyItem[],
+  context: { regionName?: string | null; sector?: string | null; wilayaName?: string | null },
+) {
+  const visibleSectorCupType = toSectorCupTrophyType(resolveClubTrophyCupZone(context));
+  const sectorCupTypes = new Set(['CUP_CENTRE', 'CUP_EAST', 'CUP_NORTH', 'CUP_SOUTH', 'CUP_WEST']);
+
+  return items.filter((item) => !sectorCupTypes.has(item.type) || item.type === visibleSectorCupType);
+}
+
+function resolveClubTrophyCupZone(context: {
+  regionName?: string | null;
+  sector?: string | null;
+  wilayaName?: string | null;
+}) {
+  const wilayaName = context.wilayaName ? normalizeTrophyGeographicName(context.wilayaName) : null;
+  if (wilayaName) {
+    if (['alger', 'blida', 'boumerdes', 'tipaza', 'medea', 'bouira', 'tiziouzou', 'bejaia', 'chlef', 'aindefla'].includes(wilayaName)) {
+      return 'CENTRE';
+    }
+    if (['setif', 'constantine', 'annaba', 'batna', 'jijel', 'skikda', 'guelma', 'soukahras', 'oumelbouaghi', 'khenchela', 'tebessa', 'mila', 'bordjbouarreridj', 'msila', 'biskra', 'eltarf'].includes(wilayaName)) {
+      return 'EST';
+    }
+    if (['oran', 'tlemcen', 'sidibelabbes', 'mostaganem', 'mascara', 'relizane', 'aintemouchent', 'saida', 'tiaret', 'tissemsilt'].includes(wilayaName)) {
+      return 'OUEST';
+    }
+    if (['adrar', 'bechar', 'beniabbes', 'bordjbadjimokhtar', 'djanet', 'djelfa', 'elbayadh', 'elmeniaa', 'elmghair', 'eloued', 'ghardaia', 'illizi', 'inguezzam', 'insalah', 'laghouat', 'naama', 'ouargla', 'ouleddjellal', 'tamanrasset', 'timimoun', 'tindouf', 'touggourt'].includes(wilayaName)) {
+      return 'SUD';
+    }
+  }
+
+  if (context.sector === 'EST' || context.sector === 'OUEST' || context.sector === 'SUD') {
+    return context.sector;
+  }
+
+  const regionName = context.regionName ? normalizeTrophyGeographicName(context.regionName) : '';
+  if (regionName.includes('ouest')) return 'OUEST';
+  if (regionName.includes('sud')) return 'SUD';
+  if (regionName.includes('est')) return 'EST';
+
+  return 'CENTRE';
+}
+
+function toSectorCupTrophyType(zone: string) {
+  if (zone === 'EST') return 'CUP_EAST';
+  if (zone === 'OUEST') return 'CUP_WEST';
+  if (zone === 'SUD') return 'CUP_SOUTH';
+  return 'CUP_CENTRE';
+}
+
+function normalizeTrophyGeographicName(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function buildAchievementCatalog(data: ModuleData): AchievementCategory[] {
+  const standing = getCurrentStanding(data.season);
+  const trophies = data.trophies ?? buildFallbackTrophyOffice(data.club);
+  const players = data.squad?.players ?? [];
+  const facilities = data.facilities?.facilities ?? [];
+  const budgetMinor = data.finance?.accounting.budgetMinor ?? data.club?.economySummary?.budgetMinor ?? data.club?.budgetMinor ?? 0;
+  const projectedNetMinor = data.finance?.accounting.projectedNetAfterSeasonSalaryMinor ?? data.club?.economySummary?.netBalanceMinor ?? 0;
+  const ticketPriceMinor = data.finance?.ticketSettings.championshipTicketPriceMinor ?? data.club?.economySummary?.stadiumTicketPriceMinor ?? 0;
+  const winBonusMinor = data.finance?.matchBonuses.winBonusMinor ?? 0;
+  const sponsorSigned = Boolean(
+    data.finance?.sponsors.current ||
+      (data.club?.economySummary?.sponsorIncomeMinor ?? 0) > 0 ||
+      data.club?.economySummary?.sponsorTier,
+  );
+  const played = standing?.played ?? 0;
+  const wins = standing?.won ?? 0;
+  const losses = standing?.lost ?? 0;
+  const goalsFor = standing?.goalsFor ?? 0;
+  const goalsAgainst = standing?.goalsAgainst ?? 0;
+  const goalDifference = standing?.goalDifference ?? 0;
+  const unbeatenStreak = countUnbeatenForm(data.season?.recentForm ?? []);
+  const bestAttackGoals = Math.max(0, ...(data.season?.standings ?? []).map((item) => item.goalsFor));
+  const averageOverall = players.length ? Math.round(players.reduce((sum, player) => sum + player.overall, 0) / players.length) : data.club?.teamOverall ?? 0;
+  const averageMorale = players.length ? Math.round(players.reduce((sum, player) => sum + player.morale, 0) / players.length) : 0;
+  const goldenProspects = players.filter((player) => player.potential >= 75 && player.age <= 23).length;
+  const youngPlayers = players.filter((player) => player.age <= 21).length;
+  const hotPlayers = players.filter((player) => (player.form ?? 0) >= 8).length;
+  const lowMoralePlayers = players.filter((player) => player.morale < 35).length;
+  const trophyConsecutiveProgress = estimateConsecutiveTrophyProgress(trophies);
+  const wilayaChampionCount = getTrophyCount(trophies, 'CHAMPION_WILAYA');
+  const localCupCount = getTrophyCount(trophies, 'CUP_WILAYA') +
+    getTrophyCount(trophies, 'CUP_CENTRE') +
+    getTrophyCount(trophies, 'CUP_EAST') +
+    getTrophyCount(trophies, 'CUP_WEST') +
+    getTrophyCount(trophies, 'CUP_SOUTH') +
+    getTrophyCount(trophies, 'CUP_REGIONAL');
+  const stadiumLevel = getFacilityLevel(facilities, 'STADIUM');
+  const trainingLevel = getFacilityLevel(facilities, 'TRAINING_CENTER');
+  const academyLevel = getFacilityLevel(facilities, 'ACADEMY');
+
+  return [
+    {
+      icon: CalendarDays,
+      id: 'matches',
+      title: 'Matchs',
+      items: [
+        makeAchievement('first-win', 'Première victoire', 'Gagner un match officiel.', wins, 1),
+        makeAchievement('five-wins', '5 victoires', 'Installer une vraie dynamique.', wins, 5),
+        makeAchievement('ten-wins', '10 victoires', 'Transformer la saison en référence.', wins, 10),
+        makeAchievement('unbeaten-three', 'Invaincu 3 matchs', 'Ne pas perdre sur trois sorties.', unbeatenStreak, 3),
+        makeAchievement('unbeaten-five', 'Invaincu 5 matchs', 'Tenir une série sans défaite.', unbeatenStreak, 5),
+        makeAchievement('top-three', 'Top 3', 'S’installer sur le podium.', standing && standing.position <= 3 ? 1 : 0, 1),
+        makeAchievement('leader', 'Leader du championnat', 'Prendre la première place.', standing?.position === 1 ? 1 : 0, 1),
+        makeAchievement('manager-ten-games', '10 matchs gérés', 'Atteindre dix matchs officiels.', played, 10),
+      ],
+    },
+    {
+      icon: Target,
+      id: 'goals',
+      title: 'Buts',
+      items: [
+        makeAchievement('first-goal', 'Premier but', 'Marquer le premier but de l’ère manager.', goalsFor, 1),
+        makeAchievement('ten-goals', '10 buts', 'Atteindre dix buts en championnat.', goalsFor, 10),
+        makeAchievement('twenty-five-goals', '25 buts', 'Construire une attaque dangereuse.', goalsFor, 25),
+        makeAchievement('fifty-goals', '50 buts', 'Devenir une machine offensive.', goalsFor, 50),
+        makeAchievement('positive-difference', 'Différence positive', 'Avoir plus de buts pour que contre.', goalDifference > 0 ? 1 : 0, 1),
+        makeAchievement('best-attack', 'Meilleure attaque', 'Être l’équipe qui marque le plus.', goalsFor > 0 && goalsFor >= bestAttackGoals ? 1 : 0, 1),
+        makeAchievement('solid-defense', 'Défense solide', 'Encaisser cinq buts ou moins après cinq matchs.', played >= 5 && goalsAgainst <= 5 ? 1 : Math.max(0, played), 5),
+        makeAchievement('three-goal-average', 'Moyenne 3 buts', 'Atteindre trois buts par match.', played > 0 ? Math.round((goalsFor / played) * 10) : 0, 30, { progressLabel: played > 0 ? `${(goalsFor / played).toFixed(1).replace('.', ',')}/match` : '0/match' }),
+      ],
+    },
+    {
+      icon: Sparkles,
+      id: 'set-pieces',
+      title: 'Coups de pied arrêtés',
+      items: [
+        makeAchievement('first-penalty', 'Premier penalty', 'Marquer sur penalty.', 0, 1, { tracking: true }),
+        makeAchievement('five-penalties', '5 penalties', 'Devenir fiable dans la surface.', 0, 5, { tracking: true }),
+        makeAchievement('first-free-kick', 'Premier coup franc', 'Marquer le premier coup franc direct.', 0, 1, { tracking: true }),
+        makeAchievement('ten-free-kicks', '10 coups francs', 'Construire une réputation de spécialiste.', 0, 10, { tracking: true }),
+        makeAchievement('corner-assist', 'Premier corner décisif', 'Faire la différence sur corner.', 0, 1, { tracking: true }),
+        makeAchievement('set-piece-master', 'Tireur spécialiste', 'Cumuler penalties et coups francs décisifs.', 0, 15, { tracking: true }),
+      ],
+    },
+    {
+      icon: Trophy,
+      id: 'titles',
+      title: 'Titres',
+      items: [
+        makeAchievement('first-title', 'Premier titre', 'Soulever le premier trophée du club.', trophies.totals.all, 1),
+        makeAchievement('first-championship', 'Premier championnat', 'Gagner une division.', trophies.totals.championships, 1),
+        makeAchievement('first-cup', 'Première coupe', 'Gagner une compétition à élimination.', trophies.totals.cups, 1),
+        makeAchievement('three-consecutive-titles', '3 titres d’affilée', 'Enchaîner trois saisons avec trophée.', trophyConsecutiveProgress, 3),
+        makeAchievement('season-double', 'Doublé saison', 'Gagner championnat et coupe sur la même saison.', 0, 2, { tracking: true }),
+        makeAchievement('wilaya-champion', 'Champion Wilaya', 'Gagner le premier niveau local.', wilayaChampionCount, 1),
+        makeAchievement('local-cup', 'Coupe locale', 'Remporter une coupe régionale ou de wilaya.', localCupCount, 1),
+        makeAchievement('collector', 'Collectionneur', 'Accumuler cinq titres au palmarès.', trophies.totals.all, 5),
+      ],
+    },
+    {
+      icon: ShieldCheck,
+      id: 'club',
+      title: 'Club',
+      items: [
+        makeAchievement('club-founded', 'Fondation du club', 'Créer l’identité sportive.', data.club ? 1 : 0, 1),
+        makeAchievement('full-identity', 'Identité complète', 'Nom, stade, ultras et wilaya renseignés.', data.club?.name && data.club?.stadiumName && data.club?.ultrasName && data.club?.wilaya ? 1 : 0, 1),
+        makeAchievement('sponsor-signed', 'Sponsor signé', 'Sécuriser un partenaire financier.', sponsorSigned ? 1 : 0, 1),
+        makeAchievement('healthy-budget', 'Gestion saine', 'Garder au moins 10 M DZD de budget.', budgetMinor, 10_000_000, { progressLabel: formatCompactMoney(budgetMinor) }),
+        makeAchievement('solid-budget', 'Trésorerie solide', 'Garder au moins 25 M DZD.', budgetMinor, 25_000_000, { progressLabel: formatCompactMoney(budgetMinor) }),
+        makeAchievement('positive-season', 'Saison positive', 'Prévoir un solde de saison positif.', projectedNetMinor > 0 ? 1 : 0, 1),
+        makeAchievement('stadium-three', 'Stade niveau 3', 'Améliorer le stade au niveau 3.', stadiumLevel, 3),
+        makeAchievement('stadium-five', 'Stade niveau 5', 'Construire une base de revenus solide.', stadiumLevel, 5),
+        makeAchievement('training-two', 'Entraînement niveau 2', 'Améliorer le centre d’entraînement.', trainingLevel, 2),
+        makeAchievement('academy-start', 'Académie lancée', 'Débloquer une vraie filière jeunes.', academyLevel, 1),
+      ],
+    },
+    {
+      icon: UsersRound,
+      id: 'squad',
+      title: 'Effectif',
+      items: [
+        makeAchievement('eleven-players', 'Onze de départ', 'Avoir au moins onze joueurs.', players.length, 11),
+        makeAchievement('team-sixty', 'Équipe 60', 'Atteindre 60 de niveau moyen.', averageOverall, 60),
+        makeAchievement('team-seventy', 'Équipe 70', 'Atteindre 70 de niveau moyen.', averageOverall, 70),
+        makeAchievement('team-eighty', 'Équipe 80', 'Atteindre 80 de niveau moyen.', averageOverall, 80),
+        makeAchievement('young-player', 'Jeune lancé', 'Intégrer un joueur de 21 ans ou moins.', youngPlayers, 1),
+        makeAchievement('golden-generation', 'Génération dorée', 'Avoir trois jeunes à potentiel 75+.', goldenProspects, 3),
+        makeAchievement('positive-morale', 'Moral positif', 'Atteindre 70 de moral moyen.', averageMorale, 70),
+        makeAchievement('hot-player', 'Joueur en forme', 'Avoir un joueur avec forme 8+.', hotPlayers, 1),
+        makeAchievement('stable-dressing-room', 'Vestiaire stable', 'Aucun joueur sous 35 de moral.', players.length > 0 && lowMoralePlayers === 0 ? 1 : 0, 1),
+      ],
+    },
+    {
+      icon: Medal,
+      id: 'manager',
+      title: 'Manager',
+      items: [
+        makeAchievement('first-season', 'Première saison', 'Démarrer une saison officielle.', data.season ? 1 : 0, 1),
+        makeAchievement('ticket-policy', 'Billetterie définie', 'Fixer un tarif de championnat.', ticketPriceMinor > 0 ? 1 : 0, 1),
+        makeAchievement('win-bonus-policy', 'Prime victoire réglée', 'Définir une prime de victoire.', winBonusMinor > 0 ? 1 : 0, 1),
+        makeAchievement('promotion-zone', 'Zone de montée', 'Être dans une position de montée.', standing?.isPromotionZone ? 1 : 0, 1),
+        makeAchievement('never-give-up', 'Invaincu cette saison', 'Ne pas avoir encore perdu.', played > 0 && losses === 0 ? 1 : 0, 1),
+        makeAchievement('patient-builder', 'Bâtisseur patient', 'Atteindre quatre journées jouées.', played, 4),
+      ],
+    },
+  ];
+}
+
+function makeAchievement(
+  id: string,
+  title: string,
+  description: string,
+  progress: number,
+  target: number,
+  options: { progressLabel?: string; tracking?: boolean } = {},
+): AchievementItem {
+  const normalizedProgress = Math.max(0, Math.round(progress));
+  const normalizedTarget = Math.max(1, Math.round(target));
+  const status: AchievementStatus = options.tracking
+    ? 'TRACKING'
+    : normalizedProgress >= normalizedTarget
+      ? 'UNLOCKED'
+      : normalizedProgress > 0
+        ? 'IN_PROGRESS'
+        : 'LOCKED';
+
+  return {
+    description,
+    id,
+    progress: normalizedProgress,
+    progressLabel: options.progressLabel ?? (options.tracking ? 'Stat future' : `${Math.min(normalizedProgress, normalizedTarget)}/${normalizedTarget}`),
+    status,
+    target: normalizedTarget,
+    title,
+  };
+}
+
+function getAchievementStatusLabel(status: AchievementStatus) {
+  if (status === 'UNLOCKED') return 'Débloquée';
+  if (status === 'IN_PROGRESS') return 'En cours';
+  if (status === 'TRACKING') return 'À suivre';
+  return 'À faire';
+}
+
+function getAchievementStatusTone(status: AchievementStatus, accent: string) {
+  if (status === 'UNLOCKED') return accent;
+  if (status === 'IN_PROGRESS') return '#63D6FF';
+  if (status === 'TRACKING') return '#EACB76';
+  return '#AFC0D0';
+}
+
+function countUnbeatenForm(form: Array<'D' | 'N' | 'V'>) {
+  let count = 0;
+  for (const result of form) {
+    if (result === 'D') break;
+    count += 1;
+  }
+  return count;
+}
+
+function estimateConsecutiveTrophyProgress(trophies: TrophyOffice) {
+  const recentSeasonNames = new Set(trophies.recent.map((item) => item.seasonName));
+  return Math.min(3, Math.max(recentSeasonNames.size, trophies.totals.all > 0 ? 1 : 0));
+}
+
+function getTrophyCount(trophies: TrophyOffice, type: TrophyItem['type']) {
+  return trophies.trophies.find((item) => item.type === type)?.count ?? 0;
+}
+
+function getFacilityLevel(facilities: FacilitiesOffice['facilities'], type: FacilitiesOffice['facilities'][number]['type']) {
+  return facilities.find((facility) => facility.type === type)?.level ?? 0;
+}
+
+type SeasonMatch = MySeason['scheduledMatches'][number];
+type MatchSide = 'away' | 'home';
+type CompetitionSummary = {
+  drawn: number;
+  goalDifference: number;
+  goalsAgainst: number;
+  goalsFor: number;
+  lost: number;
+  played: number;
+  points: number;
+  won: number;
+};
+type DetailedMatchStats = {
+  fouls: number;
+  injuries: number;
+  possessionAverage: number;
+  redCards: number;
+  shots: number;
+  shotsOnTarget: number;
+  statsMatchCount: number;
+  xG: number;
+  yellowCards: number;
+};
+
+function buildStatisticsDashboardData(data: ModuleData): {
+  sections: DetailSection[];
+  total: CompetitionSummary;
+} {
+  const standing = getCurrentStanding(data.season);
+  const detailedMatches = getCurrentUserPlayedMatches(data.season, data.club);
+  const championshipMatches = detailedMatches.filter((match) => match.competitionType === 'CHAMPIONSHIP');
+  const cupMatches = detailedMatches.filter((match) => isCupCompetition(match.competitionType));
+  const friendlyMatches = detailedMatches.filter((match) => match.competitionType === 'FRIENDLY');
+  const championship = standing ? summaryFromStanding(standing) : summarizeMatches(championshipMatches, data.club);
+  const cups = summarizeMatches(cupMatches, data.club);
+  const friendlies = summarizeMatches(friendlyMatches, data.club);
+  const total = combineCompetitionSummaries([championship, cups, friendlies]);
+  const detailedStats = summarizeDetailedMatchStats(detailedMatches, data.club);
+  const players = data.squad?.players ?? [];
+  const averageOverall = players.length ? Math.round(players.reduce((sum, player) => sum + player.overall, 0) / players.length) : data.club?.teamOverall ?? 0;
+  const budgetMinor = data.finance?.accounting.budgetMinor ?? data.club?.economySummary?.budgetMinor ?? data.club?.budgetMinor ?? 0;
+  const manOfMatchCount = countManOfMatchEvents(detailedMatches, data.club);
+  const manOfMatchValue = manOfMatchCount > 0 ? String(manOfMatchCount) : 'À brancher';
+  const recentRows = detailedMatches
+    .slice()
+    .sort((left, right) => new Date(right.playedAt ?? right.scheduledAt ?? 0).getTime() - new Date(left.playedAt ?? left.scheduledAt ?? 0).getTime())
+    .slice(0, 4)
+    .map((match) => ({
+      detail: `${formatCompetitionType(match.competitionType)} - ${formatShortDate(match.playedAt ?? match.scheduledAt ?? new Date())}`,
+      label: formatMatchScoreline(match),
+      tone: getResultTone(getMatchResult(match, data.club)),
+      value: getMatchResult(match, data.club),
+    }));
+
+  return {
+    total,
     sections: [
       {
         rows: [
-          { detail: 'monter au classement', label: 'Championnat', value: standing && standing.position <= 3 ? 'En course' : 'A relancer' },
-          { detail: 'objectif régional', label: 'Coupe Wilaya', value: 'A jouer' },
-          { detail: 'parcours national', label: "Coupe d'Algérie", value: 'A préparer' },
+          { detail: data.season?.division.name ?? 'division', label: 'Classement', value: standing ? formatOrdinal(standing.position) : '-' },
+          { detail: 'toutes compétitions connues', label: 'Bilan', value: formatRecord(total) },
+          { detail: 'championnat', label: 'Points', value: String(standing?.points ?? total.points) },
+          { detail: 'buts pour / contre', label: 'Différence', value: formatSignedNumber(total.goalDifference) },
         ],
-        title: 'Objectifs trophées',
+        title: 'Bilan général',
       },
       {
         rows: [
-          { detail: data.season?.division.name ?? 'division', label: 'Championnat', value: standing ? formatOrdinal(standing.position) : '-' },
-          { detail: 'écart buts', label: 'Différence', value: formatSignedNumber(standing?.goalDifference ?? 0) },
-          { detail: 'journée actuelle', label: 'Journée', value: String(data.season?.currentMatchday ?? 1) },
+          { detail: formatCompetitionDetail(championship), label: 'Championnat', value: String(championship.played) },
+          { detail: formatCompetitionDetail(cups), label: 'Coupes', value: String(cups.played) },
+          { detail: formatCompetitionDetail(friendlies), label: 'Matchs amicaux', value: String(friendlies.played) },
         ],
-        title: 'Championnat',
+        title: 'Par compétition',
       },
       {
         rows: [
-          { detail: nextMatch?.competitionType === 'WILAYA_CUP' ? 'prochain match' : 'calendrier coupe', label: 'Coupe Wilaya', value: 'Surveiller' },
-          { detail: 'tirage à venir', label: 'Coupe secteur', value: 'A venir' },
-          { detail: 'objectif long terme', label: 'Coupe nationale', value: 'Ambition' },
+          { detail: 'toutes compétitions', label: 'Buts marqués', value: String(total.goalsFor) },
+          { detail: 'toutes compétitions', label: 'Buts encaissés', value: String(total.goalsAgainst) },
+          { detail: 'moyenne par match', label: 'Buts / match', value: total.played > 0 ? formatDecimal(total.goalsFor / total.played) : '0' },
+          { detail: 'matchs détaillés', label: 'Clean sheets', value: String(countCleanSheets(detailedMatches, data.club)) },
         ],
-        title: 'Coupes',
+        title: 'Attaque / Défense',
       },
       {
         rows: [
-          { detail: 'titres enregistrés', label: 'Championnat gagné', value: '0' },
-          { detail: 'coupes enregistrées', label: 'Coupes gagnées', value: '0' },
-          { detail: data.season?.season.name ?? 'Saison active', label: 'Historique', value: 'En cours' },
+          { detail: 'matchs avec stats détaillées', label: 'Cartons jaunes', value: String(detailedStats.yellowCards) },
+          { detail: 'matchs avec stats détaillées', label: 'Cartons rouges', value: String(detailedStats.redCards) },
+          { detail: 'fautes commises', label: 'Fautes', value: String(detailedStats.fouls) },
+          { detail: 'blessures en match', label: 'Blessures', value: String(detailedStats.injuries) },
         ],
-        title: 'Historique',
+        title: 'Discipline',
+      },
+      {
+        rows: [
+          { detail: 'total matchs détaillés', label: 'Tirs', value: String(detailedStats.shots) },
+          { detail: 'tirs cadrés', label: 'Cadrés', value: String(detailedStats.shotsOnTarget) },
+          { detail: 'possession moyenne', label: 'Possession', value: `${detailedStats.possessionAverage}%` },
+          { detail: 'expected goals cumulés', label: 'xG', value: formatDecimal(detailedStats.xG) },
+        ],
+        title: 'Performance match',
+      },
+      {
+        rows: [
+          { detail: 'stat à exposer depuis les news match', label: 'Homme du match', value: manOfMatchValue },
+          { detail: 'joueurs disponibles', label: 'Effectif', value: String(players.length) },
+          { detail: 'niveau moyen', label: 'GEN équipe', value: String(averageOverall) },
+          { detail: 'budget actuel', label: 'Budget', value: formatCompactMoney(budgetMinor) },
+        ],
+        title: 'Distinctions et club',
+      },
+      {
+        rows: recentRows.length > 0
+          ? recentRows
+          : [{ detail: 'aucun match terminé', label: 'Dernier match', value: '-' }],
+        title: 'Derniers matchs',
       },
     ],
   };
+}
+
+function getCurrentUserPlayedMatches(season: MySeason | null, club: Club | null) {
+  return (season?.scheduledMatches ?? []).filter((match) =>
+    match.status === 'PLAYED' &&
+    match.homeScore !== null &&
+    match.awayScore !== null &&
+    isCurrentUserScheduledMatch(match, club)
+  );
+}
+
+function isCurrentUserScheduledMatch(match: SeasonMatch, club: Club | null) {
+  return Boolean(
+    match.isCurrentUserMatch ||
+      (club?.id && (match.homeClubId === club.id || match.awayClubId === club.id)) ||
+      (club?.name && (match.homeClubName === club.name || match.awayClubName === club.name)),
+  );
+}
+
+function resolveCurrentUserSide(match: SeasonMatch, club: Club | null): MatchSide {
+  if (club?.id && match.awayClubId === club.id) return 'away';
+  if (club?.id && match.homeClubId === club.id) return 'home';
+  if (club?.name && match.awayClubName === club.name) return 'away';
+  return 'home';
+}
+
+function isCupCompetition(type: SeasonMatch['competitionType']) {
+  return type === 'ALGERIA_CUP' || type === 'REGIONAL_CUP' || type === 'SECTOR_CUP' || type === 'WILAYA_CUP';
+}
+
+function summaryFromStanding(standing: NonNullable<ReturnType<typeof getCurrentStanding>>): CompetitionSummary {
+  return {
+    drawn: standing.drawn,
+    goalDifference: standing.goalDifference,
+    goalsAgainst: standing.goalsAgainst,
+    goalsFor: standing.goalsFor,
+    lost: standing.lost,
+    played: standing.played,
+    points: standing.points,
+    won: standing.won,
+  };
+}
+
+function summarizeMatches(matches: SeasonMatch[], club: Club | null): CompetitionSummary {
+  return matches.reduce<CompetitionSummary>((summary, match) => {
+    const side = resolveCurrentUserSide(match, club);
+    const goalsFor = side === 'home' ? match.homeScore ?? 0 : match.awayScore ?? 0;
+    const goalsAgainst = side === 'home' ? match.awayScore ?? 0 : match.homeScore ?? 0;
+    const won = goalsFor > goalsAgainst ? 1 : 0;
+    const drawn = goalsFor === goalsAgainst ? 1 : 0;
+    const lost = goalsFor < goalsAgainst ? 1 : 0;
+
+    return {
+      drawn: summary.drawn + drawn,
+      goalDifference: summary.goalDifference + goalsFor - goalsAgainst,
+      goalsAgainst: summary.goalsAgainst + goalsAgainst,
+      goalsFor: summary.goalsFor + goalsFor,
+      lost: summary.lost + lost,
+      played: summary.played + 1,
+      points: summary.points + (won ? 3 : drawn ? 1 : 0),
+      won: summary.won + won,
+    };
+  }, emptyCompetitionSummary());
+}
+
+function combineCompetitionSummaries(summaries: CompetitionSummary[]) {
+  return summaries.reduce<CompetitionSummary>((total, summary) => ({
+    drawn: total.drawn + summary.drawn,
+    goalDifference: total.goalDifference + summary.goalDifference,
+    goalsAgainst: total.goalsAgainst + summary.goalsAgainst,
+    goalsFor: total.goalsFor + summary.goalsFor,
+    lost: total.lost + summary.lost,
+    played: total.played + summary.played,
+    points: total.points + summary.points,
+    won: total.won + summary.won,
+  }), emptyCompetitionSummary());
+}
+
+function emptyCompetitionSummary(): CompetitionSummary {
+  return {
+    drawn: 0,
+    goalDifference: 0,
+    goalsAgainst: 0,
+    goalsFor: 0,
+    lost: 0,
+    played: 0,
+    points: 0,
+    won: 0,
+  };
+}
+
+function summarizeDetailedMatchStats(matches: SeasonMatch[], club: Club | null): DetailedMatchStats {
+  const stats = matches.reduce(
+    (summary, match) => {
+      const side = resolveCurrentUserSide(match, club);
+      const teamStats = match.stats?.[side];
+      if (!teamStats) {
+        return summary;
+      }
+
+      return {
+        fouls: summary.fouls + teamStats.fouls,
+        injuries: summary.injuries + teamStats.injuries,
+        possession: summary.possession + teamStats.possession,
+        redCards: summary.redCards + teamStats.redCards,
+        shots: summary.shots + teamStats.shots,
+        shotsOnTarget: summary.shotsOnTarget + teamStats.shotsOnTarget,
+        statsMatchCount: summary.statsMatchCount + 1,
+        xG: summary.xG + teamStats.xG,
+        yellowCards: summary.yellowCards + teamStats.yellowCards,
+      };
+    },
+    {
+      fouls: 0,
+      injuries: 0,
+      possession: 0,
+      redCards: 0,
+      shots: 0,
+      shotsOnTarget: 0,
+      statsMatchCount: 0,
+      xG: 0,
+      yellowCards: 0,
+    },
+  );
+
+  return {
+    ...stats,
+    possessionAverage: stats.statsMatchCount > 0 ? Math.round(stats.possession / stats.statsMatchCount) : 0,
+  };
+}
+
+function countCleanSheets(matches: SeasonMatch[], club: Club | null) {
+  return matches.filter((match) => {
+    const side = resolveCurrentUserSide(match, club);
+    const goalsAgainst = side === 'home' ? match.awayScore ?? 0 : match.homeScore ?? 0;
+    return goalsAgainst === 0;
+  }).length;
+}
+
+function countManOfMatchEvents(matches: SeasonMatch[], club: Club | null) {
+  return matches.reduce((count, match) => {
+    const clubId = club?.id ?? null;
+    return count + match.summaryEvents.filter((event) =>
+      event.type === 'PLAYER_MOTM' &&
+      (!clubId || event.clubId === clubId)
+    ).length;
+  }, 0);
+}
+
+function getMatchResult(match: SeasonMatch, club: Club | null) {
+  const side = resolveCurrentUserSide(match, club);
+  const goalsFor = side === 'home' ? match.homeScore ?? 0 : match.awayScore ?? 0;
+  const goalsAgainst = side === 'home' ? match.awayScore ?? 0 : match.homeScore ?? 0;
+  if (goalsFor > goalsAgainst) return 'V';
+  if (goalsFor < goalsAgainst) return 'D';
+  return 'N';
+}
+
+function getResultTone(result: string) {
+  if (result === 'V') return '#99E600';
+  if (result === 'D') return '#FF9F6E';
+  return '#63D6FF';
+}
+
+function formatRecord(summary: CompetitionSummary) {
+  return `${summary.won}-${summary.drawn}-${summary.lost}`;
+}
+
+function formatCompetitionDetail(summary: CompetitionSummary) {
+  const matchLabel = summary.played > 1 ? 'matchs' : 'match';
+  return `${summary.played} ${matchLabel} - ${summary.won}V ${summary.drawn}N ${summary.lost}D`;
+}
+
+function formatCompetitionType(type: SeasonMatch['competitionType']) {
+  const labels: Record<SeasonMatch['competitionType'], string> = {
+    ALGERIA_CUP: "Coupe d'Algérie",
+    CHAMPIONSHIP: 'Championnat',
+    FRIENDLY: 'Amical',
+    REGIONAL_CUP: 'Coupe régionale',
+    SECTOR_CUP: 'Coupe secteur',
+    WILAYA_CUP: 'Coupe wilaya',
+  };
+
+  return labels[type];
+}
+
+function formatMatchScoreline(match: SeasonMatch) {
+  return `${match.homeClubName} ${match.homeScore ?? '-'}-${match.awayScore ?? '-'} ${match.awayClubName}`;
+}
+
+function formatDecimal(value: number) {
+  return value.toFixed(1).replace(/\.0$/, '').replace('.', ',');
 }
 
 function buildAchievementsContent(data: ModuleData) {
@@ -986,7 +4161,9 @@ type InboxResponseChoice = {
   navigate?: boolean;
 };
 
-function getInboxResponseChoices(category: ManagerInboxCategory): InboxResponseChoice[] {
+function getInboxResponseChoices(item: ManagerInboxItem): InboxResponseChoice[] {
+  const category = item.category;
+
   switch (category) {
     case 'PLAYER_STARTING':
       return [
@@ -1009,6 +4186,12 @@ function getInboxResponseChoices(category: ManagerInboxCategory): InboxResponseC
         { action: 'REJECT_RAISE', label: 'Refuser' },
       ];
     case 'CONTRACT':
+      if (isTransferNegotiationInboxItem(item)) {
+        return [
+          { action: 'ARCHIVE', label: 'Ouvrir négo', navigate: true },
+          { action: 'ARCHIVE', label: 'Plus tard' },
+        ];
+      }
       return [
         { action: 'OPEN_NEGOTIATION', label: 'Renouveler' },
         { action: 'ARCHIVE', label: 'Plus tard' },
@@ -1017,8 +4200,11 @@ function getInboxResponseChoices(category: ManagerInboxCategory): InboxResponseC
       return [{ action: 'ARCHIVE', label: 'Aller à la conférence', navigate: true }];
     case 'FRIENDLY':
     case 'SOCIAL':
-      return [{ action: 'ARCHIVE', label: 'Répondre' }];
+      return [{ action: 'ARCHIVE', label: 'Voir' }];
     case 'NEWS':
+      if (isFinanceInboxItem(item)) {
+        return [{ action: 'ARCHIVE', label: 'Ouvrir finance', navigate: true }];
+      }
       return [{ action: 'ARCHIVE', label: 'Classer' }];
     case 'DISCIPLINE':
       return [
@@ -1035,20 +4221,35 @@ function getInboxResponseChoices(category: ManagerInboxCategory): InboxResponseC
   }
 }
 
+function isFinanceInboxItem(item: ManagerInboxItem) {
+  return item.source === 'Conseiller financier' || item.fingerprint.startsWith('finance:');
+}
+
+function isTransferNegotiationInboxItem(item: ManagerInboxItem) {
+  const metadata = item.metadata;
+  return item.source === 'Marché des transferts' ||
+    item.fingerprint.startsWith('transfer-negotiation:') ||
+    Boolean(metadata && typeof metadata === 'object' && 'source' in metadata && metadata.source === 'TRANSFER_NEGOTIATION');
+}
+
 function needsFinance(kind: ManagerModuleKind) {
-  return ['contracts', 'finance', 'statistics', 'transfers'].includes(kind);
+  return ['achievements', 'contracts', 'finance', 'statistics', 'transfers'].includes(kind);
 }
 
 function needsSquad(kind: ManagerModuleKind) {
-  return ['contracts', 'statistics', 'transfers'].includes(kind);
+  return ['achievements', 'contracts', 'statistics', 'transfers'].includes(kind);
 }
 
 function needsSeason(kind: ManagerModuleKind) {
-  return ['achievements', 'mail', 'statistics', 'trophies'].includes(kind);
+  return ['achievements', 'contracts', 'mail', 'statistics', 'trophies'].includes(kind);
 }
 
 function needsFacilities(kind: ManagerModuleKind) {
-  return ['achievements', 'statistics'].includes(kind);
+  return ['achievements', 'finance', 'statistics'].includes(kind);
+}
+
+function needsTrophies(kind: ManagerModuleKind) {
+  return ['achievements', 'trophies'].includes(kind);
 }
 
 function getCurrentStanding(season: MySeason | null) {
@@ -1073,10 +4274,420 @@ function formatPosition(position: SquadPlayer['position'] | string) {
     LW: 'AG',
     RB: 'DD',
     RM: 'MD',
+    RWB: 'PDD',
     RW: 'AD',
     ST: 'BU',
+    LWB: 'PDG',
   };
   return labels[position] ?? position;
+}
+
+function positionLongLabel(position: string) {
+  const labels: Record<string, string> = {
+    AM: 'Milieu offensif',
+    CB: 'Défenseur central',
+    CM: 'Milieu central',
+    DM: 'Milieu défensif',
+    GK: 'Gardien',
+    LB: 'Latéral gauche',
+    LWB: 'Piston gauche',
+    LM: 'Milieu gauche',
+    LW: 'Ailier gauche',
+    RB: 'Latéral droit',
+    RWB: 'Piston droit',
+    RM: 'Milieu droit',
+    RW: 'Ailier droit',
+    ST: 'Avant-centre',
+  };
+  return labels[position] ?? 'Joueur';
+}
+
+function formatTransferSourceFilter(source: TransferMarketSourceFilter) {
+  if (source === 'FREE_AGENT') return 'Joueurs libres';
+  if (source === 'LISTED_BY_CLUB') return 'Mis en vente';
+  return 'Tous';
+}
+
+const negotiationRoleOptions: TransferNegotiationRole[] = ['BACKUP', 'PROSPECT', 'ROTATION', 'IMPORTANT', 'KEY_PLAYER'];
+
+function squadPlayerToNegotiationPlayer(player: SquadPlayer): TransferMarketPlayer {
+  return {
+    affordability: 'BUDGET_OK',
+    age: player.age,
+    arrivalLabel: 'Reste au club',
+    arrivalMode: 'IMMEDIATE',
+    attributes: player.attributes,
+    clubCrestUrl: null,
+    clubName: player.clubName,
+    contractExpiresAt: player.contract?.expiresAt ?? null,
+    displayName: player.displayName,
+    id: player.id,
+    negotiationStatusLabel: 'Renouvellement possible',
+    overall: player.overall,
+    position: player.position as TransferPlayerPosition,
+    potential: player.potential,
+    preferredFoot: player.preferredFoot,
+    releaseClauseMinor: player.contract?.releaseClauseMinor ?? null,
+    salaryMinor: player.contract?.salaryMinor ?? 0,
+    source: 'FREE_AGENT',
+    sourceLabel: 'Joueur du club',
+    valueMinor: player.contract?.valueMinor ?? 0,
+  };
+}
+
+function isContractInOneSeasonWindow(expiresAt: string | null, season: MySeason | null) {
+  if (!expiresAt) return false;
+  const expiry = new Date(expiresAt);
+  if (Number.isNaN(expiry.getTime())) return false;
+  const currentSeasonEndYear = resolveCurrentSeasonEndYear(season);
+  const oneSeasonLimit = new Date(Date.UTC(currentSeasonEndYear + 1, 5, 30, 23, 59, 59));
+  return expiry.getTime() <= oneSeasonLimit.getTime();
+}
+
+function formatContractSeasonWindow(expiresAt: string, season: MySeason | null) {
+  const expiry = new Date(expiresAt);
+  if (Number.isNaN(expiry.getTime())) return 'fin inconnue';
+  const currentSeasonEndYear = resolveCurrentSeasonEndYear(season);
+  if (expiry.getUTCFullYear() <= currentSeasonEndYear) {
+    return 'fin saison actuelle';
+  }
+  return '1 saison restante';
+}
+
+function resolveCurrentSeasonEndYear(season: MySeason | null) {
+  const seasonCodeYear = Number.parseInt(season?.season.code ?? '', 10);
+  if (Number.isFinite(seasonCodeYear) && seasonCodeYear > 2000) {
+    return seasonCodeYear;
+  }
+  const seasonNameYear = Number.parseInt(season?.season.name.match(/\d{4}/)?.[0] ?? '', 10);
+  if (Number.isFinite(seasonNameYear) && seasonNameYear > 2000) {
+    return seasonNameYear;
+  }
+  const now = new Date();
+  return now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear();
+}
+
+function buildNegotiationDraftDefaults(player: TransferMarketPlayer | null, negotiation: TransferNegotiationView | null) {
+  const active = negotiation?.negotiation;
+  const valueMinor = player?.valueMinor ?? active?.player.marketValueMinor ?? 0;
+  const transferFeeMinor = active?.transferFeeMinor ?? (player?.source === 'LISTED_BY_CLUB' ? player.valueMinor : 0);
+  const salaryMinor = active?.salaryMinor ?? player?.salaryMinor ?? 0;
+  const signingBonusMinor = active?.signingBonusMinor ?? Math.round(valueMinor * 0.08);
+  const releaseClauseMinor = active?.releaseClauseMinor ?? player?.releaseClauseMinor ?? Math.round(valueMinor * 1.7);
+
+  return {
+    exchangePlayerId: active?.exchangePlayerId ?? null,
+    releaseClauseText: releaseClauseMinor ? String(releaseClauseMinor) : '',
+    role: active?.role ?? (player && player.potential >= 72 ? 'IMPORTANT' : 'ROTATION') as TransferNegotiationRole,
+    salaryText: salaryMinor ? String(salaryMinor) : '',
+    signingBonusText: signingBonusMinor ? String(signingBonusMinor) : '',
+    transferFeeText: transferFeeMinor ? String(Math.max(1, Math.round(transferFeeMinor / 1_000_000))) : '',
+    yearsText: String(active?.years ?? 3),
+  };
+}
+
+function buildNegotiationTerms(input: {
+  exchangePlayerId: string | null;
+  isTransfer: boolean;
+  releaseClauseText: string;
+  role: TransferNegotiationRole;
+  salaryText: string;
+  signingBonusText: string;
+  transferFeeText: string;
+  yearsText: string;
+}): TransferNegotiationTerms {
+  return {
+    exchangePlayerId: input.exchangePlayerId,
+    releaseClauseMinor: parsePositiveInteger(input.releaseClauseText) ?? 0,
+    role: input.role,
+    salaryMinor: parsePositiveInteger(input.salaryText) ?? 0,
+    signingBonusMinor: parsePositiveInteger(input.signingBonusText) ?? 0,
+    transferFeeMinor: input.isTransfer ? parseTransferPriceLimitMinor(input.transferFeeText) ?? 0 : 0,
+    years: Math.min(5, Math.max(1, parsePositiveInteger(input.yearsText) ?? 3)),
+  };
+}
+
+function mergeNegotiationList(current: TransferNegotiationView[], next: TransferNegotiationView) {
+  return [next, ...current.filter((item) => item.negotiation.id !== next.negotiation.id)];
+}
+
+function isAcceptedContractRenewal(view: TransferNegotiationView) {
+  return view.negotiation.kind === 'CONTRACT_RENEWAL' && view.negotiation.status === 'ACCEPTED';
+}
+
+function applyAcceptedRenewalToSquad(current: MySquad | undefined, view: TransferNegotiationView): MySquad | undefined {
+  if (!isAcceptedContractRenewal(view) || !current) {
+    return current;
+  }
+
+  const negotiation = view.negotiation;
+  const expiresAt = addContractYearsIso(negotiation.acceptedAt ?? negotiation.updatedAt, negotiation.years ?? 3);
+
+  return {
+    ...current,
+    players: current.players.map((player) => {
+      if (player.id !== negotiation.playerId) {
+        return player;
+      }
+
+      return {
+        ...player,
+        contract: {
+          expiresAt,
+          releaseClauseMinor: negotiation.releaseClauseMinor ?? player.contract?.releaseClauseMinor ?? null,
+          salaryMinor: negotiation.salaryMinor ?? player.contract?.salaryMinor ?? 0,
+          valueMinor: player.contract?.valueMinor ?? negotiation.player.marketValueMinor,
+        },
+      };
+    }),
+  };
+}
+
+function addContractYearsIso(baseValue: string | null, years: number) {
+  const base = baseValue ? new Date(baseValue) : new Date();
+  const safeBase = Number.isNaN(base.getTime()) ? new Date() : base;
+  safeBase.setUTCFullYear(safeBase.getUTCFullYear() + years);
+  return safeBase.toISOString();
+}
+
+function nextExchangePlayerId(players: SquadPlayer[], current: string | null) {
+  const ids = [null, ...players.map((player) => player.id)];
+  const index = ids.indexOf(current);
+  return ids[(index + 1) % ids.length] ?? null;
+}
+
+function formatNegotiationRole(role: TransferNegotiationRole) {
+  const labels: Record<TransferNegotiationRole, string> = {
+    BACKUP: 'Remplaçant',
+    IMPORTANT: 'Important',
+    KEY_PLAYER: 'Joueur clé',
+    PROSPECT: 'Espoir',
+    ROTATION: 'Rotation',
+  };
+  return labels[role];
+}
+
+function formatNegotiationStatusLabel(status: TransferNegotiationView['negotiation']['status']) {
+  const labels: Record<TransferNegotiationView['negotiation']['status'], string> = {
+    ACCEPTED: 'Accord trouvé',
+    CANCELLED: 'Annulée',
+    CLUB_COUNTERED: 'Contre-proposition club',
+    EXPIRED: 'Expirée',
+    PLAYER_COUNTERED: 'Contre-proposition joueur',
+    REJECTED: 'Refusée',
+    WAITING_CLUB: 'Attente club',
+    WAITING_PLAYER: 'Attente joueur',
+  };
+  return labels[status];
+}
+
+function getNegotiationStatusTone(status: TransferNegotiationView['negotiation']['status'], accent: string) {
+  if (status === 'ACCEPTED') return '#99E600';
+  if (status === 'REJECTED' || status === 'CANCELLED' || status === 'EXPIRED') return '#FF7F7F';
+  if (status === 'CLUB_COUNTERED' || status === 'PLAYER_COUNTERED') return '#FFB870';
+  return accent;
+}
+
+function isTerminalNegotiationStatus(status: TransferNegotiationView['negotiation']['status']) {
+  return status === 'ACCEPTED' || status === 'CANCELLED' || status === 'EXPIRED' || status === 'REJECTED';
+}
+
+function formatNegotiationActor(actor: TransferNegotiationView['timeline'][number]['actor']) {
+  if (actor === 'BUYER_MANAGER') return 'Manager acheteur';
+  if (actor === 'SELLER_CLUB') return 'Club vendeur';
+  if (actor === 'PLAYER_AGENT') return 'Agent joueur';
+  return 'Système';
+}
+
+function formatNegotiationDecision(decision: TransferNegotiationView['timeline'][number]['decision']) {
+  if (decision === 'ACCEPT') return 'accepté';
+  if (decision === 'COUNTER') return 'contre-offre';
+  if (decision === 'REJECT') return 'refusé';
+  if (decision === 'WALK_AWAY') return 'abandon';
+  if (decision === 'CANCEL') return 'annulé';
+  return 'offre';
+}
+
+function formatTransferContractDate(value: string | null) {
+  return value ? formatShortDate(value) : 'Libre';
+}
+
+function formatPreferredFoot(value: TransferMarketPlayer['preferredFoot']) {
+  if (value === 'LEFT') return 'Gauche';
+  if (value === 'BOTH') return 'Deux pieds';
+  return 'Droit';
+}
+
+function nextTransferFilter<T>(items: T[], current: T): T {
+  const index = items.indexOf(current);
+  return items[(index + 1) % items.length] ?? items[0] ?? current;
+}
+
+function parsePositiveInteger(value: string) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function parseTransferPriceLimitMinor(value: string) {
+  const normalized = value.trim().replace(',', '.').replace(/\s/g, '');
+  const parsed = Number.parseFloat(normalized);
+  if (parsed === null) return null;
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return parsed >= 10_000 ? Math.round(parsed) : Math.round(parsed * 1_000_000);
+}
+
+function clampPercent(value: number) {
+  return Math.min(100, Math.max(0, value));
+}
+
+function updateFinanceTicketDraft(
+  draft: FinanceTicketSettings,
+  key: FinanceTicketKey,
+  delta: number,
+  range: FinanceRange,
+): FinanceTicketSettings {
+  return {
+    ...draft,
+    [key]: clampFinanceValue(draft[key] + delta, range),
+  };
+}
+
+function updateFinanceBonusDraft(
+  draft: FinanceMatchBonuses,
+  key: FinanceBonusKey,
+  delta: number,
+  range: FinanceRange,
+): FinanceMatchBonuses {
+  return {
+    ...draft,
+    [key]: clampFinanceValue(draft[key] + delta, range),
+  };
+}
+
+function clampFinanceValue(value: number, range: FinanceRange) {
+  return Math.max(range.minMinor, Math.min(range.maxMinor, Math.round(value)));
+}
+
+function buildFallbackFinanceGuidance(
+  finance: FinanceOffice | null,
+  club: Club | null,
+  facilities: FacilitiesOffice | null,
+): FinanceGuidance {
+  const economy = club?.economySummary;
+  const budgetMinor = finance?.accounting.budgetMinor ?? economy?.budgetMinor ?? club?.budgetMinor ?? 0;
+  const maintenanceMinor = finance?.accounting.maintenanceMinor ?? facilities?.maintenanceMinor ?? economy?.maintenanceMinor ?? 0;
+  const seasonSalaryDueMinor = finance?.accounting.seasonSalaryDueMinor ?? economy?.monthlySalaryBill ?? 0;
+  const projectedNetAfterSeasonSalaryMinor = finance?.accounting.projectedNetAfterSeasonSalaryMinor ?? economy?.netBalanceMinor ?? 0;
+  const safetyReserveMinor =
+    Math.round(seasonSalaryDueMinor * 0.55) + maintenanceMinor * 2 + Math.max(0, -projectedNetAfterSeasonSalaryMinor);
+  const safeTransferBudgetMinor = Math.max(0, Math.min(Math.max(0, budgetMinor - safetyReserveMinor), Math.round(budgetMinor * 0.35)));
+  const ticketSettings = finance?.ticketSettings;
+  const bonuses = finance?.matchBonuses;
+
+  return {
+    matchBonusBounds: {
+      draw: {
+        maxMinor: 10_000,
+        minMinor: 0,
+        recommendedMinor: bonuses?.drawBonusMinor ?? 4_000,
+      },
+      win: {
+        maxMinor: 30_000,
+        minMinor: 0,
+        recommendedMinor: bonuses?.winBonusMinor ?? 12_000,
+      },
+    },
+    rewards: {
+      algeriaCupWinnerMinor: 3_000_000,
+      championMinor: 320_000,
+      promotionMinor: 240_000,
+      runnerUpMinor: 190_000,
+      thirdPlaceMinor: 110_000,
+      wilayaCupWinnerMinor: 220_000,
+    },
+    ticketBounds: {
+      algeriaCup: {
+        maxMinor: 450,
+        minMinor: 120,
+        recommendedMinor: ticketSettings?.algeriaCupTicketPriceMinor ?? 210,
+      },
+      championship: {
+        maxMinor: 250,
+        minMinor: 80,
+        recommendedMinor: ticketSettings?.championshipTicketPriceMinor ?? economy?.stadiumTicketPriceMinor ?? 150,
+      },
+      wilayaCup: {
+        maxMinor: 300,
+        minMinor: 100,
+        recommendedMinor: ticketSettings?.wilayaCupTicketPriceMinor ?? 180,
+      },
+    },
+    transferPlan: {
+      averageTargetPlayerValueMinor: Math.round(safeTransferBudgetMinor / 5),
+      maxSuggestedSignings: 5,
+      safeTransferBudgetMinor,
+      safetyReserveMinor,
+    },
+  };
+}
+
+function getSponsorVisual(sponsor: FinanceSponsorOffer) {
+  if (sponsor.id === 'SONATRAK') {
+    return {
+      background: 'rgba(255,159,110,0.18)',
+      border: 'rgba(255,159,110,0.65)',
+      logo: 'ST',
+      text: '#FFB870',
+    };
+  }
+  if (sponsor.id === 'CIVITAF') {
+    return {
+      background: 'rgba(99,214,255,0.16)',
+      border: 'rgba(99,214,255,0.62)',
+      logo: 'CV',
+      text: '#63D6FF',
+    };
+  }
+
+  return {
+    background: 'rgba(153,230,0,0.18)',
+    border: 'rgba(153,230,0,0.68)',
+    logo: 'MZ',
+    text: '#99E600',
+  };
+}
+
+function getSponsorPayoutLabel(sponsor: FinanceSponsorOffer) {
+  if (sponsor.contractType === 'WIN_BONUS') return 'Prime par victoire';
+  if (sponsor.contractType === 'WEEKLY') return 'Versement régulier';
+  return 'Contrat saison';
+}
+
+function getSponsorFallbackDescription(sponsor: FinanceSponsorOffer) {
+  if (sponsor.contractType === 'WIN_BONUS') return 'Sponsor performance : tu gagnes quand ton équipe gagne.';
+  if (sponsor.contractType === 'WEEKLY') return 'Sponsor régulier pour lisser les charges de la saison.';
+  return 'Sponsor stable pour sécuriser le début de saison.';
+}
+
+function getActiveCupRewardMinor(finance: FinanceOffice | null, guidance: FinanceGuidance) {
+  const label = finance?.activeCupTicket.label ?? '';
+  if (label.includes('Algérie')) return guidance.rewards.algeriaCupWinnerMinor;
+  return guidance.rewards.wilayaCupWinnerMinor;
+}
+
+function estimateFinanceTicketIncome(club: Club | null, ticketPriceMinor: number) {
+  const economy = club?.economySummary;
+  const capacity = economy?.stadiumCapacity ?? 1_500;
+  const attendanceRate = 0.35;
+  const concessionRate = 0.08;
+  const attendance = Math.round(capacity * attendanceRate);
+  const ticketRevenueMinor = attendance * Math.max(0, ticketPriceMinor);
+
+  return Math.round(ticketRevenueMinor + ticketRevenueMinor * concessionRate);
+}
+
+function formatCompactRange(range: FinanceRange) {
+  return `${formatCompactMoney(range.minMinor)} à ${formatCompactMoney(range.maxMinor)}`;
 }
 
 function formatOrdinal(value: number) {
@@ -1115,6 +4726,24 @@ function formatShortDate(value: string | Date) {
 }
 
 const styles = StyleSheet.create({
+  achievementCategoryCard: { backgroundColor: 'rgba(4,20,34,0.9)', borderColor: 'rgba(145,185,225,0.32)', borderRadius: 8, borderWidth: 1, flexBasis: '48%', flexGrow: 1, minWidth: 255 },
+  achievementCategoryGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  achievementCategoryHeader: { alignItems: 'center', flexDirection: 'row', gap: 8, marginBottom: 7 },
+  achievementCategoryIcon: { alignItems: 'center', backgroundColor: 'rgba(8,30,50,0.72)', borderRadius: 8, borderWidth: 1, justifyContent: 'center' },
+  achievementCategoryMeta: { color: '#AFC0D0', fontWeight: '800' },
+  achievementCategoryTitleBlock: { flex: 1, minWidth: 0 },
+  achievementDescription: { color: '#AFC0D0', fontWeight: '700' },
+  achievementItemList: { flex: 1 },
+  achievementProgressFill: { borderRadius: 999, height: '100%' },
+  achievementProgressRow: { alignItems: 'center', flexDirection: 'row', gap: 7, marginTop: 5 },
+  achievementProgressText: { fontWeight: '900', maxWidth: 68, textAlign: 'right' },
+  achievementProgressTrack: { backgroundColor: 'rgba(232,243,255,0.12)', borderRadius: 999, flex: 1, height: 5, overflow: 'hidden' },
+  achievementRow: { backgroundColor: 'rgba(8,30,50,0.62)', borderColor: 'rgba(145,185,225,0.24)', borderRadius: 8, borderWidth: 1 },
+  achievementRowTop: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  achievementScrollContent: { paddingBottom: 12 },
+  achievementStatus: { fontWeight: '900', maxWidth: 76, textAlign: 'right' },
+  achievementText: { flex: 1, minWidth: 0 },
+  achievementTitle: { color: '#FFFFFF', fontWeight: '900' },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,8,18,0.42)' },
   background: { flex: 1 },
   backButton: { alignItems: 'center', backgroundColor: 'rgba(3,18,30,0.78)', borderColor: 'rgba(220,235,255,0.45)', borderRadius: 999, borderWidth: 1, justifyContent: 'center' },
@@ -1128,6 +4757,39 @@ const styles = StyleSheet.create({
   detailText: { flex: 1, minWidth: 0 },
   detailValue: { fontWeight: '900', maxWidth: 118, textAlign: 'right' },
   eyebrow: { fontWeight: '900', textTransform: 'uppercase' },
+  civitafDot: { borderRadius: 999, height: 5, width: 5 },
+  civitafMark: { alignItems: 'center', gap: 1 },
+  civitafRing: { alignItems: 'center', borderRadius: 999, borderWidth: 2, justifyContent: 'center' },
+  financeActionButton: { alignItems: 'center', borderRadius: 7, flexDirection: 'row', gap: 6, justifyContent: 'center' },
+  financeActionText: { color: '#061421', fontWeight: '900', textTransform: 'uppercase' },
+  financeControl: { backgroundColor: 'rgba(8,30,50,0.62)', borderColor: 'rgba(145,185,225,0.24)', borderRadius: 8, borderWidth: 1, flex: 1, minWidth: 160 },
+  financeControlGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  financeControlHeader: { alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'space-between' },
+  financeControlLabel: { color: '#FFFFFF', fontWeight: '900' },
+  financeControlRange: { color: '#AFC0D0', fontWeight: '800' },
+  financeControlValue: { flex: 1, fontWeight: '900', textAlign: 'center' },
+  financeErrorText: { color: '#FFB870', fontWeight: '800' },
+  financeHalfPanel: { flex: 1, minWidth: 230 },
+  financeInfoDetail: { color: '#AFC0D0', fontWeight: '700' },
+  financeInfoLabel: { color: '#C9D7E5', fontWeight: '900' },
+  financeInfoRow: { alignItems: 'center', borderBottomColor: 'rgba(145,185,225,0.12)', borderBottomWidth: 1, flexDirection: 'row', gap: 8, minHeight: 25, paddingBottom: 4 },
+  financeInfoRowCompact: { minHeight: 18, paddingBottom: 2 },
+  financeInfoText: { flex: 1, minWidth: 0 },
+  financeInfoValue: { fontWeight: '900', maxWidth: 130, textAlign: 'right' },
+  financeMiniCard: { backgroundColor: 'rgba(4,20,34,0.9)', borderRadius: 8, borderWidth: 1, flex: 1, minWidth: 0 },
+  financeMiniDetail: { color: '#AFC0D0', fontWeight: '800' },
+  financeMiniHeader: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+  financeMiniLabel: { color: '#C9D7E5', fontWeight: '900', textTransform: 'uppercase' },
+  financeMiniValue: { fontWeight: '900' },
+  financeMutedText: { color: '#AFC0D0', fontWeight: '800' },
+  financePanel: { backgroundColor: 'rgba(4,20,34,0.9)', borderColor: 'rgba(145,185,225,0.32)', borderRadius: 8, borderWidth: 1 },
+  financePanelTitle: { color: '#FFFFFF', fontWeight: '900' },
+  financePanelTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 6 },
+  financeScrollContent: { paddingBottom: 12 },
+  financeStepper: { alignItems: 'center', flexDirection: 'row', gap: 6, marginTop: 6 },
+  financeStepButton: { alignItems: 'center', backgroundColor: 'rgba(3,18,30,0.82)', borderRadius: 999, borderWidth: 1, justifyContent: 'center' },
+  financeSummaryGrid: { flexDirection: 'row' },
+  financeTwoColumn: { flexDirection: 'row', flexWrap: 'wrap' },
   header: { alignItems: 'center', flexDirection: 'row', gap: 9 },
   headerEyebrow: { fontWeight: '900', textTransform: 'uppercase' },
   headerText: { flex: 1, minWidth: 0 },
@@ -1142,6 +4804,9 @@ const styles = StyleSheet.create({
   metricGrid: { flexDirection: 'row' },
   metricLabel: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
   metricValue: { fontWeight: '900' },
+  mobilizBar: { borderRadius: 999, width: 4 },
+  mobilizBars: { alignItems: 'flex-end', flexDirection: 'row', gap: 2, height: 16 },
+  mobilizMark: { alignItems: 'center', gap: 1 },
   mailActionRow: { flexDirection: 'row', flexWrap: 'wrap' },
   mailBodyScroll: { maxHeight: 120 },
   mailBodyText: { color: '#EAF3FF', fontWeight: '700' },
@@ -1169,4 +4834,342 @@ const styles = StyleSheet.create({
   sectionHeader: { alignItems: 'center', flexDirection: 'row', gap: 6, marginBottom: 7 },
   sectionMark: { borderRadius: 999, height: 8, width: 8 },
   sectionTitle: { color: '#FFFFFF', fontWeight: '900' },
+  transferEmptyState: {
+    backgroundColor: 'rgba(4,20,34,0.9)',
+    borderColor: 'rgba(145,185,225,0.32)',
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 4,
+  },
+  transferFilterFooter: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  transferFilterHeader: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
+  transferFilterPanel: {
+    backgroundColor: 'rgba(4,20,34,0.9)',
+    borderColor: 'rgba(145,185,225,0.32)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferInputGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferInfoLabel: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
+  transferInfoPill: {
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexGrow: 1,
+    minWidth: 120,
+  },
+  transferInfoStrip: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferInfoValue: { fontWeight: '900' },
+  transferAttributeCard: {
+    backgroundColor: 'rgba(4,20,34,0.86)',
+    borderColor: 'rgba(145,185,225,0.22)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexBasis: '48%',
+    flexGrow: 1,
+    minWidth: 170,
+  },
+  transferAttributeCardTitle: { color: '#FFFFFF', fontWeight: '900' },
+  transferAttributeFill: { borderRadius: 999, height: '100%' },
+  transferAttributeIcon: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,235,47,0.11)',
+    borderColor: 'rgba(141,235,47,0.32)',
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  transferAttributeLabel: { color: '#C4D3E4', fontWeight: '800' },
+  transferAttributeLabelRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  transferAttributeLine: { gap: 3 },
+  transferAttributeTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 6 },
+  transferAttributeTrack: { backgroundColor: 'rgba(234,243,255,0.12)', borderRadius: 999, overflow: 'hidden' },
+  transferAttributeValue: { fontWeight: '900' },
+  transferAttributesGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferAttributesHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  transferAttributesMeta: { color: '#AFC0D0', fontWeight: '800' },
+  transferAttributesSection: {
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderColor: 'rgba(145,185,225,0.24)',
+    borderRadius: 8,
+    borderWidth: 1,
+    padding: 8,
+  },
+  transferAttributesTitle: { color: '#FFFFFF', fontWeight: '900' },
+  transferContractGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferContractItem: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderColor: 'rgba(145,185,225,0.22)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexGrow: 1,
+    minWidth: 115,
+  },
+  transferContractLabel: { color: '#AFC0D0', fontWeight: '900', marginTop: 3, textTransform: 'uppercase' },
+  transferContractValue: { fontWeight: '900', marginTop: 2 },
+  transferClubCrest: {
+    backgroundColor: 'rgba(234,243,255,0.08)',
+    borderColor: 'rgba(234,243,255,0.18)',
+    borderRadius: 5,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  transferDetailModal: {
+    backgroundColor: 'rgba(3,19,34,0.98)',
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 9,
+    maxHeight: '92%',
+    width: '92%',
+  },
+  transferDetailMetric: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.66)',
+    borderColor: 'rgba(145,185,225,0.22)',
+    borderRadius: 8,
+    borderWidth: 1,
+    minWidth: 92,
+  },
+  transferDetailMetricLabel: { color: '#AFC0D0', fontWeight: '900', marginTop: 2, textTransform: 'uppercase' },
+  transferDetailMetricValue: { fontWeight: '900', marginTop: 1 },
+  transferJersey: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(3,18,30,0.72)',
+    borderColor: 'rgba(141,235,47,0.24)',
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  transferJerseyNumber: { color: '#FFFFFF', fontWeight: '900', textAlign: 'center' },
+  transferJerseyPosition: { color: '#AFC0D0', fontWeight: '900', textAlign: 'center' },
+  transferJerseyTextLayer: { alignItems: 'center', gap: 1, position: 'absolute' },
+  transferListColumn: {
+    color: '#AFC0D0',
+    fontWeight: '900',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    width: 34,
+  },
+  transferListColumnValue: {
+    fontWeight: '900',
+    textAlign: 'center',
+    width: 34,
+  },
+  transferListHeader: {
+    alignItems: 'center',
+    borderBottomColor: 'rgba(145,185,225,0.18)',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+    paddingBottom: 5,
+  },
+  transferListHeaderText: {
+    color: '#AFC0D0',
+    flex: 1,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  transferListIdentityCell: { alignItems: 'center', flexDirection: 'row', gap: 6, minWidth: 0 },
+  transferListMainCell: { flex: 1, minWidth: 0 },
+  transferListNameBlock: { flex: 1, minWidth: 0 },
+  transferListPanel: {
+    backgroundColor: 'rgba(4,20,34,0.9)',
+    borderColor: 'rgba(145,185,225,0.32)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferListRow: {
+    alignItems: 'center',
+    borderBottomColor: 'rgba(145,185,225,0.12)',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+    minHeight: 42,
+  },
+  transferListWideColumn: {
+    color: '#AFC0D0',
+    fontWeight: '900',
+    textAlign: 'right',
+    textTransform: 'uppercase',
+    width: 82,
+  },
+  transferListWideValue: {
+    fontWeight: '900',
+    textAlign: 'right',
+    width: 82,
+  },
+  transferMarketPanel: {
+    backgroundColor: 'rgba(4,20,34,0.9)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferExchangeBox: {
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderColor: 'rgba(145,185,225,0.24)',
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 5,
+  },
+  transferNegotiationActionRow: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferNegotiationFormGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferNegotiationHint: { fontWeight: '800' },
+  transferNegotiationList: {},
+  transferNegotiationModal: {
+    backgroundColor: 'rgba(4,20,34,0.98)',
+    borderRadius: 8,
+    borderWidth: 1,
+    maxHeight: '88%',
+    maxWidth: 620,
+    width: '92%',
+  },
+  transferNegotiationPanel: {
+    backgroundColor: 'rgba(4,20,34,0.9)',
+    borderColor: 'rgba(145,185,225,0.32)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferNegotiationRow: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'space-between',
+  },
+  transferNegotiationStatus: { fontWeight: '900', maxWidth: 150, textAlign: 'right' },
+  transferNegotiationSummary: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  transferNegotiationText: { flex: 1, minWidth: 0 },
+  transferTimelineBox: {
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderColor: 'rgba(145,185,225,0.24)',
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 6,
+  },
+  transferTimelineMessage: { color: '#EAF3FF', fontWeight: '800' },
+  transferTimelineRow: {
+    borderTopColor: 'rgba(145,185,225,0.18)',
+    borderTopWidth: 1,
+    gap: 2,
+    paddingTop: 5,
+  },
+  transferNegotiateButton: {
+    alignItems: 'center',
+    borderRadius: 7,
+    flexDirection: 'row',
+    gap: 5,
+    justifyContent: 'center',
+  },
+  transferNegotiateText: { color: '#061421', fontWeight: '900', textTransform: 'uppercase' },
+  transferNumberInput: { color: '#EAF3FF', fontWeight: '900', padding: 0 },
+  transferNumberInputWrap: {
+    backgroundColor: 'rgba(8,30,50,0.7)',
+    borderColor: 'rgba(145,185,225,0.26)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexGrow: 1,
+    minWidth: 110,
+  },
+  transferPanelHeader: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
+  transferPageButton: {
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  transferPageButtonText: { fontWeight: '900', textTransform: 'uppercase' },
+  transferPageText: { color: '#EAF3FF', fontWeight: '900' },
+  transferPaginationRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  transferPlayerIdentity: { flex: 1, minWidth: 0 },
+  transferPlayerLastName: { color: '#FFFFFF', fontWeight: '900' },
+  transferPlayerRoleLine: { color: '#C4D3E4', fontWeight: '800' },
+  transferPlayerSheetHero: {
+    backgroundColor: 'rgba(8,30,50,0.58)',
+    borderColor: 'rgba(145,185,225,0.22)',
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+  },
+  transferPlayerCardExpensive: { borderColor: 'rgba(255,184,112,0.55)' },
+  transferPotentialValue: { fontWeight: '900' },
+  transferProfileLabel: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
+  transferProfileLabelRow: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+  transferProfileRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+  transferProfileSection: {
+    backgroundColor: 'rgba(8,30,50,0.5)',
+    borderColor: 'rgba(145,185,225,0.18)',
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 7,
+  },
+  transferProfileValue: { color: '#FFFFFF', fontWeight: '900', maxWidth: '55%', textAlign: 'right' },
+  transferRatingCaption: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
+  transferRatingCircle: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,235,47,0.14)',
+    borderColor: 'rgba(141,235,47,0.45)',
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  transferRatingLine: { alignItems: 'center', flexDirection: 'row' },
+  transferRatingValue: { color: '#FFFFFF', fontWeight: '900' },
+  transferResetButton: {
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  transferResetText: { fontWeight: '900', textTransform: 'uppercase' },
+  transferScrollContent: { paddingBottom: 12 },
+  transferSelectButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.7)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    minWidth: 150,
+  },
+  transferSelectLabel: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
+  transferSelectRow: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferSelectTextBlock: { flex: 1, minWidth: 0 },
+  transferSelectValue: { color: '#FFFFFF', fontWeight: '900' },
+  transferStatusStack: { width: 132 },
+  transferWindowBadge: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.72)',
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 5,
+  },
+  transferWindowBadgeText: { fontWeight: '900', textTransform: 'uppercase' },
+  trophyGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  trophyIconFrame: { alignItems: 'center', backgroundColor: 'rgba(232,243,255,0.08)', borderColor: 'rgba(234,203,118,0.38)', borderRadius: 8, borderWidth: 1, justifyContent: 'center' },
+  trophyIconImage: { height: '100%', width: '100%' },
+  trophyScrollContent: { paddingBottom: 12 },
+  trophyTile: { alignItems: 'center', backgroundColor: 'rgba(8,30,50,0.62)', borderColor: 'rgba(145,185,225,0.28)', borderRadius: 8, borderWidth: 1, flexDirection: 'row', flexGrow: 1, gap: 7, minWidth: 150 },
+  trophyTileCount: { fontWeight: '900' },
+  trophyTileLabel: { color: '#FFFFFF', fontWeight: '900' },
+  trophyTileText: { flex: 1, minWidth: 0 },
+  sponsorButton: { alignItems: 'center', borderRadius: 7, justifyContent: 'center', marginTop: 4 },
+  sponsorButtonText: { fontWeight: '900', textTransform: 'uppercase' },
+  sponsorCard: { backgroundColor: 'rgba(8,30,50,0.62)', borderRadius: 8, borderWidth: 1, flex: 1, minWidth: 170 },
+  sponsorDescription: { color: '#C9D7E5', fontWeight: '700', minHeight: 20 },
+  sponsorGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  sponsorLogo: { alignItems: 'center', borderRadius: 8, borderWidth: 1, justifyContent: 'center' },
+  sponsorLogoText: { fontWeight: '900' },
+  sponsorName: { color: '#FFFFFF', fontWeight: '900' },
+  sponsorNumbers: { marginTop: 2 },
+  sponsorTitleBlock: { flex: 1, minWidth: 0 },
+  sponsorTopRow: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  sponsorType: { fontWeight: '900', textTransform: 'uppercase' },
+  sonatrakDiamond: { borderRadius: 2, transform: [{ rotate: '45deg' }] },
+  sonatrakMark: { alignItems: 'center', gap: 1 },
 });

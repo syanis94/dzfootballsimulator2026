@@ -17,6 +17,7 @@ import { ActivityIndicator, Image, ImageBackground, Pressable, StyleSheet, View 
 import type { ImageSourcePropType } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ClubAssetImage } from '@/features/clubs/components/club-asset-image';
 import { getMyClub, type Club } from '@/features/clubs/api/clubs-api';
 import {
   claimGeneratedBoost,
@@ -26,6 +27,7 @@ import {
   type FacilityType,
 } from '@/features/facilities/api/facilities-api';
 import { getMyClubFinance, type FinanceOffice } from '@/features/finances/api/finances-api';
+import { FriendsButton } from '@/features/friends/components/friends-button';
 import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { AppText } from '@/shared/components/app-text';
 import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
@@ -108,6 +110,7 @@ export default function ClubTabScreen() {
   const club = data?.club;
   const economy = club?.economySummary;
   const clubName = club?.name ?? 'Bejaia FC';
+  const clubCrestUrl = club?.crestUrl ?? club?.assets?.crest?.url ?? null;
   const { data: facilitiesData, isLoading: isFacilitiesLoading } = useQuery({
     enabled: Boolean(club),
     queryFn: getMyClubFacilities,
@@ -142,7 +145,10 @@ export default function ClubTabScreen() {
       <SafeAreaView edges={[]} style={styles.screen}>
         <GameTopControls
           left={<GameTopButton icon={Menu} label="Menu principal" scale={scale} />}
-          right={<ManagerNotificationsButton scale={scale} />}
+          right={[
+            <FriendsButton key="friends" scale={scale} />,
+            <ManagerNotificationsButton key="notifications" scale={scale} />,
+          ]}
           scale={scale}
           style={{ left: scale.sx(12), right: scale.sx(12), top: scale.sy(8) }}
         />
@@ -160,6 +166,7 @@ export default function ClubTabScreen() {
                 budgetLabel={formatCompactMoney(budgetMinor, 1)}
                 clubMeta={buildClubMeta(club)}
                 clubName={clubName}
+                crestUrl={clubCrestUrl}
                 facilitiesProgressLabel={`Niveau global : ${facilitiesProgress}%`}
                 facilitiesStars={formatStarRating(facilitiesProgress)}
                 maintenanceLabel={formatCompactMoney(maintenanceMinor, 2)}
@@ -609,6 +616,7 @@ function OverviewBar({
   budgetLabel,
   clubMeta,
   clubName,
+  crestUrl,
   facilitiesProgressLabel,
   facilitiesStars,
   maintenanceLabel,
@@ -619,6 +627,7 @@ function OverviewBar({
   budgetLabel: string;
   clubMeta: string;
   clubName: string;
+  crestUrl?: string | null;
   facilitiesProgressLabel: string;
   facilitiesStars: string;
   maintenanceLabel: string;
@@ -633,7 +642,7 @@ function OverviewBar({
         accessibilityRole="button"
         onPress={() => router.push(clubCustomizeRoute)}
         style={({ pressed }) => [styles.clubHeader, pressed && styles.pressedSoft]}>
-        <Crest scale={scale} title={clubName} />
+        <Crest scale={scale} title={clubName} url={crestUrl} />
         <View style={styles.clubHeaderText}>
           <AppText numberOfLines={1} style={[styles.clubName, { fontSize: scale.fs(15), lineHeight: scale.fs(18) }]}>
             {clubName}
@@ -809,13 +818,21 @@ function MetricTile({
   );
 }
 
-function Crest({ scale, title }: { scale: GameScale; title: string }) {
+function Crest({ scale, title, url }: { scale: GameScale; title: string; url?: string | null }) {
   return (
-    <View style={[styles.crest, { height: scale.s(44), width: scale.s(38) }]}>
-      <AppText numberOfLines={1} style={[styles.crestTop, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>{title.split(' ')[0]}</AppText>
-      <Shield color="#5DB4FF" size={scale.s(15)} strokeWidth={2.5} />
-      <AppText style={[styles.crestBottom, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>FC</AppText>
-    </View>
+    <ClubAssetImage
+      fallback={(
+        <>
+          <AppText numberOfLines={1} style={[styles.crestTop, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>{title.split(' ')[0]}</AppText>
+          <Shield color="#5DB4FF" size={scale.s(15)} strokeWidth={2.5} />
+          <AppText style={[styles.crestBottom, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>FC</AppText>
+        </>
+      )}
+      size={scale.s(44)}
+      style={[styles.crest, { width: scale.s(38) }]}
+      testID="club-tab-crest-image"
+      url={url}
+    />
   );
 }
 

@@ -65,9 +65,11 @@ export const matchPressConferenceResponseSchema = z.object({
     closesAt: z.string().nullable().optional().default(null),
     fixture: z.object({
       awayClubName: z.string(),
+      awayCrestUrl: z.string().nullable().optional(),
       awayScore: z.number().nullable(),
       divisionName: z.string(),
       homeClubName: z.string(),
+      homeCrestUrl: z.string().nullable().optional(),
       homeScore: z.number().nullable(),
       id: z.string(),
       managerClubName: z.string(),

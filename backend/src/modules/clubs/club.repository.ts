@@ -7,6 +7,7 @@ import { calculateClubEconomySummary } from '../gameplay/finance-bootstrap-servi
 import { buildWilayaDivisionCode } from '../football-data/seed-plan.js';
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
 import { resolveVisiblePlayerOverall } from '../squad/player-overall.js';
+import { buildStableClubAssetIds } from './club-assets.js';
 import { calculateTeamOverall } from '../squad/team-overall.js';
 import type { Club, ClubRepository, CreateClubInput } from './club.types.js';
 
@@ -229,12 +230,10 @@ async function ensureDivisionBots(tx: TransactionClient, divisionId: string, wil
   }
 
   await tx.club.createMany({
-    data: profiles.map((profile) => ({
-      awayKitId: 'away-01',
+    data: profiles.map((profile, index) => ({
+      ...buildStableClubAssetIds(profile.slug, clubCount + index),
       city: profile.city,
-      crestId: 'crest-01',
       divisionId,
-      homeKitId: 'home-01',
       kind: 'BOT',
       managerName: profile.managerName,
       name: profile.name,

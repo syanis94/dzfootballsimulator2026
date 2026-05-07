@@ -151,7 +151,7 @@ export function ProfileScreen() {
       source={stadiumBackground}
       style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={[]} style={styles.screen}>
+      <SafeAreaView edges={['top','left','right']} style={styles.screen}>
         <View
           testID="profile-content"
           style={[

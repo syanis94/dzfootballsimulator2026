@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 
 import { PLAYER_ATTRIBUTE_KEYS } from '../src/modules/squad/player-attributes.js';
 import { generatePlayerPool } from '../src/modules/squad/player-pool-generator.js';
+import { assignBalancedSquadFromPool } from '../src/modules/squad/squad-assignment.js';
+import { calculateTeamOverall } from '../src/modules/squad/team-overall.js';
 
 describe('generatePlayerPool', () => {
   it('creates deterministic free players with unique display names', () => {
@@ -40,11 +42,34 @@ describe('generatePlayerPool', () => {
 
     for (const player of players) {
       assert.ok(player.age >= 17 && player.age <= 36);
-      assert.ok(player.potential >= 50 && player.potential <= 88);
+      assert.ok(player.potential >= 48 && player.potential <= 80);
       for (const key of PLAYER_ATTRIBUTE_KEYS) {
         assert.ok(player.attributes[key] >= 20 && player.attributes[key] <= 90);
       }
       assert.equal(Object.keys(player.attributes).length, 19);
     }
+  });
+
+  it('creates a Wilaya-ready pool without Nationale-level prospects by default', () => {
+    const players = generatePlayerPool({ count: 400, seedKey: 'wilaya-balance-test' });
+    const potentials = players.map((player) => player.potential);
+
+    assert.ok(Math.min(...potentials) >= 48);
+    assert.ok(Math.max(...potentials) <= 80);
+  });
+
+  it('can build a modest Wilaya squad from the default pool', () => {
+    const players = generatePlayerPool({ count: 200, seedKey: 'wilaya-assignment-test' }).map((player, index) => ({
+      ...player,
+      id: `free-${index}`,
+    }));
+    const squad = assignBalancedSquadFromPool({
+      freePlayers: players,
+      seedKey: 'club-wilaya',
+    });
+    const teamOverall = calculateTeamOverall(squad);
+
+    assert.ok(teamOverall >= 50);
+    assert.ok(teamOverall <= 58);
   });
 });

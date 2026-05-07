@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
 const FRIEND_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const FRIEND_CODE_LENGTH = 8;
@@ -36,12 +36,42 @@ export function createFriendsRepository(prisma: PrismaClient) {
         },
       });
 
-      return users.map((u) => ({
-        clubName: u.club?.name ?? null,
-        friendCode: u.friendCode,
-        managerName: u.managerName,
-        userId: u.id,
-      }));
+      // Fetch existing friendships with all found users
+      const userIds = users.map((u) => u.id);
+      const existingFriendships = await prisma.friendship.findMany({
+        where: {
+          OR: [
+            { requesterId: currentUserId, receiverId: { in: userIds } },
+            { requesterId: { in: userIds }, receiverId: currentUserId },
+          ],
+        },
+      });
+
+      const friendshipMap = new Map(
+        existingFriendships.map((f) => {
+          const otherId = f.requesterId === currentUserId ? f.receiverId : f.requesterId;
+          return [otherId, f];
+        }),
+      );
+
+      const onlineThresholdMs = 5 * 60 * 1000;
+      return users.map((u) => {
+        const fs = friendshipMap.get(u.id);
+        return {
+          clubId: u.club?.id ?? null,
+          clubName: u.club?.name ?? null,
+          divisionName: null,
+          friendCode: u.friendCode,
+          friendshipId: fs?.id ?? null,
+          friendshipStatus: fs?.status ?? null,
+          // true when THEY sent YOU a request (you can accept directly)
+          theyInvitedYou: fs?.status === 'PENDING' && fs.requesterId === u.id,
+          id: u.id,
+          isOnline: u.lastActiveAt ? Date.now() - u.lastActiveAt.getTime() < onlineThresholdMs : false,
+          lastActiveAt: u.lastActiveAt?.toISOString() ?? null,
+          managerName: u.managerName,
+        };
+      });
     },
 
     async sendFriendRequest(requesterId: string, receiverId: string) {
@@ -144,7 +174,6 @@ export function createFriendsRepository(prisma: PrismaClient) {
             include: {
               club: {
                 include: { division: { select: { name: true } } },
-                select: { id: true, name: true, division: true },
               },
             },
           },
@@ -152,7 +181,6 @@ export function createFriendsRepository(prisma: PrismaClient) {
             include: {
               club: {
                 include: { division: { select: { name: true } } },
-                select: { id: true, name: true, division: true },
               },
             },
           },
@@ -166,16 +194,19 @@ export function createFriendsRepository(prisma: PrismaClient) {
         },
       });
 
+      const onlineThresholdMs = 5 * 60 * 1000;
       return friendships.map((f) => {
         const friend = f.requesterId === userId ? f.receiver : f.requester;
         return {
-          friendshipId: f.id,
-          userId: friend.id,
-          managerName: friend.managerName,
-          friendCode: friend.friendCode,
+          clubId: friend.club?.id ?? null,
           clubName: friend.club?.name ?? null,
-          clubDivision: (friend.club as { division?: { name: string } | null })?.division?.name ?? null,
+          divisionName: (friend.club as { division?: { name: string } | null })?.division?.name ?? null,
+          friendCode: friend.friendCode,
+          friendshipId: f.id,
+          id: friend.id,
+          isOnline: friend.lastActiveAt ? Date.now() - friend.lastActiveAt.getTime() < onlineThresholdMs : false,
           lastActiveAt: friend.lastActiveAt?.toISOString() ?? null,
+          managerName: friend.managerName,
         };
       });
     },
@@ -194,14 +225,32 @@ export function createFriendsRepository(prisma: PrismaClient) {
         },
       });
 
+      const onlineThresholdMs = 5 * 60 * 1000;
       return requests.map((r) => ({
         createdAt: r.createdAt.toISOString(),
         id: r.id,
+        receiverId: r.receiverId,
+        requesterId: r.requesterId,
+        status: r.status,
         requester: {
+          clubId: r.requester.club?.id ?? null,
           clubName: r.requester.club?.name ?? null,
+          divisionName: null,
           friendCode: r.requester.friendCode,
+          id: r.requester.id,
+          isOnline: r.requester.lastActiveAt ? Date.now() - r.requester.lastActiveAt.getTime() < onlineThresholdMs : false,
+          lastActiveAt: r.requester.lastActiveAt?.toISOString() ?? null,
           managerName: r.requester.managerName,
-          userId: r.requester.id,
+        },
+        receiver: {
+          clubId: null,
+          clubName: null,
+          divisionName: null,
+          friendCode: '',
+          id: r.receiverId,
+          isOnline: false,
+          lastActiveAt: null,
+          managerName: '',
         },
       }));
     },
@@ -220,14 +269,32 @@ export function createFriendsRepository(prisma: PrismaClient) {
         },
       });
 
+      const onlineThresholdMs = 5 * 60 * 1000;
       return requests.map((r) => ({
         createdAt: r.createdAt.toISOString(),
         id: r.id,
+        receiverId: r.receiverId,
+        requesterId: r.requesterId,
+        status: r.status,
+        requester: {
+          clubId: null,
+          clubName: null,
+          divisionName: null,
+          friendCode: '',
+          id: r.requesterId,
+          isOnline: false,
+          lastActiveAt: null,
+          managerName: '',
+        },
         receiver: {
+          clubId: r.receiver.club?.id ?? null,
           clubName: r.receiver.club?.name ?? null,
+          divisionName: null,
           friendCode: r.receiver.friendCode,
+          id: r.receiver.id,
+          isOnline: r.receiver.lastActiveAt ? Date.now() - r.receiver.lastActiveAt.getTime() < onlineThresholdMs : false,
+          lastActiveAt: r.receiver.lastActiveAt?.toISOString() ?? null,
           managerName: r.receiver.managerName,
-          userId: r.receiver.id,
         },
       }));
     },
@@ -285,16 +352,16 @@ export function createFriendsRepository(prisma: PrismaClient) {
       return count > 0;
     },
 
-    async getMessages(userId: string, friendId: string, cursor?: string, limit = 20) {
+    async getMessages(userId: string, friendId: string, cursor?: string, limit = 50) {
       const messages = await prisma.friendMessage.findMany({
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         take: limit + 1,
         where: {
           OR: [
             { senderId: userId, receiverId: friendId },
             { senderId: friendId, receiverId: userId },
           ],
-          ...(cursor ? { createdAt: { lt: new Date(cursor) } } : {}),
+          ...(cursor ? { createdAt: { gt: new Date(cursor) } } : {}),
         },
       });
 
@@ -334,41 +401,109 @@ export function createFriendsRepository(prisma: PrismaClient) {
       });
     },
 
-    async createFriendlyChallenge(challengerClubId: string, challengedClubId: string, expiresAt: Date) {
+    async getUnreadCountsPerFriend(userId: string) {
+      const rows = await prisma.friendMessage.groupBy({
+        by: ['senderId'],
+        where: { receiverId: userId, readAt: null },
+        _count: { id: true },
+      });
+      return Object.fromEntries(rows.map((r) => [r.senderId, r._count.id]));
+    },
+
+    async findFixturesNearClubs(clubIds: string[], scheduledAt: Date, windowMs: number) {
+      const startsAt = new Date(scheduledAt.getTime() - windowMs);
+      const endsAt = new Date(scheduledAt.getTime() + windowMs);
+      const fixtures = await prisma.fixture.findMany({
+        select: {
+          awayClub: { select: { name: true } },
+          homeClub: { select: { name: true } },
+          id: true,
+          scheduledAt: true,
+        },
+        where: {
+          OR: [
+            { awayClubId: { in: clubIds } },
+            { homeClubId: { in: clubIds } },
+          ],
+          scheduledAt: {
+            gte: startsAt,
+            lte: endsAt,
+          },
+        },
+      });
+
+      return fixtures.map((fixture) => ({
+        awayClubName: fixture.awayClub?.name ?? 'Club extérieur',
+        homeClubName: fixture.homeClub?.name ?? 'Club domicile',
+        id: fixture.id,
+        scheduledAt: fixture.scheduledAt,
+      }));
+    },
+
+    async createFriendlyChallenge(
+      challengerClubId: string,
+      challengedClubId: string,
+      expiresAt: Date,
+      input?: { scheduledAt?: Date; venue?: string },
+    ) {
       return prisma.friendlyChallenge.create({
         data: {
           challengedClubId,
           challengerClubId,
           expiresAt,
+          scheduledAt: input?.scheduledAt,
           status: 'PENDING',
+          venue: input?.venue ?? 'HOME',
         },
         include: {
-          challengedClub: { select: { id: true, name: true } },
-          challengerClub: { select: { id: true, name: true } },
+          challengedClub: { select: { id: true, name: true, ownerId: true } },
+          challengerClub: { select: { id: true, name: true, ownerId: true } },
         },
       });
     },
 
     async respondToChallenge(challengeId: string, clubId: string, accept: boolean) {
-      return prisma.friendlyChallenge.update({
-        data: { status: accept ? 'ACCEPTED' : 'REJECTED' },
-        include: {
-          challengedClub: { select: { id: true, name: true } },
-          challengerClub: { select: { id: true, name: true } },
-        },
-        where: {
-          id: challengeId,
-          challengedClubId: clubId,
-          status: 'PENDING',
-        },
+      return prisma.$transaction(async (tx) => {
+        const updated = await tx.friendlyChallenge.update({
+          data: { status: accept ? 'ACCEPTED' : 'REJECTED' },
+          include: {
+            challengedClub: { select: { id: true, name: true, ownerId: true } },
+            challengerClub: { select: { id: true, name: true, ownerId: true } },
+          },
+          where: {
+            id: challengeId,
+            challengedClubId: clubId,
+            status: 'PENDING',
+          },
+        });
+
+        if (!accept) {
+          return updated;
+        }
+
+        const fixtureId = await createFriendlyFixtureInTransaction(tx, {
+          challengedClubId: updated.challengedClubId,
+          challengerClubId: updated.challengerClubId,
+          scheduledAt: updated.scheduledAt,
+          venue: updated.venue,
+        });
+
+        return tx.friendlyChallenge.update({
+          data: { fixtureId },
+          include: {
+            challengedClub: { select: { id: true, name: true, ownerId: true } },
+            challengerClub: { select: { id: true, name: true, ownerId: true } },
+          },
+          where: { id: updated.id },
+        });
       });
     },
 
     async listPendingChallenges(clubId: string) {
       const challenges = await prisma.friendlyChallenge.findMany({
         include: {
-          challengedClub: { select: { id: true, name: true } },
-          challengerClub: { select: { id: true, name: true } },
+          challengedClub: { select: { id: true, name: true, ownerId: true } },
+          challengerClub: { select: { id: true, name: true, ownerId: true } },
         },
         orderBy: { createdAt: 'desc' },
         where: {
@@ -381,12 +516,17 @@ export function createFriendsRepository(prisma: PrismaClient) {
       return challenges.map((c) => ({
         challengedClubId: c.challengedClubId,
         challengedClubName: c.challengedClub.name,
+        challengedUserId: c.challengedClub.ownerId,
         challengerClubId: c.challengerClubId,
         challengerClubName: c.challengerClub.name,
+        challengerUserId: c.challengerClub.ownerId,
         createdAt: c.createdAt.toISOString(),
         expiresAt: c.expiresAt.toISOString(),
+        fixtureId: c.fixtureId,
         id: c.id,
+        scheduledAt: c.scheduledAt?.toISOString() ?? null,
         status: c.status as 'PENDING',
+        venue: c.venue,
       }));
     },
 
@@ -403,6 +543,22 @@ export function createFriendsRepository(prisma: PrismaClient) {
     async getClubByUserId(userId: string) {
       return prisma.club.findUnique({
         where: { ownerId: userId },
+      });
+    },
+
+    async getClubById(clubId: string) {
+      return prisma.club.findUnique({
+        select: { id: true, name: true, ownerId: true },
+        where: { id: clubId },
+      });
+    },
+
+    async createFriendlyFixture(challengerClubId: string, challengedClubId: string, _challengeId: string): Promise<string> {
+      return createFriendlyFixtureInTransaction(prisma, {
+        challengedClubId,
+        challengerClubId,
+        scheduledAt: null,
+        venue: 'HOME',
       });
     },
 
@@ -434,6 +590,54 @@ export function createFriendsRepository(prisma: PrismaClient) {
       throw new Error('Unable to generate a unique friend code after 20 attempts.');
     },
   };
+}
+
+async function createFriendlyFixtureInTransaction(
+  tx: Prisma.TransactionClient | PrismaClient,
+  input: {
+    challengedClubId: string;
+    challengerClubId: string;
+    scheduledAt: Date | null;
+    venue: string | null;
+  },
+): Promise<string> {
+  const scheduledAt = input.scheduledAt ?? createDefaultFriendlySchedule();
+
+  // Use the challenger club's division + season (they must have one to challenge).
+  const club = await tx.club.findUnique({
+    include: { division: { include: { season: true } } },
+    where: { id: input.challengerClubId },
+  });
+
+  if (!club?.divisionId || !club.division?.season?.id) {
+    throw new Error('Le club challenger n\'a pas de division ou de saison active.');
+  }
+
+  const venue = input.venue ?? 'HOME';
+  const homeClubId = venue === 'AWAY' ? input.challengedClubId : input.challengerClubId;
+  const awayClubId = venue === 'AWAY' ? input.challengerClubId : input.challengedClubId;
+
+  const fixture = await tx.fixture.create({
+    data: {
+      awayClubId,
+      competitionType: 'FRIENDLY' as never,
+      divisionId: club.divisionId,
+      homeClubId,
+      matchday: -1,
+      scheduledAt,
+      seasonId: club.division.season.id,
+      status: 'SCHEDULED',
+    },
+  });
+
+  return fixture.id;
+}
+
+function createDefaultFriendlySchedule() {
+  const scheduledAt = new Date();
+  scheduledAt.setDate(scheduledAt.getDate() + 7);
+  scheduledAt.setHours(18, 0, 0, 0);
+  return scheduledAt;
 }
 
 export type FriendsRepository = ReturnType<typeof createFriendsRepository>;

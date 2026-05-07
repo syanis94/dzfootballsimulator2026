@@ -32,15 +32,19 @@ export type MySeasonTeamStats = {
 export type MySeasonScheduledMatch = {
   awayClubId: string;
   awayClubName: string;
+  awayCrestUrl?: string | null;
+  awayKitUrl?: string | null;
   awayManagerName: string | null;
   awayScore: number | null;
   awayStarters: MySeasonLineupPlayer[];
   awayTeamOverall: number;
-  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'FRIENDLY' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
   cupRound: number | null;
   cupRoundName: string | null;
   homeClubId: string;
   homeClubName: string;
+  homeCrestUrl?: string | null;
+  homeKitUrl?: string | null;
   homeManagerName: string | null;
   homeScore: number | null;
   homeStarters: MySeasonLineupPlayer[];
@@ -92,6 +96,7 @@ export type MySeason = {
   standings: Array<{
     clubId: string;
     clubName: string;
+    crestUrl?: string | null;
     drawn: number;
     goalDifference: number;
     goalsAgainst: number;

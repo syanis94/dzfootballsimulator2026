@@ -22,9 +22,11 @@ async function generateUniqueFriendCode(prisma: PrismaClient): Promise<string> {
 export function createAuthUserRepository(prisma: PrismaClient): AuthUserRepository {
   return {
     async createGuestUser(input) {
+      const friendCode = await generateUniqueFriendCode(prisma);
       const user = await prisma.user.create({
         data: {
           emailVerified: true,
+          friendCode,
           managerName: input.managerName,
           type: 'GUEST',
         },
@@ -33,10 +35,12 @@ export function createAuthUserRepository(prisma: PrismaClient): AuthUserReposito
       return mapUser(user);
     },
     async createRegisteredUser(input) {
+      const friendCode = await generateUniqueFriendCode(prisma);
       const user = await prisma.user.create({
         data: {
           email: input.email,
           emailVerified: false,
+          friendCode,
           managerName: input.managerName,
           passwordHash: input.passwordHash,
           type: 'REGISTERED',
@@ -154,6 +158,7 @@ function mapUser(user: {
   createdAt: Date;
   email: string | null;
   emailVerified: boolean;
+  friendCode?: string;
   id: string;
   managerName: string;
   passwordHash: string | null;
@@ -170,6 +175,7 @@ function mapUser(user: {
     createdAt: user.createdAt,
     email: user.email,
     emailVerified: user.emailVerified,
+    friendCode: user.friendCode ?? '',
     id: user.id,
     managerName: user.managerName,
     passwordHash: user.passwordHash,

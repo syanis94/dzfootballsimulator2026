@@ -6,7 +6,13 @@
       "Bash(npx tsc *)",
       "Bash(npx vitest *)",
       "Bash(npx tsx *)",
-      "Bash(npx jest *)"
+      "Bash(npx jest *)",
+      "Bash(python3 *)",
+      "Bash(node_modules/.bin/tsc --noEmit)",
+      "Bash(PGPASSWORD=admin psql *)",
+      "Bash(node *)",
+      "Bash(grep -v \"//\")",
+      "Bash(npm install *)"
     ]
   }
 }

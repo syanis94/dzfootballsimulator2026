@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CirclePlay, Mic2, Newspaper, RefreshCw, ShieldCheck } from 'lucide-react-native';
+import { ArrowRight, CirclePlay, Mic2, Newspaper, RefreshCw, ShieldCheck, SkipForward } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
+import * as ReactNative from 'react-native';
 import {
   ActivityIndicator,
   ImageBackground,
@@ -14,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ClubAssetImage } from '@/features/clubs/components/club-asset-image';
 import {
   getMatchPressConference,
   simulateNextMatch,
@@ -26,6 +28,7 @@ import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
+const skippedAnswerText = 'Question ignorée.';
 
 function textStyle(scale: GameScale, size: number, extra?: object) {
   return [{ fontSize: scale.fs(size), lineHeight: scale.fs(size + 3) }, extra];
@@ -34,7 +37,9 @@ function textStyle(scale: GameScale, size: number, extra?: object) {
 export function MatchDayScreen() {
   const scale = useGameScale();
   const queryClient = useQueryClient();
+  const { height, width } = ReactNative.useWindowDimensions();
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [skippedAnswers, setSkippedAnswers] = useState<Record<string, boolean>>({});
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
   const [lastResult, setLastResult] = useState<MatchSimulationResult | null>(null);
   const [localMessage, setLocalMessage] = useState<string | null>(null);
@@ -49,6 +54,7 @@ export function MatchDayScreen() {
       submitMatchPressConference(input),
     onSuccess: () => {
       setAnswers({});
+      setSkippedAnswers({});
       setLocalMessage('Conférence publiée dans l’actualité.');
       queryClient.invalidateQueries({ queryKey: ['match-press-conference'] });
       queryClient.invalidateQueries({ queryKey: ['my-division-news'] });
@@ -70,6 +76,7 @@ export function MatchDayScreen() {
       return;
     }
     setAnswers(Object.fromEntries(conference.questions.map((question) => [question.id, ''])));
+    setSkippedAnswers({});
     setActiveQuestionIndex(0);
     setLocalMessage(null);
   }, [conference?.fixture.id, conference?.stage, conference?.submitted]);
@@ -82,9 +89,8 @@ export function MatchDayScreen() {
   const canSubmit = useMemo(
     () =>
       Boolean(conference) &&
-      conference?.canSubmit &&
-      conference?.questions.every((question) => (answers[question.id] ?? '').trim().length >= 2),
-    [answers, conference],
+      conference?.canSubmit,
+    [conference],
   );
   const liveStatus = conference ? getMatchLiveStatus(conference.fixture, nowMs) : 'unknown';
   const isCurrentMatchLive = liveStatus === 'live';
@@ -97,16 +103,13 @@ export function MatchDayScreen() {
       return;
     }
     if (!conference || !canSubmit) {
-      const firstMissingIndex =
-        conference?.questions.findIndex((question) => (answers[question.id] ?? '').trim().length < 2) ?? 0;
-      setActiveQuestionIndex(Math.max(0, firstMissingIndex));
-      setLocalMessage('Réponds aux 3 questions avant de publier.');
+      setLocalMessage('La conférence ne peut pas être publiée maintenant.');
       return;
     }
 
     submitMutation.mutate({
       answers: conference.questions.map((question) => ({
-        answer: (answers[question.id] ?? '').trim(),
+        answer: getSubmittedAnswer(question.id),
         questionId: question.id,
       })),
       fixtureId: conference.fixture.id,
@@ -115,6 +118,44 @@ export function MatchDayScreen() {
   };
   const activeQuestion =
     conference?.questions[Math.min(activeQuestionIndex, Math.max(0, conference.questions.length - 1))] ?? null;
+  const activeQuestionIsLast = Boolean(conference && activeQuestionIndex >= conference.questions.length - 1);
+  const isWideConferenceLayout = width > height && width >= 700;
+  const answerInputHeight = isWideConferenceLayout ? Math.max(scale.s(76), 76) : scale.s(68);
+  const answerInputMaxHeight = isWideConferenceLayout ? Math.max(scale.s(88), 88) : scale.s(76);
+  const answerInputMinHeight = isWideConferenceLayout ? Math.max(scale.s(72), 72) : scale.s(58);
+  const contentBottomPadding = isWideConferenceLayout ? scale.s(48) : scale.s(46);
+
+  function getSubmittedAnswer(questionId: string) {
+    const answer = (answers[questionId] ?? '').trim();
+    return answer.length >= 2 ? answer : skippedAnswerText;
+  }
+
+  function goToNextQuestion() {
+    if (!activeQuestion || !conference || activeQuestionIsLast) {
+      return;
+    }
+
+    const answer = (answers[activeQuestion.id] ?? '').trim();
+    if (answer.length < 2) {
+      setSkippedAnswers((current) => ({ ...current, [activeQuestion.id]: true }));
+    }
+    setActiveQuestionIndex((current) => Math.min(current + 1, conference.questions.length - 1));
+    setLocalMessage(null);
+  }
+
+  function ignoreActiveQuestion() {
+    if (!activeQuestion || !conference) {
+      return;
+    }
+
+    setAnswers((current) => ({ ...current, [activeQuestion.id]: '' }));
+    setSkippedAnswers((current) => ({ ...current, [activeQuestion.id]: true }));
+    setLocalMessage(activeQuestionIsLast ? 'Question ignorée. Tu peux publier la conférence.' : null);
+
+    if (!activeQuestionIsLast) {
+      setActiveQuestionIndex((current) => Math.min(current + 1, conference.questions.length - 1));
+    }
+  }
 
   return (
     <ImageBackground resizeMode="cover" source={stadiumBackground} style={styles.background} testID="match-day-background">
@@ -122,16 +163,16 @@ export function MatchDayScreen() {
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardLayout}>
-        <SafeAreaView edges={[]} style={styles.screen}>
+        <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
           <View
             testID="match-day-content"
             style={[
               styles.content,
               {
                 gap: scale.s(4),
-                paddingBottom: scale.s(46),
+                paddingBottom: contentBottomPadding,
                 paddingHorizontal: scale.sx(18),
-                paddingTop: scale.sy(3),
+                paddingTop: scale.sy(12),
               },
             ]}>
             <LogoTitle scale={scale} title="Match" />
@@ -196,7 +237,7 @@ export function MatchDayScreen() {
                         style={({ pressed }) => [
                           styles.questionStep,
                           index === activeQuestionIndex && styles.questionStepActive,
-                          (answers[question.id] ?? '').trim().length >= 2 && styles.questionStepDone,
+                          ((answers[question.id] ?? '').trim().length >= 2 || skippedAnswers[question.id]) && styles.questionStepDone,
                           { borderRadius: scale.s(6), minHeight: scale.s(25) },
                           pressed && styles.pressed,
                         ]}
@@ -213,20 +254,33 @@ export function MatchDayScreen() {
                     </View>
 
                     <View
-                      style={[styles.questionCard, { borderRadius: scale.s(7), gap: scale.s(5), padding: scale.s(7) }]}
+                      style={[
+                        styles.questionCard,
+                        isWideConferenceLayout && styles.questionCardWide,
+                        { borderRadius: scale.s(7), gap: scale.s(5), padding: scale.s(7) },
+                      ]}
                       testID="active-question-card">
-                      <View style={[styles.questionPromptBlock, { gap: scale.s(2) }]}>
+                      <View
+                        style={[
+                          styles.questionPromptBlock,
+                          isWideConferenceLayout && styles.questionPromptBlockWide,
+                          { gap: scale.s(2) },
+                        ]}
+                        testID="active-question-prompt">
                         <AppText style={textStyle(scale, 8, styles.questionIndex)}>Question {activeQuestionIndex + 1}/3</AppText>
-                        <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: scale.s(52) }}>
+                        <ScrollView
+                          showsVerticalScrollIndicator={false}
+                          style={{ maxHeight: scale.s(isWideConferenceLayout ? 74 : 52) }}>
                           <AppText style={textStyle(scale, 10, styles.questionText)}>{activeQuestion.prompt}</AppText>
                         </ScrollView>
                       </View>
                       <TextInput
                         accessibilityLabel={`Réponse question ${activeQuestionIndex + 1}`}
                         multiline
-                        onChangeText={(value) =>
-                          setAnswers((current) => ({ ...current, [activeQuestion.id]: value }))
-                        }
+                        onChangeText={(value) => {
+                          setAnswers((current) => ({ ...current, [activeQuestion.id]: value }));
+                          setSkippedAnswers((current) => ({ ...current, [activeQuestion.id]: false }));
+                        }}
                         placeholder="Réponse du manager..."
                         placeholderTextColor="#88A998"
                         scrollEnabled
@@ -235,10 +289,11 @@ export function MatchDayScreen() {
                           {
                             borderRadius: scale.s(7),
                             fontSize: scale.fs(10),
-                            height: scale.s(68),
+                            flex: isWideConferenceLayout ? 1 : undefined,
+                            height: answerInputHeight,
                             lineHeight: scale.fs(14),
-                            maxHeight: scale.s(76),
-                            minHeight: scale.s(58),
+                            maxHeight: answerInputMaxHeight,
+                            minHeight: answerInputMinHeight,
                             paddingHorizontal: scale.s(7),
                             paddingVertical: scale.s(6),
                           },
@@ -262,18 +317,6 @@ export function MatchDayScreen() {
                 ) : null}
 
                 <View style={[styles.actionsRow, { gap: scale.s(5) }]}>
-                  <Pressable
-                    accessibilityLabel="Rafraichir conférence"
-                    accessibilityRole="button"
-                    onPress={() => conferenceQuery.refetch()}
-                    style={({ pressed }) => [
-                      styles.secondaryButton,
-                      { borderRadius: scale.s(6), gap: scale.s(4), minHeight: scale.s(31), paddingHorizontal: scale.s(7) },
-                      pressed && styles.pressed,
-                    ]}>
-                    <RefreshCw color="#D6F6DE" size={scale.s(13)} strokeWidth={2.5} />
-                    <AppText style={textStyle(scale, 8, styles.secondaryButtonText)}>Rafraichir</AppText>
-                  </Pressable>
                   {shouldShowMatchAction ? (
                     <Pressable
                       accessibilityLabel={isCurrentMatchLive ? 'Match en cours' : 'Jouer le match'}
@@ -291,6 +334,51 @@ export function MatchDayScreen() {
                         {isCurrentMatchLive ? 'Match en cours' : simulateMutation.isPending ? 'Simulation...' : 'Jouer le match'}
                       </AppText>
                     </Pressable>
+                  ) : activeQuestion ? (
+                    <>
+                      <Pressable
+                        accessibilityLabel="Ignorer la question"
+                        accessibilityRole="button"
+                        onPress={ignoreActiveQuestion}
+                        style={({ pressed }) => [
+                          styles.secondaryButton,
+                          { borderRadius: scale.s(6), gap: scale.s(4), minHeight: scale.s(31), paddingHorizontal: scale.s(7) },
+                          pressed && styles.pressed,
+                        ]}>
+                        <SkipForward color="#D6F6DE" size={scale.s(13)} strokeWidth={2.5} />
+                        <AppText style={textStyle(scale, 8, styles.secondaryButtonText)}>Ignorer</AppText>
+                      </Pressable>
+                      {activeQuestionIsLast ? (
+                        <Pressable
+                          accessibilityLabel="Publier la conférence"
+                          accessibilityRole="button"
+                          disabled={submitMutation.isPending}
+                          onPress={submitConference}
+                          style={({ pressed }) => [
+                            styles.primaryButton,
+                            { borderRadius: scale.s(6), gap: scale.s(5), minHeight: scale.s(31), paddingHorizontal: scale.s(7) },
+                            pressed && styles.pressed,
+                          ]}>
+                          <Newspaper color="#FFFFFF" size={scale.s(14)} strokeWidth={2.5} />
+                          <AppText style={textStyle(scale, 8, styles.primaryButtonText)}>
+                            {submitMutation.isPending ? 'Publication...' : 'Publier la conférence'}
+                          </AppText>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          accessibilityLabel="Suivant"
+                          accessibilityRole="button"
+                          onPress={goToNextQuestion}
+                          style={({ pressed }) => [
+                            styles.primaryButton,
+                            { borderRadius: scale.s(6), gap: scale.s(5), minHeight: scale.s(31), paddingHorizontal: scale.s(7) },
+                            pressed && styles.pressed,
+                          ]}>
+                          <ArrowRight color="#FFFFFF" size={scale.s(14)} strokeWidth={2.5} />
+                          <AppText style={textStyle(scale, 8, styles.primaryButtonText)}>Suivant</AppText>
+                        </Pressable>
+                      )}
+                    </>
                   ) : (
                     <Pressable
                       accessibilityLabel="Publier la conférence"
@@ -358,9 +446,25 @@ function MatchHeader({ conference, scale }: { conference: MatchPressConference; 
         <AppText style={textStyle(scale, 7, styles.importanceText)}>{conference.importance.label}</AppText>
       </View>
       <View style={[styles.versusRow, { gap: scale.s(6) }]}>
-        <AppText numberOfLines={1} style={textStyle(scale, 10, styles.teamName)}>{conference.fixture.homeClubName}</AppText>
+        <View style={styles.conferenceTeam}>
+          <ClubAssetImage
+            fallback={<ShieldCheck color="#EAF3FF" size={scale.s(11)} strokeWidth={2.4} />}
+            size={scale.s(22)}
+            style={styles.conferenceCrest}
+            url={conference.fixture.homeCrestUrl}
+          />
+          <AppText numberOfLines={1} style={textStyle(scale, 10, styles.teamName)}>{conference.fixture.homeClubName}</AppText>
+        </View>
         <AppText style={textStyle(scale, 15, styles.scoreText)}>{scoreLabel}</AppText>
-        <AppText numberOfLines={1} style={textStyle(scale, 10, styles.teamName)}>{conference.fixture.awayClubName}</AppText>
+        <View style={[styles.conferenceTeam, styles.conferenceTeamAway]}>
+          <ClubAssetImage
+            fallback={<ShieldCheck color="#EAF3FF" size={scale.s(11)} strokeWidth={2.4} />}
+            size={scale.s(22)}
+            style={styles.conferenceCrest}
+            url={conference.fixture.awayCrestUrl}
+          />
+          <AppText numberOfLines={1} style={textStyle(scale, 10, styles.teamName)}>{conference.fixture.awayClubName}</AppText>
+        </View>
       </View>
       <AppText style={textStyle(scale, 8, styles.matchSubline)}>
         Journée {conference.fixture.matchday} - {conference.fixture.divisionName}
@@ -636,6 +740,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     padding: 10,
   },
+  questionCardWide: {
+    alignItems: 'stretch',
+    flexDirection: 'row',
+  },
   questionComposer: {
     flex: 1,
     gap: 8,
@@ -650,6 +758,9 @@ const styles = StyleSheet.create({
   questionPromptBlock: {
     flexShrink: 0,
     gap: 4,
+  },
+  questionPromptBlockWide: {
+    flexBasis: '42%',
   },
   questionPromptScroll: {
     maxHeight: 72,
@@ -714,6 +825,23 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '900',
+  },
+  conferenceCrest: {
+    backgroundColor: 'rgba(234,243,255,0.08)',
+    borderColor: 'rgba(234,243,255,0.18)',
+    borderRadius: 6,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  conferenceTeam: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: 5,
+    minWidth: 0,
+  },
+  conferenceTeamAway: {
+    flexDirection: 'row-reverse',
   },
   scoreText: {
     color: '#8DFF1A',

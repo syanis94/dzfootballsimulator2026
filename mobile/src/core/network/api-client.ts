@@ -72,6 +72,12 @@ export function getJson<T>(path: string, schema: z.ZodSchema<T>) {
   });
 }
 
+export function deleteJson<T>(path: string, schema: z.ZodSchema<T>) {
+  return request(path, schema, {
+    method: 'DELETE',
+  });
+}
+
 function formatApiErrorMessage(payload: ApiErrorPayload) {
   const baseMessage = payload.message;
   const issueDetails = payload.issues

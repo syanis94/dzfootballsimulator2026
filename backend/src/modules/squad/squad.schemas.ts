@@ -17,3 +17,7 @@ export const updatePlayerRolesSchema = z.object({
   rightCornerTakerId: z.string().min(1).nullable().optional(),
   shortFreeKickTakerId: z.string().min(1).nullable().optional(),
 });
+
+export const listPlayerForTransferSchema = z.object({
+  askingPriceMinor: z.number().int().min(0).nullable().optional(),
+});

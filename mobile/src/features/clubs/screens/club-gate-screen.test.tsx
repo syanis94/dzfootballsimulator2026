@@ -81,6 +81,7 @@ describe('ClubGateScreen', () => {
         managerName: 'Manager DZ',
         type: 'REGISTERED',
         wilaya: 'Bejaia',
+        friendCode: 'TESTCODE1',
       },
     });
   });
@@ -156,6 +157,7 @@ describe('ClubGateScreen', () => {
         createdAt: '2026-04-30T00:00:00.000Z',
         email: 'manager@club.dz',
         emailVerified: true,
+        friendCode: 'TESTCODE1',
         id: 'user-1',
         managerName: 'Manager DZ',
         type: 'REGISTERED',

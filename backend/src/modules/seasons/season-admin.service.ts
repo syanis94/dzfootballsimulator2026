@@ -27,9 +27,12 @@ import {
 } from '../competitions/schedule-generator.js';
 import {
   planPromotionRelegation,
+  rankStandings,
   type DivisionMovement,
   type StandingInput,
 } from './promotion-relegation.js';
+import { recordClubTrophy } from '../trophies/trophy.repository.js';
+import { resolveChampionshipTrophyType } from '../trophies/trophy.service.js';
 
 type TransactionClient = Prisma.TransactionClient;
 const rolloverSeasonInclude = {
@@ -313,6 +316,7 @@ async function rolloverSeason(
 ): Promise<RolloverSeasonSummary> {
   const movements = buildSeasonMovements(season);
   const nextSeason = await ensureNextSeason(tx, season);
+  await recordChampionshipTrophies(tx, season);
   await applySeasonFinanceSettlement(tx, {
     movements,
     seasonId: season.id,
@@ -444,6 +448,27 @@ function buildDivisionStandingInputs(division: RolloverDivision): StandingInput[
       points: standing?.points ?? 0,
     };
   });
+}
+
+async function recordChampionshipTrophies(tx: TransactionClient, season: RolloverSeason) {
+  for (const division of season.divisions) {
+    const champion = rankStandings(buildDivisionStandingInputs(division))[0];
+    if (!champion) {
+      continue;
+    }
+
+    const trophyType = resolveChampionshipTrophyType(division.level as DivisionLevelCode);
+    if (!trophyType) {
+      continue;
+    }
+
+    await recordClubTrophy(tx, {
+      clubId: champion.clubId,
+      seasonId: season.id,
+      type: trophyType,
+      wonAt: season.endsAt,
+    });
+  }
 }
 
 function groupMovementsByTargetLevel(movements: RolloverMovement[]) {

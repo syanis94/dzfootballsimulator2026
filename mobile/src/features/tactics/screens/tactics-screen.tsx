@@ -428,7 +428,7 @@ export function TacticsScreen() {
   return (
     <ImageBackground resizeMode="cover" source={stadiumBackground} style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={[]} style={styles.screen}>
+      <SafeAreaView edges={['top','left','right']} style={styles.screen}>
         <TopControls />
         <View
           style={[

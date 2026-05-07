@@ -169,6 +169,10 @@ describe('ClubInstallationDetailScreen', () => {
       scale: 1,
       width: 844,
     });
+    jest.spyOn(ReactNative.Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      const confirmButton = buttons?.find((button) => button.style !== 'cancel');
+      confirmButton?.onPress?.();
+    });
     jest.mocked(getMyClub).mockResolvedValue({
       club: {
         awayKitId: 'away-01',
@@ -336,6 +340,11 @@ describe('ClubInstallationDetailScreen', () => {
     await flushQueryUpdates();
 
     await waitFor(() => {
+      expect(ReactNative.Alert.alert).toHaveBeenCalledWith(
+        "Confirmer l'amélioration",
+        expect.stringContaining('Nouveau budget'),
+        expect.any(Array),
+      );
       expect(jest.mocked(upgradeClubFacility).mock.calls[0][0]).toBe('STADIUM');
     });
   });

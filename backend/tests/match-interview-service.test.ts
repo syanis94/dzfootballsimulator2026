@@ -56,13 +56,59 @@ describe('match interview question bank', () => {
 describe('MatchInterviewService', () => {
   it('returns pending post-match interview before the next pre-match conference', async () => {
     const repository = createInterviewRepository({ pendingPostFixture: playedFixture });
-    const service = new MatchInterviewService(repository, createNewsPublisher());
+    const service = new MatchInterviewService(
+      repository,
+      createNewsPublisher(),
+      () => new Date('2026-05-17T21:05:00.000Z'),
+    );
 
     const conference = await service.getCurrentConference('manager-1');
 
     assert.equal(conference?.stage, 'POST_MATCH');
     assert.equal(conference?.fixture.id, 'fixture-played');
     assert.equal(conference?.questions.length, 3);
+  });
+
+  it('keeps post-match conference open until end of day when the next fixture is not the same day', async () => {
+    const repository = createInterviewRepository({
+      nextFixture: {
+        ...baseFixture,
+        id: 'fixture-next-day',
+        scheduledAt: new Date('2026-05-18T19:00:00.000Z'),
+      },
+      pendingPostFixture: playedFixture,
+    });
+    const service = new MatchInterviewService(
+      repository,
+      createNewsPublisher(),
+      () => new Date('2026-05-17T22:30:00.000Z'),
+    );
+
+    const conference = await service.getCurrentConference('manager-1');
+
+    assert.equal(conference?.stage, 'POST_MATCH');
+    assert.equal(conference?.closesAt, '2026-05-17T22:59:59.999Z');
+  });
+
+  it('closes post-match conference after one hour when another fixture is later the same day', async () => {
+    const repository = createInterviewRepository({
+      nextFixture: {
+        ...baseFixture,
+        id: 'fixture-same-day',
+        scheduledAt: new Date('2026-05-17T22:30:00.000Z'),
+      },
+      pendingPostFixture: playedFixture,
+    });
+    const service = new MatchInterviewService(
+      repository,
+      createNewsPublisher(),
+      () => new Date('2026-05-17T22:01:00.000Z'),
+    );
+
+    const conference = await service.getCurrentConference('manager-1');
+
+    assert.equal(conference?.stage, 'PRE_MATCH');
+    assert.equal(conference?.fixture.id, 'fixture-same-day');
   });
 
   it('closes the pre-match conference ten minutes before kickoff', async () => {

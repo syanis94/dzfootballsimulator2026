@@ -27,6 +27,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   ImageBackground,
   Modal,
   Pressable,
@@ -42,6 +43,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   getMyPlayerRoles,
   getMySquad,
+  listPlayerForTransfer,
+  releasePlayerFromSquad,
   updateMyPlayerRoles,
   updatePlayerProfile,
   type ClubPlayerRoles,
@@ -165,6 +168,43 @@ export function SquadScreen() {
       void queryClient.invalidateQueries({ queryKey: ['my-tactic'] });
     },
   });
+  const listPlayerMutation = useMutation({
+    mutationFn: ({ askingPriceMinor, playerId }: { askingPriceMinor: number; playerId: string }) =>
+      listPlayerForTransfer(playerId, { askingPriceMinor }),
+    onSuccess(response) {
+      queryClient.setQueryData(['my-squad'], (current: typeof data | undefined) =>
+        current
+          ? {
+              players: current.players.map((player) =>
+                player.id === response.player.id ? response.player : player,
+              ),
+              teamOverall: current.teamOverall,
+            }
+          : current,
+      );
+      setSelectedPlayerId(response.player.id);
+      void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
+    },
+  });
+  const releasePlayerMutation = useMutation({
+    mutationFn: (playerId: string) => releasePlayerFromSquad(playerId),
+    onSuccess(response) {
+      queryClient.setQueryData(['my-squad'], (current: typeof data | undefined) =>
+        current
+          ? {
+              players: current.players.filter((player) => player.id !== response.playerId),
+              teamOverall: current.teamOverall,
+            }
+          : current,
+      );
+      if (selectedPlayerId === response.playerId) {
+        setSelectedPlayerId(null);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['my-tactic'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-player-roles'] });
+      void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
+    },
+  });
   const updateRolesMutation = useMutation({
     mutationFn: updateMyPlayerRoles,
     onSuccess(response) {
@@ -238,6 +278,40 @@ export function SquadScreen() {
       shortFreeKickTakerId: bestBy(selectedStarters, (player) => (player.attributes?.setPieces ?? player.overall) + (player.attributes?.passing ?? 0)),
     });
   };
+  const renewPlayerContract = (player: SquadPlayer) => {
+    router.push({
+      pathname: '/club/manager-office/contracts',
+      params: { playerId: player.id },
+    });
+  };
+  const listSelectedPlayerForTransfer = (player: SquadPlayer) => {
+    const askingPriceMinor = Math.max(0, player.contract?.valueMinor ?? 0);
+    Alert.alert(
+      'Mettre en vente',
+      `${player.displayName} sera visible sur le marché pour environ ${formatMoney(askingPriceMinor)}.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Confirmer',
+          onPress: () => listPlayerMutation.mutate({ askingPriceMinor, playerId: player.id }),
+        },
+      ],
+    );
+  };
+  const releaseSelectedPlayer = (player: SquadPlayer) => {
+    Alert.alert(
+      'Libérer le joueur',
+      `${player.displayName} quittera le club et deviendra joueur libre.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Libérer',
+          style: 'destructive',
+          onPress: () => releasePlayerMutation.mutate(player.id),
+        },
+      ],
+    );
+  };
 
   return (
     <ImageBackground
@@ -246,7 +320,7 @@ export function SquadScreen() {
       source={stadiumBackground}
       style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={[]} style={styles.screen}>
+      <SafeAreaView edges={['top','left','right']} style={styles.screen}>
         <GameTopControls
           left={<GameTopButton icon={Menu} label="Menu principal" scale={scale} />}
           right={<ManagerNotificationsButton iconSize={15} scale={scale} />}
@@ -468,6 +542,9 @@ export function SquadScreen() {
                           player: selectedPlayer,
                         })
                       }
+                      onListForTransfer={listSelectedPlayerForTransfer}
+                      onRelease={releaseSelectedPlayer}
+                      onRenew={renewPlayerContract}
                       player={selectedPlayer}
                       squadStats={squadStats}
                       squadIndex={Math.max(0, players.findIndex((player) => player.id === selectedPlayer.id))}
@@ -598,12 +675,18 @@ function PlayerTableRow({
 function PlayerDetails({
   isCompact,
   onEdit,
+  onListForTransfer,
+  onRelease,
+  onRenew,
   player,
   squadIndex,
   squadStats,
 }: {
   isCompact: boolean;
   onEdit: () => void;
+  onListForTransfer: (player: SquadPlayer) => void;
+  onRelease: (player: SquadPlayer) => void;
+  onRenew: (player: SquadPlayer) => void;
   player: SquadPlayer;
   squadIndex: number;
   squadStats: ReturnType<typeof getSquadStats>;
@@ -694,9 +777,9 @@ function PlayerDetails({
         <View style={styles.playerActions}>
           <PlayerActionButton icon={Pencil} label="Modifier le joueur" onPress={onEdit} tone="#8DEB2F" />
           <PlayerActionButton icon={Dumbbell} label="Entrainer le joueur" />
-          <PlayerActionButton icon={UserMinus} label="Libérer le joueur" tone="#FFB428" />
-          <PlayerActionButton icon={CircleDollarSign} label="Vendre le joueur" tone="#8DEB2F" />
-          <PlayerActionButton icon={FileSignature} label="Renouveler contrat" tone="#EAF3FF" />
+          <PlayerActionButton icon={UserMinus} label="Libérer le joueur" onPress={() => onRelease(player)} playerName={player.displayName} tone="#FFB428" />
+          <PlayerActionButton icon={CircleDollarSign} label={player.isTransferListed ? 'Déjà en vente' : 'Vendre le joueur'} onPress={() => onListForTransfer(player)} playerName={player.displayName} tone="#8DEB2F" />
+          <PlayerActionButton icon={FileSignature} label="Renouveler contrat" onPress={() => onRenew(player)} playerName={player.displayName} tone="#EAF3FF" />
         </View>
 
         <View style={[styles.statusStack, isCompact && styles.statusStackCompact]}>
@@ -805,15 +888,18 @@ function PlayerActionButton({
   icon: Icon,
   label,
   onPress,
+  playerName,
   tone = '#EAF3FF',
 }: {
   icon: SquadIcon;
   label: string;
   onPress?: () => void;
+  playerName?: string;
   tone?: string;
 }) {
+  const accessibilityLabel = playerName ? `${label} ${playerName}` : label;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.playerActionButton}>
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} style={styles.playerActionButton}>
       <Icon color={tone} size={11} strokeWidth={2.5} />
       <AppText numberOfLines={1} style={[styles.playerActionText, { color: tone }]}>
         {label}

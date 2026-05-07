@@ -63,7 +63,7 @@ async function notifyPresence(userId: string, isOnline: boolean) {
     const friends = await friendsRepo.listFriends(userId);
     const event = isOnline ? 'friend:online' : 'friend:offline';
     for (const friend of friends) {
-      friendsIo.to(buildUserRoom(friend.userId)).emit(event, { userId });
+      friendsIo.to(buildUserRoom(friend.id)).emit(event, { userId });
     }
   } catch {
     // Silently ignore presence errors
@@ -74,15 +74,13 @@ export function emitFriendMessage(receiverId: string, message: unknown) {
   friendsIo?.to(buildUserRoom(receiverId)).emit('friend:message', message);
 }
 
-export function emitFriendRequest(receiverId: string, data: { friendshipId: string; requesterId: string }) {
-  friendsIo?.to(buildUserRoom(receiverId)).emit('friend:request', data);
+export function emitFriendRequest(receiverId: string, data: Record<string, unknown>) {
+  const event = data.type === 'accepted' ? 'friend:accepted' : 'friend:request';
+  friendsIo?.to(buildUserRoom(receiverId)).emit(event, data);
 }
 
-export function emitFriendlyChallenge(challengedClubId: string, challenge: unknown) {
-  // We emit to the club owner by finding their user room through the club id
-  // Since we don't have the owner user id here, we emit to a club room
-  // The client should join this room as well
-  friendsIo?.to(buildClubRoom(challengedClubId)).emit('friend:challenge', challenge);
+export function emitFriendlyChallenge(challengedUserId: string, challenge: unknown) {
+  friendsIo?.to(buildUserRoom(challengedUserId)).emit('friend:challenge', challenge);
 }
 
 export function isUserOnline(userId: string): boolean {
@@ -91,8 +89,4 @@ export function isUserOnline(userId: string): boolean {
 
 function buildUserRoom(userId: string) {
   return `user:${userId}`;
-}
-
-function buildClubRoom(clubId: string) {
-  return `club:${clubId}`;
 }

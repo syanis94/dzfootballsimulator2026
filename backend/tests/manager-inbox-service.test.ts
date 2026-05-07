@@ -180,7 +180,7 @@ describe('ManagerInboxService', () => {
     assert.equal(inbox.items[0]?.readAt, now);
   });
 
-  it('keeps a newly created club inbox calm before the first played match', async () => {
+  it('guides a newly created club through the first finance decisions before the first match', async () => {
     const syncedFingerprints: string[][] = [];
     const now = new Date('2026-05-04T12:00:00.000Z');
     const repository: ManagerInboxRepository = {
@@ -192,6 +192,26 @@ describe('ManagerInboxService', () => {
             createdAt: now,
             divisionId: 'division-1',
             divisionName: 'Ligue Wilaya Tizi Ouzou - Groupe 1',
+            finance: {
+              algeriaCupTicketPriceMinor: 210,
+              budgetMinor: 23_000_000,
+              championshipTicketPriceMinor: 150,
+              divisionLevel: 'WILAYA',
+              matchDrawBonusMinor: 4_000,
+              matchWinBonusMinor: 12_000,
+              monthlyRevenueBase: 450_000,
+              monthlySalaryBill: 1_350_000,
+              reputation: 20,
+              sponsorExpiresAt: null,
+              sponsorMonthlyIncomeMinor: 0,
+              sponsorTier: 'LOCAL',
+              stadiumAvgAttendanceRate: 0.35,
+              stadiumCapacity: 1_500,
+              stadiumConcessionRate: 0.08,
+              stadiumMaintenanceCostMinor: 15_000,
+              stadiumTicketPriceMinor: 150,
+              wilayaCupTicketPriceMinor: 180,
+            },
             id: 'club-jsk',
             managerName: 'Coach JSK',
             name: 'JS Kabylie',
@@ -259,9 +279,88 @@ describe('ManagerInboxService', () => {
 
     const inbox = await new ManagerInboxService(repository).getMyManagerInbox('new-manager', now);
 
-    assert.deepEqual(syncedFingerprints, [[]]);
-    assert.equal(inbox.unreadCount, 0);
-    assert.equal(inbox.items.length, 0);
+    assert.deepEqual(syncedFingerprints, [['finance:sponsor-needed', 'finance:setup']]);
+    assert.equal(inbox.unreadCount, 2);
+    assert.equal(inbox.items.length, 2);
+  });
+
+  it('alerts the manager when the finance forecast is negative and the sponsor expires soon', async () => {
+    const syncedFingerprints: string[][] = [];
+    const now = new Date('2026-05-04T12:00:00.000Z');
+    const repository: ManagerInboxRepository = {
+      async findContextByOwnerId() {
+        return {
+          club: {
+            createdAt: new Date('2026-04-20T09:00:00.000Z'),
+            divisionId: 'division-1',
+            divisionName: 'Ligue Wilaya Tizi Ouzou - Groupe 1',
+            finance: {
+              algeriaCupTicketPriceMinor: 210,
+              budgetMinor: 4_000_000,
+              championshipTicketPriceMinor: 120,
+              divisionLevel: 'WILAYA',
+              matchDrawBonusMinor: 10_000,
+              matchWinBonusMinor: 30_000,
+              monthlyRevenueBase: 100_000,
+              monthlySalaryBill: 2_000_000,
+              reputation: 20,
+              sponsorExpiresAt: new Date('2026-05-12T00:00:00.000Z'),
+              sponsorMonthlyIncomeMinor: 250_000,
+              sponsorTier: 'MOBILIZ',
+              stadiumAvgAttendanceRate: 0.35,
+              stadiumCapacity: 1_500,
+              stadiumConcessionRate: 0.08,
+              stadiumMaintenanceCostMinor: 500_000,
+              stadiumTicketPriceMinor: 120,
+              wilayaCupTicketPriceMinor: 160,
+            },
+            id: 'club-jsk',
+            managerName: 'Coach JSK',
+            name: 'JS Kabylie',
+          },
+          news: [],
+          nextMatch: null,
+          playedMatchCount: 3,
+          players: [],
+          teamOverall: 68,
+        };
+      },
+      async listActiveMessages(clubId) {
+        assert.equal(clubId, 'club-jsk');
+        return syncedFingerprints.at(-1)!.map((fingerprint, index) => ({
+          actionLabel: 'Ouvrir finance',
+          body: `Body ${fingerprint}`,
+          category: categoryForFingerprint(fingerprint),
+          clubId,
+          createdAt: now,
+          fingerprint,
+          id: `message-${index}`,
+          metadata: null,
+          priority: 'HIGH' as const,
+          readAt: null,
+          resolvedAt: null,
+          responseChoices: ['ARCHIVE'] as ManagerInboxMessage['responseChoices'],
+          source: 'Conseiller financier',
+          summary: `Summary ${fingerprint}`,
+          title: fingerprint,
+          updatedAt: now,
+        }));
+      },
+      async markMessagesRead() {
+        throw new Error('markMessagesRead should not be called while loading the inbox');
+      },
+      ...unusedInteractiveRepositoryMethods(),
+      async syncGeneratedMessages(clubId, drafts) {
+        assert.equal(clubId, 'club-jsk');
+        syncedFingerprints.push(drafts.map((draft) => draft.fingerprint));
+      },
+    };
+
+    const inbox = await new ManagerInboxService(repository).getMyManagerInbox('manager-1', now);
+
+    assert.equal(syncedFingerprints.at(-1)?.includes('finance:sponsor-expiring'), true);
+    assert.equal(syncedFingerprints.at(-1)?.includes('finance:projection-negative'), true);
+    assert.equal(inbox.urgentCount, 2);
   });
 
   it('does not create a starting request when the bench player is not in good form', async () => {
@@ -462,6 +561,7 @@ function playerRecord(
 
 function categoryForFingerprint(fingerprint: string) {
   if (fingerprint.includes('contract')) return 'CONTRACT';
+  if (fingerprint.includes('finance')) return 'NEWS';
   if (fingerprint.includes('manager')) return 'SOCIAL';
   if (fingerprint.includes('news')) return 'NEWS';
   if (fingerprint.includes('press')) return 'PRESS';

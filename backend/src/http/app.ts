@@ -23,6 +23,8 @@ import { managerInboxRoutes } from '../modules/notifications/manager-inbox.route
 import { gameAdminRoutes, seasonAdminRoutes } from '../modules/seasons/season-admin.routes.js';
 import { squadRoutes } from '../modules/squad/squad.routes.js';
 import { tacticsRoutes } from '../modules/tactics/tactics.routes.js';
+import { trophyRoutes } from '../modules/trophies/trophy.routes.js';
+import { transferMarketRoutes } from '../modules/transfers/transfer-market.routes.js';
 import { apiRateLimiter } from '../security/rate-limiters.js';
 import { errorHandler } from './error-handler.js';
 
@@ -71,6 +73,8 @@ export function createApp() {
   app.use('/api/standings', standingRoutes);
   app.use('/api/squad', squadRoutes);
   app.use('/api/tactics', tacticsRoutes);
+  app.use('/api/trophies', trophyRoutes);
+  app.use('/api/transfers', transferMarketRoutes);
   app.use(errorHandler);
 
   return app;

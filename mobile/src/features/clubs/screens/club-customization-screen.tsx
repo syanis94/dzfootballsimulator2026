@@ -4,6 +4,7 @@ import { ArrowLeft, Flag, Save, Shield, Shirt } from 'lucide-react-native';
 import { type ReactNode, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   ImageBackground,
   Pressable,
   ScrollView,
@@ -14,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/core/network/api-client';
-import { getMyClub, updateMyClub, type UpdateClubInput } from '@/features/clubs/api/clubs-api';
+import { getClubSetupCatalog, getMyClub, updateMyClub, type UpdateClubInput } from '@/features/clubs/api/clubs-api';
 import {
   awayKitOptions,
   crestOptions,
@@ -35,7 +36,15 @@ export function ClubCustomizationScreen() {
     queryFn: getMyClub,
     queryKey: ['my-club'],
   });
+  const catalogQuery = useQuery({
+    queryFn: getClubSetupCatalog,
+    queryKey: ['club-setup-catalog'],
+    staleTime: 1000 * 60 * 10,
+  });
   const club = clubQuery.data?.club ?? null;
+  const crestChoices = catalogQuery.data?.crests.length ? catalogQuery.data.crests : crestOptions;
+  const homeKitChoices = catalogQuery.data?.homeKits.length ? catalogQuery.data.homeKits : homeKitOptions;
+  const awayKitChoices = catalogQuery.data?.awayKits.length ? catalogQuery.data.awayKits : awayKitOptions;
   const mutation = useMutation({
     mutationFn: (input: UpdateClubInput) => updateMyClub(input),
     onSuccess: (result) => {
@@ -158,7 +167,7 @@ export function ClubCustomizationScreen() {
                     title="Logo"
                   />
                   <ChoiceScroller testID="club-customize-crest-scroller">
-                    {crestOptions.map((crest) => (
+                    {crestChoices.map((crest) => (
                       <CrestCard
                         key={crest.id}
                         choice={crest}
@@ -175,7 +184,7 @@ export function ClubCustomizationScreen() {
                   />
                   <AppText style={styles.choiceLabel}>Domicile</AppText>
                   <ChoiceScroller testID="club-customize-home-kit-scroller">
-                    {homeKitOptions.map((kit) => (
+                    {homeKitChoices.map((kit) => (
                       <KitCard
                         key={kit.id}
                         choice={kit}
@@ -187,7 +196,7 @@ export function ClubCustomizationScreen() {
 
                   <AppText style={styles.choiceLabel}>Extérieur</AppText>
                   <ChoiceScroller testID="club-customize-away-kit-scroller">
-                    {awayKitOptions.map((kit) => (
+                    {awayKitChoices.map((kit) => (
                       <KitCard
                         key={kit.id}
                         choice={kit}
@@ -299,6 +308,8 @@ function CrestCard({
   onPress: () => void;
   selected: boolean;
 }) {
+  const previewUrl = getChoicePreviewUrl(choice);
+
   return (
     <Pressable
       accessibilityLabel={choice.name}
@@ -310,8 +321,17 @@ function CrestCard({
         selected && styles.choiceCardSelected,
         pressed && styles.pressed,
       ]}>
-      <View style={[styles.crestPreview, { backgroundColor: choice.primary, borderColor: choice.accent }]}>
-        <Shield color={choice.accent} size={24} strokeWidth={2.4} />
+      <View style={styles.crestPreview}>
+        {previewUrl ? (
+          <Image
+            resizeMode="contain"
+            source={{ uri: previewUrl }}
+            style={styles.crestImage}
+            testID={`club-choice-image-${choice.id}`}
+          />
+        ) : (
+          <Shield color={choice.accent} size={22} strokeWidth={2.4} />
+        )}
       </View>
       <AppText numberOfLines={2} style={styles.choiceCardText}>{choice.name}</AppText>
     </Pressable>
@@ -327,6 +347,8 @@ function KitCard({
   onPress: () => void;
   selected: boolean;
 }) {
+  const previewUrl = getChoicePreviewUrl(choice);
+
   return (
     <Pressable
       accessibilityLabel={choice.name}
@@ -338,8 +360,17 @@ function KitCard({
         selected && styles.choiceCardSelected,
         pressed && styles.pressed,
       ]}>
-      <View style={[styles.kitPreview, { backgroundColor: choice.primary }]}>
-        <View style={[styles.kitStripe, { backgroundColor: choice.accent }]} />
+      <View style={styles.kitPreview}>
+        {previewUrl ? (
+          <Image
+            resizeMode="contain"
+            source={{ uri: previewUrl }}
+            style={styles.kitImage}
+            testID={`club-choice-image-${choice.id}`}
+          />
+        ) : (
+          <View style={[styles.kitStripe, { backgroundColor: choice.accent }]} />
+        )}
       </View>
       <AppText numberOfLines={2} style={styles.choiceCardText}>{choice.name}</AppText>
     </Pressable>
@@ -353,6 +384,10 @@ function validateForm(form: UpdateClubInput) {
   if (!form.crestId) return 'Choisis un logo.';
   if (!form.homeKitId || !form.awayKitId) return 'Choisis un maillot domicile et un maillot extérieur.';
   return null;
+}
+
+function getChoicePreviewUrl(choice: ClubChoice) {
+  return choice.thumbnailUrl ?? choice.url ?? null;
 }
 
 const styles = StyleSheet.create({
@@ -369,9 +404,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(88,124,166,0.72)',
     borderRadius: 8,
     borderWidth: 1.5,
-    gap: 5,
-    padding: 7,
-    width: 104,
+    gap: 4,
+    padding: 6,
+    width: 96,
   },
   choiceCardSelected: {
     backgroundColor: 'rgba(101,209,58,0.14)',
@@ -379,14 +414,14 @@ const styles = StyleSheet.create({
   },
   choiceCardText: {
     color: '#F7FAFF',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
-    lineHeight: 14,
+    lineHeight: 12,
     textAlign: 'center',
   },
   choiceLabel: {
     color: '#F4F8FF',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
@@ -400,11 +435,18 @@ const styles = StyleSheet.create({
   },
   crestPreview: {
     alignItems: 'center',
+    backgroundColor: 'rgba(232,244,255,0.08)',
     borderRadius: 8,
-    borderWidth: 2,
-    height: 46,
+    borderColor: 'rgba(232,244,255,0.16)',
+    borderWidth: 1,
+    height: 54,
     justifyContent: 'center',
-    width: 46,
+    overflow: 'hidden',
+    width: 54,
+  },
+  crestImage: {
+    height: 50,
+    width: 50,
   },
   disabled: {
     opacity: 0.72,
@@ -448,7 +490,7 @@ const styles = StyleSheet.create({
   input: {
     color: '#F8FBFF',
     flex: 1,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     minHeight: 34,
     paddingVertical: 0,
@@ -465,19 +507,25 @@ const styles = StyleSheet.create({
   },
   kicker: {
     color: '#8DFF1A',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
   },
   kitPreview: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(232,244,255,0.08)',
     borderColor: 'rgba(255,255,255,0.38)',
     borderRadius: 8,
     borderWidth: 1,
-    height: 46,
+    height: 58,
     justifyContent: 'center',
     overflow: 'hidden',
-    width: 46,
+    width: 58,
+  },
+  kitImage: {
+    height: 56,
+    width: 56,
   },
   kitStripe: {
     height: 14,
@@ -522,7 +570,7 @@ const styles = StyleSheet.create({
   },
   saveButtonText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0,
     lineHeight: 18,
@@ -556,7 +604,7 @@ const styles = StyleSheet.create({
   },
   sectionSubtitle: {
     color: 'rgba(232,244,255,0.78)',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
     lineHeight: 15,
   },
@@ -566,14 +614,14 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: '#F7FAFF',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '900',
-    lineHeight: 20,
+    lineHeight: 18,
   },
   title: {
     color: '#FFFFFF',
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '900',
-    lineHeight: 26,
+    lineHeight: 22,
   },
 });

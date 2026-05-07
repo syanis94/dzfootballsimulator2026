@@ -3,13 +3,15 @@ import type { Prisma } from '@prisma/client';
 import { buildCupRewardTransactions } from '../finances/finance-engine.js';
 import { createFinanceTransaction } from '../finances/finance.repository.js';
 import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
+import { recordClubTrophy } from '../trophies/trophy.repository.js';
+import { resolveCupTrophyType, type TrophyCupContext } from '../trophies/trophy.service.js';
 import { FINAL_MATCHDAY, getScheduledAtForSeasonFixture } from './schedule-generator.js';
 
 type TransactionClient = Prisma.TransactionClient;
 type CupFixtureStatus = 'PLAYED' | 'SCHEDULED';
-type FixtureCompetitionType = 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+type FixtureCompetitionType = 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'FRIENDLY' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
 type ManagedCupCompetitionType = 'ALGERIA_CUP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
-type RewardCupCompetitionType = Exclude<FixtureCompetitionType, 'CHAMPIONSHIP'>;
+type RewardCupCompetitionType = Exclude<FixtureCompetitionType, 'CHAMPIONSHIP' | 'FRIENDLY'>;
 type CupRoundFixture = Prisma.FixtureGetPayload<{ include: { match: true } }>;
 
 export const WILAYA_CUP_FINAL_ROUND = 4;
@@ -597,6 +599,17 @@ async function awardWilayaCupFinalRewards(
     return;
   }
 
+  const rewardCompetition = toRewardCupCompetition(finalFixture.competitionType);
+  if (!rewardCompetition) {
+    return;
+  }
+
+  await recordCupWinnerTrophy(tx, {
+    competitionType: rewardCompetition,
+    finalFixture,
+    winnerClubId: cupWinnerClubId,
+  });
+
   const existingRewards = await tx.financeTransaction.count({
     where: {
       fixtureId: finalFixture.id,
@@ -610,10 +623,6 @@ async function awardWilayaCupFinalRewards(
   const runnerUpClubId = cupWinnerClubId === finalFixture.homeClubId
     ? finalFixture.awayClubId
     : finalFixture.homeClubId;
-  const rewardCompetition = toRewardCupCompetition(finalFixture.competitionType);
-  if (!rewardCompetition) {
-    return;
-  }
   const semiFinalLosers = await readRoundLosers(tx, {
     competitionType: rewardCompetition,
     divisionId: finalFixture.divisionId,
@@ -657,6 +666,109 @@ async function awardWilayaCupFinalRewards(
       },
     });
   }
+}
+
+async function recordCupWinnerTrophy(
+  tx: TransactionClient,
+  input: {
+    competitionType: RewardCupCompetitionType;
+    finalFixture: CupRoundFixture;
+    winnerClubId: string;
+  },
+) {
+  const trophyContext = input.competitionType === 'SECTOR_CUP'
+    ? await readCupTrophyContext(tx, input.finalFixture.divisionId, input.winnerClubId)
+    : null;
+
+  await recordClubTrophy(tx, {
+    clubId: input.winnerClubId,
+    seasonId: input.finalFixture.seasonId,
+    type: resolveCupTrophyType(input.competitionType, trophyContext),
+    wonAt: input.finalFixture.match?.playedAt ?? new Date(),
+  });
+}
+
+async function readCupTrophyContext(
+  tx: TransactionClient,
+  divisionId: string,
+  winnerClubId: string,
+): Promise<TrophyCupContext> {
+  const [club, division] = await Promise.all([
+    tx.club.findUnique({
+      select: {
+        region: {
+          select: {
+            name: true,
+            sector: true,
+          },
+        },
+        sector: true,
+        wilaya: true,
+        wilayaGeo: {
+          select: {
+            name: true,
+            region: {
+              select: {
+                name: true,
+                sector: true,
+              },
+            },
+            sector: true,
+          },
+        },
+      },
+      where: {
+        id: winnerClubId,
+      },
+    }),
+    tx.division.findUnique({
+      select: {
+        region: {
+          select: {
+            name: true,
+            sector: true,
+          },
+        },
+        sector: true,
+        wilaya: {
+          select: {
+            name: true,
+            region: {
+              select: {
+                name: true,
+                sector: true,
+              },
+            },
+            sector: true,
+          },
+        },
+      },
+      where: {
+        id: divisionId,
+      },
+    }),
+  ]);
+
+  return {
+    regionName: club?.wilayaGeo?.region?.name
+      ?? club?.region?.name
+      ?? division?.wilaya?.region?.name
+      ?? division?.region?.name
+      ?? null,
+    sector: club?.wilayaGeo?.sector
+      ?? club?.sector
+      ?? club?.wilayaGeo?.region?.sector
+      ?? club?.region?.sector
+      ?? division?.wilaya?.sector
+      ?? division?.sector
+      ?? division?.wilaya?.region?.sector
+      ?? division?.region?.sector
+      ?? null,
+    wilayaName: club?.wilayaGeo?.name
+      ?? club?.wilaya
+      ?? division?.wilaya?.name
+      ?? null,
+  };
 }
 
 async function readRoundLosers(

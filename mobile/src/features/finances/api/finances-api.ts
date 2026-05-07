@@ -19,12 +19,20 @@ const financeAccountingSchema = z.object({
 });
 
 const sponsorOfferSchema = z.object({
+  contractType: z.enum(['SEASON', 'WEEKLY', 'WIN_BONUS']).optional(),
+  description: z.string().optional(),
+  expectedWins: z.number().optional(),
+  guaranteedIncomeMinor: z.number().optional(),
   id: z.string(),
   name: z.string(),
+  payoutLabel: z.string().optional(),
   reputationRequired: z.number(),
+  recurringIncomeMinor: z.number().optional(),
+  riskLabel: z.string().optional(),
   seasonIncomeMinor: z.number(),
   signingBonusMinor: z.number(),
   tier: z.string(),
+  winBonusMinor: z.number().optional(),
 });
 
 const ticketSettingsSchema = z.object({
@@ -53,6 +61,38 @@ const financeTransactionSchema = z.object({
   type: z.string(),
 });
 
+const financeMinorRangeSchema = z.object({
+  maxMinor: z.number(),
+  minMinor: z.number(),
+  recommendedMinor: z.number(),
+});
+
+const financeGuidanceSchema = z.object({
+  matchBonusBounds: z.object({
+    draw: financeMinorRangeSchema,
+    win: financeMinorRangeSchema,
+  }),
+  rewards: z.object({
+    algeriaCupWinnerMinor: z.number(),
+    championMinor: z.number(),
+    promotionMinor: z.number(),
+    runnerUpMinor: z.number(),
+    thirdPlaceMinor: z.number(),
+    wilayaCupWinnerMinor: z.number(),
+  }),
+  ticketBounds: z.object({
+    algeriaCup: financeMinorRangeSchema,
+    championship: financeMinorRangeSchema,
+    wilayaCup: financeMinorRangeSchema,
+  }),
+  transferPlan: z.object({
+    averageTargetPlayerValueMinor: z.number(),
+    maxSuggestedSignings: z.number(),
+    safeTransferBudgetMinor: z.number(),
+    safetyReserveMinor: z.number(),
+  }),
+});
+
 export const financeOfficeSchema = z.object({
   activeCupTicket: activeCupTicketSchema,
   accounting: financeAccountingSchema,
@@ -60,10 +100,13 @@ export const financeOfficeSchema = z.object({
     id: z.string(),
     name: z.string(),
   }),
+  guidance: financeGuidanceSchema.optional(),
   matchBonuses: matchBonusesSchema,
   recentTransactions: z.array(financeTransactionSchema),
   sponsors: z.object({
     availableOffers: z.array(sponsorOfferSchema),
+    contractExpiresAt: z.string().or(z.date()).nullable().optional(),
+    contractLocked: z.boolean().optional(),
     current: sponsorOfferSchema.nullable(),
   }),
   ticketSettings: ticketSettingsSchema,

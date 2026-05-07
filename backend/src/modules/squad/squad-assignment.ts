@@ -67,8 +67,8 @@ export const SQUAD_POSITION_PLAN: SquadPlayerPosition[] = [
 export function assignBalancedSquadFromPool({
   freePlayers,
   seedKey,
-  targetMax = 65,
-  targetMin = 60,
+  targetMax = 58,
+  targetMin = 50,
 }: AssignBalancedSquadInput): AssignedSquadPlayer[] {
   const target = Math.round((targetMin + targetMax) / 2);
   const selected: AssignablePoolPlayer[] = [];

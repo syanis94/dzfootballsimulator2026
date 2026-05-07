@@ -5,6 +5,7 @@ import { AppError } from '../../http/app-error.js';
 import { requireAuthContext } from '../../http/auth-context.js';
 import { createSquadRepository } from './squad.repository.js';
 import {
+  listPlayerForTransferSchema,
   updatePlayerProfileSchema,
   updatePlayerRolesSchema,
   updatePlayerStatusSchema,
@@ -44,6 +45,31 @@ export async function updatePlayerProfile(request: Request, response: Response) 
   const player = await squadService.updatePlayerProfile(auth.userId, playerId, input);
 
   response.json({ player });
+}
+
+export async function listPlayerForTransfer(request: Request, response: Response) {
+  const auth = requireAuthContext(request);
+  const input = listPlayerForTransferSchema.parse(request.body);
+  const playerId = request.params.id;
+  if (typeof playerId !== 'string' || playerId.length === 0) {
+    throw new AppError('Player id is required.', 400, 'PLAYER_ID_REQUIRED');
+  }
+
+  const player = await squadService.listPlayerForTransfer(auth.userId, playerId, input);
+
+  response.json({ player });
+}
+
+export async function releasePlayerFromClub(request: Request, response: Response) {
+  const auth = requireAuthContext(request);
+  const playerId = request.params.id;
+  if (typeof playerId !== 'string' || playerId.length === 0) {
+    throw new AppError('Player id is required.', 400, 'PLAYER_ID_REQUIRED');
+  }
+
+  const result = await squadService.releasePlayerFromClub(auth.userId, playerId);
+
+  response.json(result);
 }
 
 export async function getMyPlayerRoles(request: Request, response: Response) {

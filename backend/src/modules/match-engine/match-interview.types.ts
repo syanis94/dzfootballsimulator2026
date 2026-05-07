@@ -44,6 +44,7 @@ export type MatchImportance = {
 export type MatchInterviewFixtureContext = {
   awayClubId: string;
   awayClubName: string;
+  awayCrestUrl?: string | null;
   awayManagerName: string | null;
   awayScore: number | null;
   awayTeamOverall: number;
@@ -52,6 +53,7 @@ export type MatchInterviewFixtureContext = {
   hasFinishedMatch: boolean;
   homeClubId: string;
   homeClubName: string;
+  homeCrestUrl?: string | null;
   homeManagerName: string | null;
   homeScore: number | null;
   homeTeamOverall: number;
@@ -102,9 +104,11 @@ export type PublicMatchPressConference = {
   closesAt: string | null;
   fixture: {
     awayClubName: string;
+    awayCrestUrl?: string | null;
     awayScore: number | null;
     divisionName: string;
     homeClubName: string;
+    homeCrestUrl?: string | null;
     homeScore: number | null;
     id: string;
     managerClubName: string;

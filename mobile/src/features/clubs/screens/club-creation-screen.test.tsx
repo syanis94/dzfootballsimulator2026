@@ -33,6 +33,15 @@ jest.mock('@/shared/layout/orientation-layout', () => ({
 }));
 
 const catalog: ClubSetupCatalog = {
+  awayKits: [
+    { accent: '#8DFF1A', id: 'away-01', name: 'Maillot 11', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/maillot11.png', url: 'https://cdn.test/maillot11.png' },
+  ],
+  crests: [
+    { accent: '#8DFF1A', id: 'crest-01', name: 'Logo 01', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/logo1.png', url: 'https://cdn.test/logo1.png' },
+  ],
+  homeKits: [
+    { accent: '#8DFF1A', id: 'home-01', name: 'Maillot 01', primary: '#07121F', thumbnailUrl: 'https://cdn.test/thumbs/maillot1.png', url: 'https://cdn.test/maillot1.png' },
+  ],
   wilayas: [
     {
       cities: ['Akbou', 'Sidi Aïch'],
@@ -160,11 +169,11 @@ describe('ClubCreationScreen', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Akbou' }));
     fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
 
-    fireEvent.press(screen.getByRole('button', { name: 'Fennec Vert' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Logo 01' }));
     fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
 
-    fireEvent.press(screen.getByRole('button', { name: 'Vert DZ' }));
-    fireEvent.press(screen.getByRole('button', { name: 'Blanc Fennec' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Maillot 01' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Maillot 11' }));
     fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
 
     fireEvent.press(screen.getByRole('button', { name: 'Valider le club' }));
@@ -198,11 +207,57 @@ describe('ClubCreationScreen', () => {
     expect(screen.getByTestId('club-create-crest-scroller').props.horizontal).toBe(true);
     expect(screen.getByTestId('club-create-actions')).toBeTruthy();
 
-    fireEvent.press(screen.getByRole('button', { name: 'Fennec Vert' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Logo 01' }));
     fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
 
     expect(screen.getByTestId('club-create-home-kit-scroller').props.horizontal).toBe(true);
     expect(screen.getByTestId('club-create-away-kit-scroller').props.horizontal).toBe(true);
     expect(screen.getByTestId('club-create-actions')).toBeTruthy();
+  });
+
+  it('renders logo and kit image assets instead of drawn placeholders', async () => {
+    render(<ClubCreationScreen />, { wrapper: TestProviders });
+
+    fireEvent.changeText(screen.getByLabelText('Nom du club'), 'JS Akbou');
+    fireEvent.changeText(screen.getByLabelText('Nom du stade'), 'Stade Akbou');
+    fireEvent.changeText(screen.getByLabelText('Nom des ultras'), 'Ultras Akbou');
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Béjaïa' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Akbou' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+
+    expect(screen.getByTestId('club-choice-image-crest-01')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Logo 01' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+
+    expect(screen.getByTestId('club-choice-image-home-01')).toBeTruthy();
+    expect(screen.getByTestId('club-choice-image-away-01')).toBeTruthy();
+  });
+
+  it('uses lightweight thumbnails when rendering crest and kit choices', async () => {
+    render(<ClubCreationScreen />, { wrapper: TestProviders });
+
+    fireEvent.changeText(screen.getByLabelText('Nom du club'), 'JS Akbou');
+    fireEvent.changeText(screen.getByLabelText('Nom du stade'), 'Stade Akbou');
+    fireEvent.changeText(screen.getByLabelText('Nom des ultras'), 'Ultras Akbou');
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Béjaïa' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Akbou' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+
+    expect(screen.getByTestId('club-choice-image-crest-01').props.source).toEqual({
+      uri: 'https://cdn.test/thumbs/logo1.png',
+    });
+
+    fireEvent.press(screen.getByRole('button', { name: 'Logo 01' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+
+    expect(screen.getByTestId('club-choice-image-home-01').props.source).toEqual({
+      uri: 'https://cdn.test/thumbs/maillot1.png',
+    });
+    expect(screen.getByTestId('club-choice-image-away-01').props.source).toEqual({
+      uri: 'https://cdn.test/thumbs/maillot11.png',
+    });
   });
 });

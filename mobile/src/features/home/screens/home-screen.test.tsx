@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { PropsWithChildren } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as ReactNative from 'react-native';
 import { StyleSheet } from 'react-native';
 
@@ -16,7 +17,13 @@ import { getManagerInbox, markManagerInboxRead } from '@/features/notifications/
 import { getMyTactic } from '@/features/tactics/api/tactics-api';
 import { GAME_TAB_BAR_RESERVED_SPACE } from '@/shared/navigation/tab-bar-metrics';
 
-import { buildHomeCalendarItems, HomeScreen } from './home-screen';
+import {
+  buildHomeCalendarItems,
+  formatHomeMatchStage,
+  HomeScreen,
+  resolveHomePostMatchConferenceMatch,
+  resolveHomeNextMatch,
+} from './home-screen';
 
 jest.mock('expo-router', () => ({
   router: {
@@ -56,6 +63,20 @@ jest.mock('@/features/news/api/news-realtime', () => ({
   useLeagueNewsSocket: jest.fn(),
 }));
 
+jest.mock('@/features/friends/api/friends-realtime', () => ({
+  useFriendsSocket: jest.fn(),
+}));
+
+jest.mock('@/features/friends/components/friends-button', () => ({
+  FriendsButton: () => null,
+}));
+
+jest.mock('@/features/auth/api/auth-api', () => ({
+  getCurrentUser: jest.fn().mockResolvedValue({
+    user: { id: 'user-1', managerName: 'Test', email: null, emailVerified: true, type: 'REGISTERED', friendCode: 'TESTCODE1', wilaya: null, createdAt: '2026-01-01T00:00:00Z' },
+  }),
+}));
+
 jest.mock('@/features/notifications/manager-inbox-api', () => {
   const actual = jest.requireActual('@/features/notifications/manager-inbox-api');
   return {
@@ -70,6 +91,7 @@ jest.mock('@/features/tactics/api/tactics-api', () => ({
 }));
 
 let testQueryClient: QueryClient | null = null;
+let dateNowSpy: jest.SpyInstance<number, []> | null = null;
 
 function createTestQueryClient() {
   return new QueryClient({
@@ -88,7 +110,11 @@ function createTestQueryClient() {
 function TestProviders({ children }: PropsWithChildren) {
   testQueryClient = createTestQueryClient();
 
-  return <QueryClientProvider client={testQueryClient}>{children}</QueryClientProvider>;
+  return (
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 844, height: 390 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+      <QueryClientProvider client={testQueryClient}>{children}</QueryClientProvider>
+    </SafeAreaProvider>
+  );
 }
 
 const botManagerNames = [
@@ -211,6 +237,7 @@ const newsArticles = Array.from({ length: 21 }, (_, index) => ({
 describe('HomeScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 4, 6, 9, 0, 0));
     jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
       fontScale: 1,
       height: 390,
@@ -367,6 +394,8 @@ describe('HomeScreen', () => {
   });
 
   afterEach(() => {
+    dateNowSpy?.mockRestore();
+    dateNowSpy = null;
     testQueryClient?.clear();
     testQueryClient = null;
   });
@@ -443,15 +472,15 @@ describe('HomeScreen', () => {
     expect(screen.getAllByText(/Journée/).length).toBeGreaterThan(0);
     expect(screen.getAllByText('DZ United - Club 2').length).toBeGreaterThan(0);
     expect(screen.getByTestId('home-next-match-date-time')).toBeTruthy();
-    expect(screen.getByText('6 mai 2026 • 12:00')).toBeTruthy();
+    expect(screen.getByText('6 mai 2026 • 12h')).toBeTruthy();
     expect(screen.getByTestId('home-ranking-scroll')).toBeTruthy();
     expect(screen.getByText('Club 14')).toBeTruthy();
     expect(screen.getByTestId('home-calendar-scroll')).toBeTruthy();
     expect(screen.getByText('Jour 1')).toBeTruthy();
     expect(screen.getByText('6 mai 2026')).toBeTruthy();
     expect(screen.getByText('10 mai 2026')).toBeTruthy();
-    expect(screen.getAllByText('12:00').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('13:30').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('12h').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('13h30').length).toBeGreaterThan(0);
     expect(screen.queryByText('Neutral Ouest - Neutral Est')).toBeNull();
     expect(screen.getByText('Jour 14')).toBeTruthy();
     expect(screen.getByText('Jour 17')).toBeTruthy();
@@ -481,6 +510,29 @@ describe('HomeScreen', () => {
 
     expect(router.push).toHaveBeenCalledWith('/match');
     expect(simulateNextMatch).not.toHaveBeenCalled();
+  });
+
+  it('opens the club profile from the home ranking table', async () => {
+    jest.mocked(getMyClub).mockResolvedValue({
+      club: {
+        awayKitId: 'away-01',
+        city: 'Kouba',
+        crestId: 'crest-01',
+        homeKitId: 'home-01',
+        id: 'club-1',
+        name: 'DZ United',
+        needsInterview: false,
+        stadiumName: 'Stade DZ',
+        ultrasName: 'Ultras DZ',
+        wilaya: 'Alger',
+      },
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir fiche club Club 1' }));
+
+    expect(router.push).toHaveBeenCalledWith('/club/profile/club-2');
   });
 
   it('keeps the home next match on the manager club unplayed matchday', async () => {
@@ -528,6 +580,95 @@ describe('HomeScreen', () => {
     expect(items.filter((item) => item.type === 'break' && item.id.startsWith('mid-season-'))).toHaveLength(3);
   });
 
+  it('places accepted friendly matches in the calendar and next-match slot by kickoff time', () => {
+    const leagueMatch = {
+      ...teamScheduledMatches[0],
+      id: 'league-after-friendly',
+      scheduledAt: '2026-05-12T19:00:00.000Z',
+    };
+    const friendlyMatch = {
+      ...teamScheduledMatches[0],
+      awayClubId: 'friend-club',
+      awayClubName: 'Ami FC',
+      awayManagerName: 'Manager Ami',
+      competitionType: 'FRIENDLY' as const,
+      cupRound: null,
+      cupRoundName: null,
+      id: 'friendly-before-league',
+      matchday: -1,
+      scheduledAt: '2026-05-06T20:30:00.000Z',
+    };
+
+    const nextMatch = resolveHomeNextMatch([leagueMatch, friendlyMatch], leagueMatch, 1);
+    const calendarItems = buildHomeCalendarItems([friendlyMatch]);
+
+    expect(nextMatch?.id).toBe('friendly-before-league');
+    expect(formatHomeMatchStage(friendlyMatch)).toBe('Amical');
+    expect(calendarItems[0]).toEqual(expect.objectContaining({ dayNumber: 1, match: friendlyMatch }));
+  });
+
+  it('shows Amical instead of a day number on friendly calendar rows', async () => {
+    const friendlyMatch = {
+      ...teamScheduledMatches[0],
+      awayClubId: 'friend-club',
+      awayClubName: 'Ami FC',
+      awayManagerName: 'Manager Ami',
+      competitionType: 'FRIENDLY' as const,
+      cupRound: null,
+      cupRoundName: null,
+      homeClubId: 'club-1',
+      homeClubName: 'DZ United',
+      homeManagerName: 'Manager DZ',
+      id: 'friendly-calendar-row',
+      isCurrentUserMatch: true,
+      matchday: -1,
+      scheduledAt: '2026-05-06T20:30:00.000Z',
+    };
+
+    jest.mocked(getMyClub).mockResolvedValue({
+      club: {
+        awayKitId: 'away-01',
+        city: 'Kouba',
+        crestId: 'crest-01',
+        homeKitId: 'home-01',
+        id: 'club-1',
+        name: 'DZ United',
+        needsInterview: false,
+        stadiumName: 'Stade DZ',
+        ultrasName: 'Ultras DZ',
+        wilaya: 'Alger',
+      },
+    });
+    jest.mocked(getMySeason).mockResolvedValueOnce({
+      currentMatchday: 1,
+      division: {
+        clubCount: 14,
+        code: 'wilaya-16-season-2026-g1',
+        id: 'division-1',
+        level: 'WILAYA',
+        name: 'Ligue Wilaya Alger — Groupe 1',
+        regionName: 'Nord-Centre',
+        sector: 'NORD',
+        wilayaName: 'Alger',
+      },
+      nextMatch: friendlyMatch,
+      recentForm: [],
+      scheduledMatches: [friendlyMatch],
+      season: {
+        code: 'season-2026',
+        id: 'season-1',
+        name: 'Saison 2026',
+      },
+      standings,
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    const row = await screen.findByTestId('home-calendar-match-friendly-calendar-row');
+    expect(within(row).queryByText('Jour 1')).toBeNull();
+    expect(within(row).getAllByText('Amical')).toHaveLength(2);
+  });
+
   it('keeps the next match card aligned above the press conference buttons', async () => {
     jest.mocked(getMyClub).mockResolvedValue({
       club: {
@@ -554,6 +695,100 @@ describe('HomeScreen', () => {
     expect(matchCardStyle.height).toBeGreaterThanOrEqual(48);
     expect(matchContentStyle.justifyContent).toBe('flex-end');
     expect(actionsStyle.alignItems).toBe('center');
+  });
+
+  it('keeps the post-match conference action compact in the next match panel', async () => {
+    const playedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const postMatch = {
+      ...teamScheduledMatches[0],
+      awayScore: 1,
+      homeScore: 2,
+      id: 'post-match-conference-fixture',
+      playedAt,
+      status: 'PLAYED' as const,
+    };
+
+    jest.mocked(getMyClub).mockResolvedValue({
+      club: {
+        awayKitId: 'away-01',
+        city: 'Kouba',
+        crestId: 'crest-01',
+        homeKitId: 'home-01',
+        id: 'club-1',
+        name: 'DZ United',
+        needsInterview: false,
+        stadiumName: 'Stade DZ',
+        ultrasName: 'Ultras DZ',
+        wilaya: 'Alger',
+      },
+    });
+    jest.mocked(getMySeason).mockResolvedValueOnce({
+      currentMatchday: 1,
+      division: {
+        clubCount: 14,
+        code: 'wilaya-16-season-2026-g1',
+        id: 'division-1',
+        level: 'WILAYA',
+        name: 'Ligue Wilaya Alger — Groupe 1',
+        regionName: 'Nord-Centre',
+        sector: 'NORD',
+        wilayaName: 'Alger',
+      },
+      nextMatch: teamScheduledMatches[1],
+      recentForm: [],
+      scheduledMatches: [postMatch, teamScheduledMatches[1]],
+      season: {
+        code: 'season-2026',
+        id: 'season-1',
+        name: 'Saison 2026',
+      },
+      standings,
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    const actionText = await screen.findByText('Conférence après match');
+    expect(actionText.props.numberOfLines).toBe(1);
+    expect(actionText.props.adjustsFontSizeToFit).toBe(true);
+    expect(actionText.props.minimumFontScale).toBeLessThanOrEqual(0.72);
+  });
+
+  it('keeps a finished match in the next match card until midnight when no later same-day match exists', () => {
+    const playedMatch = {
+      ...teamScheduledMatches[0],
+      awayScore: 1,
+      homeScore: 2,
+      id: 'played-before-midnight',
+      playedAt: '2026-05-10T14:00:00.000Z',
+      status: 'PLAYED' as const,
+    };
+    const nextDayMatch = {
+      ...teamScheduledMatches[1],
+      id: 'next-day-fixture',
+      scheduledAt: '2026-05-11T19:00:00.000Z',
+    };
+
+    expect(resolveHomePostMatchConferenceMatch([playedMatch, nextDayMatch], new Date('2026-05-10T21:30:00.000Z').getTime())?.id).toBe('played-before-midnight');
+    expect(resolveHomePostMatchConferenceMatch([playedMatch, nextDayMatch], new Date('2026-05-10T23:01:00.000Z').getTime())).toBeNull();
+  });
+
+  it('limits post-match conference to one hour when another match is scheduled later the same day', () => {
+    const playedMatch = {
+      ...teamScheduledMatches[0],
+      awayScore: 1,
+      homeScore: 2,
+      id: 'played-before-same-day-fixture',
+      playedAt: '2026-05-10T14:00:00.000Z',
+      status: 'PLAYED' as const,
+    };
+    const laterSameDayMatch = {
+      ...teamScheduledMatches[1],
+      id: 'later-same-day-fixture',
+      scheduledAt: '2026-05-10T19:00:00.000Z',
+    };
+
+    expect(resolveHomePostMatchConferenceMatch([playedMatch, laterSameDayMatch], new Date('2026-05-10T14:45:00.000Z').getTime())?.id).toBe('played-before-same-day-fixture');
+    expect(resolveHomePostMatchConferenceMatch([playedMatch, laterSameDayMatch], new Date('2026-05-10T15:01:00.000Z').getTime())).toBeNull();
   });
 
   it('adds realtime league news at the top of the home feed', async () => {
@@ -692,6 +927,32 @@ describe('HomeScreen', () => {
     expect(screen.getAllByText('Club 3 - DZ United').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Journée 2').length).toBeGreaterThan(0);
     expect(screen.getAllByText('7 mai 2026').length).toBeGreaterThan(0);
+  });
+
+  it('opens a club profile from a team inside the match sheet', async () => {
+    jest.mocked(getMyClub).mockResolvedValue({
+      club: {
+        awayKitId: 'away-01',
+        city: 'Kouba',
+        crestId: 'crest-01',
+        homeKitId: 'home-01',
+        id: 'club-1',
+        name: 'DZ United',
+        needsInterview: false,
+        stadiumName: 'Stade DZ',
+        ultrasName: 'Ultras DZ',
+        wilaya: 'Alger',
+      },
+    });
+
+    render(<HomeScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir fiche match DZ United - Club 2' }));
+    expect(await screen.findByText('Fiche rencontre')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir fiche club Club 2 depuis la fiche match' }));
+
+    expect(router.push).toHaveBeenCalledWith('/club/profile/club-2');
   });
 
   it('keeps the disconnect action accessible from the compact dashboard', async () => {

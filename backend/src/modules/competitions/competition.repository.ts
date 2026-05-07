@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
+import { buildStableClubAssetIds, resolveClubAssets, resolveCrestUrl } from '../clubs/club-assets.js';
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
 import { resolveVisiblePlayerOverall } from '../squad/player-overall.js';
 import { ensureWilayaCupSchedule, resolveCupCompetitionForDivision } from './wilaya-cup.js';
@@ -77,8 +78,9 @@ type FixtureClubPair = {
 };
 
 type MatchdayFixtureState = {
-  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'FRIENDLY' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
   matchday: number;
+  scheduledAt?: Date | string | null;
   status: 'PLAYED' | 'POSTPONED' | 'SCHEDULED';
 };
 
@@ -137,12 +139,44 @@ export function resolveManagerNextFixture<TFixture extends MatchdayFixtureState>
   managerCurrentMatchday: number,
 ) {
   const unplayedFixtures = managerFixtures.filter((fixture) => fixture.status !== 'PLAYED');
+  const nextCompetitionFixture = unplayedFixtures.find(
+    (fixture) => fixture.competitionType !== 'FRIENDLY' && fixture.matchday >= managerCurrentMatchday,
+  );
+  const datedCandidates = [
+    ...unplayedFixtures.filter((fixture) => fixture.competitionType === 'FRIENDLY'),
+    ...(nextCompetitionFixture ? [nextCompetitionFixture] : []),
+  ];
+
+  if (datedCandidates.length > 0) {
+    return datedCandidates.slice().sort(compareNextFixtures)[0] ?? null;
+  }
 
   return (
-    unplayedFixtures.find((fixture) => fixture.matchday >= managerCurrentMatchday) ??
     unplayedFixtures[0] ??
     null
   );
+}
+
+function compareNextFixtures(left: MatchdayFixtureState, right: MatchdayFixtureState) {
+  const leftTime = getFixtureScheduledTime(left);
+  const rightTime = getFixtureScheduledTime(right);
+  if (leftTime !== rightTime) {
+    return leftTime - rightTime;
+  }
+
+  return left.matchday - right.matchday;
+}
+
+function getFixtureScheduledTime(fixture: MatchdayFixtureState) {
+  if (!fixture.scheduledAt) {
+    return Number.POSITIVE_INFINITY;
+  }
+
+  const value = fixture.scheduledAt instanceof Date
+    ? fixture.scheduledAt.getTime()
+    : new Date(fixture.scheduledAt).getTime();
+
+  return Number.isNaN(value) ? Number.POSITIVE_INFINITY : value;
 }
 
 export function createCompetitionRepository(prisma: PrismaClient): CompetitionRepository {
@@ -343,12 +377,10 @@ async function ensureDivisionHasRequiredClubs(
   }
 
   await tx.club.createMany({
-    data: profilesToCreate.map((profile) => ({
-      awayKitId: 'away-01',
+    data: profilesToCreate.map((profile, index) => ({
+      ...buildStableClubAssetIds(profile.slug, existingClubs.length + index),
       city: profile.city,
-      crestId: 'crest-01',
       divisionId,
-      homeKitId: 'home-01',
       kind: 'BOT',
       managerName: profile.managerName,
       name: profile.name,
@@ -613,13 +645,36 @@ async function readMySeason(
       fixture.awayClub &&
       (fixture.competitionType === 'CHAMPIONSHIP' || fixture.competitionType === divisionCupCompetition),
   );
-  const managerFixtures = playableFixtures.filter(
-    (fixture) => fixture.homeClubId === humanClubId || fixture.awayClubId === humanClubId,
+
+  // Load friendly fixtures for this club (no divisionId)
+  const friendlyFixtures = await tx.fixture.findMany({
+    include: calendarFixtureInclude,
+    orderBy: [{ scheduledAt: 'asc' }, { createdAt: 'asc' }],
+    where: {
+      competitionType: 'FRIENDLY' as never,
+      status: { not: 'PLAYED' },
+      OR: [{ homeClubId: humanClubId }, { awayClubId: humanClubId }],
+    },
+  });
+
+  const playableFriendlies = friendlyFixtures.filter((f) => f.homeClub && f.awayClub);
+
+  const managerFixtures = [
+    ...playableFixtures.filter(
+      (fixture) => fixture.homeClubId === humanClubId || fixture.awayClubId === humanClubId,
+    ),
+    ...playableFriendlies,
+  ];
+  const managerCurrentMatchday = resolveManagerCurrentMatchday(
+    managerFixtures.filter((f) => f.competitionType !== ('FRIENDLY' as never)),
+    division.currentMatchday,
   );
-  const managerCurrentMatchday = resolveManagerCurrentMatchday(managerFixtures, division.currentMatchday);
   const recentForm = await readRecentForm(tx, divisionId, humanClubId);
   const nextFixture = resolveManagerNextFixture(managerFixtures, managerCurrentMatchday);
-  const scheduledMatches = playableFixtures.map((fixture) => mapSeasonMatch(fixture, humanClubId));
+  const scheduledMatches = [
+    ...playableFixtures.map((fixture) => mapSeasonMatch(fixture, humanClubId)),
+    ...playableFriendlies.map((fixture) => mapSeasonMatch(fixture, humanClubId)),
+  ];
 
   return {
     currentMatchday: managerCurrentMatchday,
@@ -704,11 +759,15 @@ function mapSeasonMatch(fixture: CalendarFixture, humanClubId: string): MySeason
 
   const homeStarters = buildLineup(fixture.homeClub);
   const awayStarters = buildLineup(fixture.awayClub);
+  const homeAssets = resolveClubAssets(fixture.homeClub);
+  const awayAssets = resolveClubAssets(fixture.awayClub);
   const status = fixture.status === 'PLAYED' || fixture.match?.status === 'FINISHED' ? 'PLAYED' : 'SCHEDULED';
 
   return {
     awayClubId: fixture.awayClubId,
     awayClubName: fixture.awayClub.name,
+    awayCrestUrl: awayAssets.crest?.url ?? null,
+    awayKitUrl: awayAssets.awayKit?.url ?? null,
     awayManagerName: getManagerName(fixture.awayClub),
     awayScore: fixture.match?.awayScore ?? null,
     awayStarters,
@@ -718,6 +777,8 @@ function mapSeasonMatch(fixture: CalendarFixture, humanClubId: string): MySeason
     cupRoundName: fixture.cupRoundName,
     homeClubId: fixture.homeClubId,
     homeClubName: fixture.homeClub.name,
+    homeCrestUrl: homeAssets.crest?.url ?? null,
+    homeKitUrl: homeAssets.homeKit?.url ?? null,
     homeManagerName: getManagerName(fixture.homeClub),
     homeScore: fixture.match?.homeScore ?? null,
     homeStarters,
@@ -836,6 +897,7 @@ function readNumber(value: unknown) {
 function mapStandingRow(
   standing: {
     club: {
+      crestId: string;
       name: string;
     };
     clubId: string;
@@ -860,6 +922,7 @@ function mapStandingRow(
   return {
     clubId: standing.clubId,
     clubName: standing.club.name,
+    crestUrl: resolveCrestUrl(standing.club.crestId),
     drawn: standing.drawn,
     goalDifference: standing.goalDifference,
     goalsAgainst: standing.goalsAgainst,

@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import {
   CalendarDays,
   ChevronDown,
@@ -28,12 +29,14 @@ import * as ReactNative from 'react-native';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ClubAssetImage } from '@/features/clubs/components/club-asset-image';
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
 import { getMatchLiveStatus, getMatchStatusLabel } from '@/features/matches/match-live-status';
 import { useFixtureUpdatesSocket } from '@/features/news/api/news-realtime';
 import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { AppText } from '@/shared/components/app-text';
 import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
+import { formatHourLabel } from '@/shared/formatters/time-format';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
@@ -43,7 +46,7 @@ const ALGERIA_TIME_ZONE = 'Africa/Algiers';
 type Standing = MySeason['standings'][number];
 type ScheduledMatch = MySeason['scheduledMatches'][number];
 type SpotlightPlayer = ScheduledMatch['homeStarters'][number] & { clubId: string };
-type CompetitionTabKey = 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+type CompetitionTabKey = 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'FRIENDLY' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
 type CupTabKey = 'assists' | 'bracket' | 'goals' | 'matches' | 'ratings' | 'redCards' | 'yellowCards';
 type StatTone = 'green' | 'yellow' | 'red';
 type StandingsTabKey = 'assists' | 'cards' | 'goals' | 'matches' | 'ratings' | 'table';
@@ -83,6 +86,7 @@ const algeriaCupCompetitionTab = { key: 'ALGERIA_CUP', label: "Coupe d'Algérie"
 const regionalCupCompetitionTab = { key: 'REGIONAL_CUP', label: 'Coupe Régionale' } as const;
 const sectorCupCompetitionTab = { key: 'SECTOR_CUP', label: 'Coupe Sectorielle' } as const;
 const wilayaCupCompetitionTab = { key: 'WILAYA_CUP', label: 'Coupe Wilaya' } as const;
+const friendlyCompetitionTab = { key: 'FRIENDLY', label: 'Amicaux' } as const;
 
 const cupTabs: { key: CupTabKey; label: string }[] = [
   { key: 'matches', label: 'Rencontres' },
@@ -116,6 +120,7 @@ const fallbackStandings = withFallbackFlags(
   fallbackClubNames.map((clubName, index) => ({
     clubId: `fallback-${index + 1}`,
     clubName,
+    crestUrl: null,
     drawn: 0,
     goalDifference: 0,
     goalsAgainst: 0,
@@ -178,7 +183,8 @@ export function StandingsScreen() {
   );
   const matchGroups = useMemo(() => groupMatchesByMatchday(filteredMatches), [filteredMatches]);
   const selectedMatch = matches.find((match) => match.id === selectedMatchId) ?? null;
-  const isCupView = activeCompetition !== 'CHAMPIONSHIP';
+  const isFriendlyView = activeCompetition === 'FRIENDLY';
+  const isCupView = activeCompetition !== 'CHAMPIONSHIP' && !isFriendlyView;
   const shouldAutoScrollMatches = isCupView ? activeCupTab === 'matches' : activeTab === 'matches';
   const activeLeader =
     isCupView || activeTab === 'table' || activeTab === 'matches'
@@ -220,7 +226,7 @@ export function StandingsScreen() {
       source={stadiumBackground}
       style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={[]} style={styles.screen}>
+      <SafeAreaView edges={['top','left','right']} style={styles.screen}>
         <View
           testID="standings-content"
           style={[
@@ -490,7 +496,8 @@ function CompetitionTabs({
                 paddingHorizontal: scale.s(12),
               },
               isActive && styles.competitionTabButtonActive,
-              tab.key !== 'CHAMPIONSHIP' && isActive && styles.competitionTabButtonCup,
+              tab.key !== 'CHAMPIONSHIP' && tab.key !== 'FRIENDLY' && isActive && styles.competitionTabButtonCup,
+              tab.key === 'FRIENDLY' && isActive && styles.competitionTabButtonFriendly,
               pressed && styles.pressed,
             ]}>
             <AppText numberOfLines={1} style={textStyle(scale, 9, [styles.competitionTabText, isActive && styles.competitionTabTextActive])}>
@@ -937,7 +944,8 @@ function FixtureCard({
   scale: GameScale;
 }) {
   const played = isMatchPlayed(match);
-  const isCupMatch = match.competitionType !== 'CHAMPIONSHIP';
+  const isFriendlyMatch = match.competitionType === 'FRIENDLY';
+  const isCupMatch = match.competitionType !== 'CHAMPIONSHIP' && !isFriendlyMatch;
   const liveStatus = getMatchLiveStatus(match, nowMs);
   const statusLabel = getMatchStatusLabel(match, nowMs);
 
@@ -958,6 +966,7 @@ function FixtureCard({
         liveStatus === 'played' && styles.fixtureCardPlayed,
         match.isCurrentUserMatch && !isCupMatch && styles.fixtureCardCurrent,
         match.isCurrentUserMatch && isCupMatch && styles.fixtureCardCup,
+        match.isCurrentUserMatch && isFriendlyMatch && styles.fixtureCardFriendly,
         pressed && styles.pressed,
       ]}>
       <View style={styles.fixtureTopLine}>
@@ -983,6 +992,12 @@ function FixtureCard({
 
       <View style={styles.fixtureTeamsBlock}>
         <View style={styles.fixtureTeamLine}>
+          <ClubAssetImage
+            fallback={<Shield color="#EAF3FF" size={scale.s(8)} strokeWidth={2.4} />}
+            size={scale.s(13)}
+            style={styles.fixtureTeamCrest}
+            url={match.homeCrestUrl}
+          />
           <AppText adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={textStyle(scale, 9, styles.fixtureClubName)}>
             {match.homeClubName}
           </AppText>
@@ -991,6 +1006,12 @@ function FixtureCard({
           </AppText>
         </View>
         <View style={styles.fixtureTeamLine}>
+          <ClubAssetImage
+            fallback={<Shield color="#EAF3FF" size={scale.s(8)} strokeWidth={2.4} />}
+            size={scale.s(13)}
+            style={styles.fixtureTeamCrest}
+            url={match.awayCrestUrl}
+          />
           <AppText adjustsFontSizeToFit minimumFontScale={0.72} numberOfLines={1} style={textStyle(scale, 9, styles.fixtureClubName)}>
             {match.awayClubName}
           </AppText>
@@ -1036,6 +1057,14 @@ export function MatchDetailsModal({
   const spotlight = findSpotlightPlayer(match);
   const modalWidth = Math.min(720, Math.max(320, modalWindow.width - scale.s(112)));
   const backdropSize = { height: modalWindow.height, width: modalWindow.width };
+  const openClubProfile = (clubId?: string | null) => {
+    if (!clubId) {
+      return;
+    }
+
+    onClose();
+    router.push(`/club/profile/${clubId}` as never);
+  };
 
   return (
     <Modal
@@ -1069,8 +1098,11 @@ export function MatchDetailsModal({
 
           <View style={[styles.matchHero, { gap: scale.s(10), minHeight: scale.s(78), padding: scale.s(8) }]}>
             <TeamScorePanel
+              clubId={match.homeClubId}
+              crestUrl={match.homeCrestUrl}
               events={homeEvents}
               name={match.homeClubName}
+              onOpenClub={openClubProfile}
               scale={scale}
             />
             <View style={styles.modalScoreBlock}>
@@ -1088,15 +1120,18 @@ export function MatchDetailsModal({
             </View>
             <TeamScorePanel
               align="right"
+              clubId={match.awayClubId}
+              crestUrl={match.awayCrestUrl}
               events={awayEvents}
               name={match.awayClubName}
+              onOpenClub={openClubProfile}
               scale={scale}
             />
           </View>
 
           <View style={[styles.matchInfoRibbon, { gap: scale.s(5), marginTop: scale.s(5), padding: scale.s(6) }]}>
             <MatchInfoChip icon={Trophy} label="Compétition" scale={scale} value={getCompetitionLabel(match, divisionName)} />
-            <MatchInfoChip icon={CalendarDays} label={match.competitionType === 'CHAMPIONSHIP' ? 'Journée' : 'Tour'} scale={scale} value={getMatchStageValue(match)} />
+            <MatchInfoChip icon={CalendarDays} label={match.competitionType === 'CHAMPIONSHIP' ? 'Journée' : match.competitionType === 'FRIENDLY' ? 'Type' : 'Tour'} scale={scale} value={getMatchStageValue(match)} />
             <MatchInfoChip icon={Shield} label="Stade" scale={scale} value={`Stade ${match.homeClubName}`} />
             <MatchInfoChip icon={Star} label="Arbitre" scale={scale} value="M. Benali" />
             <MatchInfoChip icon={Users} label="Affluence" scale={scale} value={played ? '18 420' : 'À venir'} />
@@ -1161,18 +1196,37 @@ function MatchInfoChip({
 
 function TeamScorePanel({
   align = 'left',
+  clubId,
+  crestUrl,
   events,
   name,
+  onOpenClub,
   scale,
 }: {
   align?: 'left' | 'right';
+  clubId?: string | null;
+  crestUrl?: string | null;
   events: TimelineEvent[];
   name: string;
+  onOpenClub?: (clubId: string) => void;
   scale: GameScale;
 }) {
   return (
-    <View style={[styles.modalTeam, align === 'right' && styles.modalTeamRight]}>
-      <TeamCrest name={name} scale={scale} />
+    <Pressable
+      accessibilityLabel={`Ouvrir fiche club ${name} depuis la fiche match`}
+      accessibilityRole="button"
+      disabled={!clubId}
+      onPress={() => {
+        if (clubId) {
+          onOpenClub?.(clubId);
+        }
+      }}
+      style={({ pressed }) => [
+        styles.modalTeam,
+        align === 'right' && styles.modalTeamRight,
+        pressed && styles.pressed,
+      ]}>
+      <TeamCrest name={name} scale={scale} url={crestUrl} />
       <View style={[styles.modalTeamText, align === 'right' && styles.modalTeamTextRight]}>
         <AppText numberOfLines={1} style={textStyle(scale, 14, styles.modalTeamName)}>
           {name}
@@ -1192,18 +1246,25 @@ function TeamScorePanel({
           </AppText>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
-function TeamCrest({ name, scale }: { name: string; scale: GameScale }) {
+function TeamCrest({ name, scale, url }: { name: string; scale: GameScale; url?: string | null }) {
   return (
-    <View style={[styles.modalTeamCrest, { height: scale.s(54), width: scale.s(54) }]}>
-      <AppText numberOfLines={1} style={textStyle(scale, 14, styles.modalCrestMain)}>
-        {getClubInitials(name)}
-      </AppText>
-      <Shield color="#EAF3FF" size={scale.s(13)} strokeWidth={2.4} />
-    </View>
+    <ClubAssetImage
+      fallback={(
+        <>
+          <AppText numberOfLines={1} style={textStyle(scale, 14, styles.modalCrestMain)}>
+            {getClubInitials(name)}
+          </AppText>
+          <Shield color="#EAF3FF" size={scale.s(13)} strokeWidth={2.4} />
+        </>
+      )}
+      size={scale.s(54)}
+      style={styles.modalTeamCrest}
+      url={url}
+    />
   );
 }
 
@@ -1354,8 +1415,11 @@ function StandingRow({
   standing: Standing;
 }) {
   return (
-    <View
-      style={[
+    <Pressable
+      accessibilityLabel={`Ouvrir fiche club ${standing.clubName}`}
+      accessibilityRole="button"
+      onPress={() => router.push(`/club/profile/${standing.clubId}` as never)}
+      style={({ pressed }) => [
         styles.standingRow,
         {
           borderRadius: highlighted ? scale.s(4) : 0,
@@ -1365,12 +1429,16 @@ function StandingRow({
         standing.isPromotionZone && styles.standingRowPromotion,
         standing.isRelegationZone && styles.standingRowRelegation,
         highlighted && styles.standingRowActive,
+        pressed && styles.pressed,
       ]}>
       <AppText style={textStyle(scale, 8, styles.posCell)}>{standing.position}</AppText>
       <View style={styles.clubCell}>
-        <View style={[styles.clubBadge, { height: scale.s(14), width: scale.s(14) }]}>
-          <Shield color={highlighted ? '#061823' : '#EAF3FF'} size={scale.s(9)} strokeWidth={2.3} />
-        </View>
+        <ClubAssetImage
+          fallback={<Shield color={highlighted ? '#061823' : '#EAF3FF'} size={scale.s(9)} strokeWidth={2.3} />}
+          size={scale.s(14)}
+          style={styles.clubBadge}
+          url={standing.crestUrl}
+        />
         <AppText numberOfLines={1} style={textStyle(scale, 8, [styles.clubName, highlighted && styles.activeClubName])}>
           {standing.clubName}
         </AppText>
@@ -1383,7 +1451,7 @@ function StandingRow({
       <AppText style={textStyle(scale, 7, styles.tinyCell)}>{standing.goalsAgainst}</AppText>
       <AppText style={textStyle(scale, 7, styles.diffCell)}>{formatDiff(standing.goalDifference)}</AppText>
       <AppText style={textStyle(scale, 10, styles.ptsCell)}>{standing.points}</AppText>
-    </View>
+    </Pressable>
   );
 }
 
@@ -1520,10 +1588,11 @@ function buildCompetitionTabsForDivision(level: MySeason['division']['level'] | 
   return [
     championshipCompetitionTab,
     ...(cupTab ? [cupTab] : []),
+    friendlyCompetitionTab,
   ];
 }
 
-function getCupCompetitionForDivision(level: MySeason['division']['level'] | null | undefined): Exclude<CompetitionTabKey, 'CHAMPIONSHIP'> | null {
+function getCupCompetitionForDivision(level: MySeason['division']['level'] | null | undefined): Exclude<CompetitionTabKey, 'CHAMPIONSHIP' | 'FRIENDLY'> | null {
   if (level === 'D1' || level === 'D2' || level === 'NATIONAL1' || level === 'NATIONAL2' || level === 'NATIONAL3') {
     return 'ALGERIA_CUP';
   }
@@ -1536,7 +1605,7 @@ function getCupCompetitionForDivision(level: MySeason['division']['level'] | nul
   return null;
 }
 
-function getCompetitionTab(competition: Exclude<CompetitionTabKey, 'CHAMPIONSHIP'>) {
+function getCompetitionTab(competition: Exclude<CompetitionTabKey, 'CHAMPIONSHIP' | 'FRIENDLY'>) {
   if (competition === 'ALGERIA_CUP') return algeriaCupCompetitionTab;
   if (competition === 'REGIONAL_CUP') return regionalCupCompetitionTab;
   if (competition === 'SECTOR_CUP') return sectorCupCompetitionTab;
@@ -1544,6 +1613,9 @@ function getCompetitionTab(competition: Exclude<CompetitionTabKey, 'CHAMPIONSHIP
 }
 
 function getMatchGroupTitle(group: { matchday: number; matches: ScheduledMatch[] }, competition: CompetitionTabKey) {
+  if (competition === 'FRIENDLY') {
+    return 'Matchs amicaux';
+  }
   if (competition !== 'CHAMPIONSHIP') {
     return group.matches[0]?.cupRoundName ?? getCompetitionName(competition);
   }
@@ -1570,6 +1642,7 @@ function formatMatchScore(match: ScheduledMatch) {
 
 function getCompetitionLabel(match: ScheduledMatch, divisionName: string) {
   if (match.competitionType === 'ALGERIA_CUP') return "Coupe d'Algérie";
+  if (match.competitionType === 'FRIENDLY') return 'Match amical';
   if (match.competitionType === 'REGIONAL_CUP') return 'Coupe Régionale';
   if (match.competitionType === 'SECTOR_CUP') return 'Coupe Sectorielle';
   if (match.competitionType === 'WILAYA_CUP') return 'Coupe Wilaya';
@@ -1578,6 +1651,7 @@ function getCompetitionLabel(match: ScheduledMatch, divisionName: string) {
 
 function getCompetitionShortLabel(match: ScheduledMatch) {
   if (match.competitionType === 'ALGERIA_CUP') return match.cupRoundName ?? "Coupe d'Algérie";
+  if (match.competitionType === 'FRIENDLY') return 'Match amical';
   if (match.competitionType === 'REGIONAL_CUP') return match.cupRoundName ?? 'Coupe Régionale';
   if (match.competitionType === 'SECTOR_CUP') return match.cupRoundName ?? 'Coupe Sectorielle';
   if (match.competitionType === 'WILAYA_CUP') return match.cupRoundName ?? 'Coupe Wilaya';
@@ -1586,6 +1660,7 @@ function getCompetitionShortLabel(match: ScheduledMatch) {
 
 function getCompetitionName(competition: CompetitionTabKey) {
   if (competition === 'ALGERIA_CUP') return "Coupe d'Algérie";
+  if (competition === 'FRIENDLY') return 'Amicaux';
   if (competition === 'REGIONAL_CUP') return 'Coupe Régionale';
   if (competition === 'SECTOR_CUP') return 'Coupe Sectorielle';
   if (competition === 'WILAYA_CUP') return 'Coupe Wilaya';
@@ -1596,32 +1671,28 @@ function getMatchStageLabel(match: ScheduledMatch) {
   if (match.competitionType === 'CHAMPIONSHIP') {
     return `Journée ${match.matchday}`;
   }
+  if (match.competitionType === 'FRIENDLY') {
+    return 'Match amical';
+  }
 
   return `${getCompetitionShortLabel(match)} - ${getMatchStageValue(match)}`;
 }
 
 function getMatchStageValue(match: ScheduledMatch) {
+  if (match.competitionType === 'FRIENDLY') {
+    return 'Amical';
+  }
+
   return match.cupRoundName ?? String(match.cupRound ?? match.matchday);
 }
 
 function formatFixtureDate(match: ScheduledMatch) {
-  const value = match.playedAt ?? match.scheduledAt;
-  if (!value) {
+  const day = formatFixtureDay(match);
+  if (day === 'Date à définir') {
     return 'Date à définir';
   }
 
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return 'Date à définir';
-  }
-
-  return new Intl.DateTimeFormat('fr-FR', {
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    month: 'short',
-    timeZone: ALGERIA_TIME_ZONE,
-  }).format(date);
+  return `${day}, ${formatFixtureTime(match)}`;
 }
 
 function formatFixtureDay(match: ScheduledMatch) {
@@ -1643,12 +1714,7 @@ function formatFixtureTime(match: ScheduledMatch) {
     return '--:--';
   }
 
-  return new Intl.DateTimeFormat('fr-FR', {
-    hour: '2-digit',
-    hour12: false,
-    minute: '2-digit',
-    timeZone: ALGERIA_TIME_ZONE,
-  }).format(date);
+  return formatHourLabel(date, { timeZone: ALGERIA_TIME_ZONE });
 }
 
 function formatFixtureKickoffLabel(match: ScheduledMatch) {
@@ -1848,6 +1914,10 @@ const styles = StyleSheet.create({
   competitionTabButtonCup: {
     backgroundColor: 'rgba(255,193,7,0.18)',
     borderColor: '#FFC107',
+  },
+  competitionTabButtonFriendly: {
+    backgroundColor: 'rgba(34,197,94,0.18)',
+    borderColor: '#22C55E',
   },
   competitionTabsRow: {
     flexDirection: 'row',
@@ -2057,6 +2127,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.32,
     shadowRadius: 8,
   },
+  fixtureCardFriendly: {
+    backgroundColor: 'rgba(34,197,94,0.22)',
+    borderColor: '#22C55E',
+    shadowColor: '#22C55E',
+    shadowOffset: { height: 0, width: 0 },
+    shadowOpacity: 0.32,
+    shadowRadius: 8,
+  },
   fixtureCardLive: {
     backgroundColor: 'rgba(255,193,7,0.2)',
     borderColor: '#FFC107',
@@ -2131,6 +2209,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 6,
     paddingVertical: 3,
+  },
+  fixtureTeamCrest: {
+    backgroundColor: 'rgba(234,243,255,0.08)',
+    borderColor: 'rgba(234,243,255,0.18)',
+    borderRadius: 4,
+    borderWidth: 1,
+    flexShrink: 0,
   },
   fixtureTeamScore: {
     color: '#FFFFFF',

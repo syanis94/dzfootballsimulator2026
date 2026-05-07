@@ -6,6 +6,7 @@ import type {
   SquadPlayerPosition,
   SquadPreferredFoot,
 } from './squad.types.js';
+import { calculatePlayerValueMinor } from './player-valuation.js';
 
 type GenerateInitialSquadInput = {
   clubId: string;
@@ -89,7 +90,14 @@ export function generateInitialSquad(input: GenerateInitialSquadInput): Generate
     const attributes = buildAttributes(seed, position, input.clubKind);
     const averageAttribute = average(Object.values(attributes));
     const age = numberFromSeed(`${seed}:age`, 18, position === 'GK' ? 35 : 33);
-    const valueMinor = Math.round((averageAttribute * 1_250_000 + (36 - age) * 350_000) / 10) * 10;
+    const rawPotential = numberFromSeed(`${seed}:potential`, 48, 80);
+    const potential = Math.max(Math.round(averageAttribute), rawPotential);
+    const valueMinor = calculatePlayerValueMinor({
+      age,
+      divisionLevel: 'WILAYA',
+      overallCurrent: averageAttribute,
+      potential: Math.max(averageAttribute, potential),
+    });
     const salaryMinor = Math.round((averageAttribute * 13_500 + input.clubName.length * 700) / 100) * 100;
     const releaseClauseMinor =
       input.clubKind === 'HUMAN' ? Math.round(valueMinor * 1.85) : Math.round(valueMinor * 1.55);
@@ -108,7 +116,7 @@ export function generateInitialSquad(input: GenerateInitialSquadInput): Generate
       morale: numberFromSeed(`${seed}:morale`, 50, 85),
       personality: personalities[numberFromSeed(`${seed}:personality`, 0, personalities.length - 1)]!,
       position,
-      potential: numberFromSeed(`${seed}:potential`, 45, 90),
+      potential,
       preferredFoot: feet[numberFromSeed(`${seed}:foot`, 0, feet.length - 1)]!,
       status: 'AVAILABLE',
     };
@@ -120,21 +128,21 @@ function buildAttributes(
   position: SquadPlayerPosition,
   clubKind: SquadClubKind,
 ): PlayerAttributes {
-  const baseMin = clubKind === 'HUMAN' ? 42 : 38;
-  const baseMax = clubKind === 'HUMAN' ? 64 : 61;
+  const baseMin = clubKind === 'HUMAN' ? 36 : 34;
+  const baseMax = clubKind === 'HUMAN' ? 50 : 48;
   const attributes: PlayerAttributes = {
     agility: numberFromSeed(`${seed}:agility`, baseMin, baseMax),
     crossing: numberFromSeed(`${seed}:crossing`, baseMin, baseMax),
     decisions: numberFromSeed(`${seed}:decisions`, baseMin, baseMax),
     dribbling: numberFromSeed(`${seed}:dribbling`, baseMin, baseMax),
     finishing: numberFromSeed(`${seed}:finishing`, baseMin, baseMax),
-    handling: numberFromSeed(`${seed}:handling`, 20, 45),
+    handling: numberFromSeed(`${seed}:handling`, 20, 36),
     heading: numberFromSeed(`${seed}:heading`, baseMin, baseMax),
     leadership: numberFromSeed(`${seed}:leadership`, baseMin, baseMax),
     pace: numberFromSeed(`${seed}:pace`, baseMin, baseMax),
     passing: numberFromSeed(`${seed}:passing`, baseMin, baseMax),
     positioning: numberFromSeed(`${seed}:positioning`, baseMin, baseMax),
-    reflexes: numberFromSeed(`${seed}:reflexes`, 20, 45),
+    reflexes: numberFromSeed(`${seed}:reflexes`, 20, 36),
     setPieces: numberFromSeed(`${seed}:setPieces`, baseMin, baseMax),
     stamina: numberFromSeed(`${seed}:stamina`, baseMin, baseMax),
     strength: numberFromSeed(`${seed}:strength`, baseMin, baseMax),
@@ -153,14 +161,14 @@ function boostPositionAttributes(
   seed: string,
   position: SquadPlayerPosition,
 ) {
-  const boost = (key: keyof PlayerAttributes, min = 8, max = 18) => {
+  const boost = (key: keyof PlayerAttributes, min = 5, max = 12) => {
     attributes[key] = clamp(attributes[key] + numberFromSeed(`${seed}:boost:${key}`, min, max), 20, 90);
   };
 
   if (position === 'GK') {
-    boost('reflexes', 25, 38);
-    boost('handling', 22, 34);
-    boost('positioning', 12, 24);
+    boost('reflexes', 18, 28);
+    boost('handling', 17, 26);
+    boost('positioning', 8, 16);
     return;
   }
 

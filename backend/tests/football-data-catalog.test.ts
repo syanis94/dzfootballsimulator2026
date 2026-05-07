@@ -31,28 +31,33 @@ describe('toWilayaCatalogResponse', () => {
       },
     ]);
 
-    assert.deepEqual(response, {
-      wilayas: [
-        {
-          cities: ['Akbou', 'Sidi Aïch'],
-          code: '06',
-          division: {
-            code: 'wilaya-06-2026-g1',
-            name: 'Ligue Wilaya Béjaïa — Groupe 1',
-          },
-          name: 'Béjaïa',
-          regionName: 'Nord-Centre',
-          sector: 'NORD',
+    assert.equal(response.crests.length, 100);
+    assert.equal(response.crests[0]?.id, 'crest-01');
+    assert.equal(response.crests.at(-1)?.id, 'crest-100');
+    assert.equal(response.homeKits.length, 10);
+    assert.equal(response.homeKits[0]?.id, 'home-01');
+    assert.equal(response.awayKits.length, 10);
+    assert.equal(response.awayKits[0]?.id, 'away-01');
+    assert.deepEqual(response.wilayas, [
+      {
+        cities: ['Akbou', 'Sidi Aïch'],
+        code: '06',
+        division: {
+          code: 'wilaya-06-2026-g1',
+          name: 'Ligue Wilaya Béjaïa — Groupe 1',
         },
-        {
-          cities: ['Tamanrasset'],
-          code: '11',
-          division: null,
-          name: 'Tamanrasset',
-          regionName: null,
-          sector: 'SUD',
-        },
-      ],
-    });
+        name: 'Béjaïa',
+        regionName: 'Nord-Centre',
+        sector: 'NORD',
+      },
+      {
+        cities: ['Tamanrasset'],
+        code: '11',
+        division: null,
+        name: 'Tamanrasset',
+        regionName: null,
+        sector: 'SUD',
+      },
+    ]);
   });
 });

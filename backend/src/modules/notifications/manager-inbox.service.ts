@@ -1,8 +1,21 @@
 import { AppError } from '../../http/app-error.js';
+import {
+  calculateFinanceOverview,
+  calculateTicketIncome,
+  defaultMatchBonuses,
+  defaultTicketSettings,
+  getSponsorPerformanceWinBonusMinor,
+  listSponsorOffers,
+  type MatchFinanceClubSettings,
+  type MatchBonusSettings,
+  type SponsorOffer,
+  type TicketSettings,
+} from '../finances/finance-engine.js';
 import type {
   ManagerInboxCategory,
   ManagerInboxContext,
   ManagerInboxDraft,
+  ManagerInboxFinanceContext,
   ManagerInboxMessage,
   ManagerInboxPlayerContext,
   ManagerInboxPriority,
@@ -17,6 +30,7 @@ import type {
 
 const dayMs = 24 * 60 * 60 * 1000;
 const contractAlertDays = 120;
+const sponsorAlertDays = 21;
 
 export class ManagerInboxService {
   constructor(private readonly repository: ManagerInboxRepository) {}
@@ -257,6 +271,8 @@ export function buildGeneratedManagerMessages(context: ManagerInboxContext, now:
   const drafts: ManagerInboxDraft[] = [];
   const hasStartedClubStory = context.playedMatchCount > 0;
 
+  drafts.push(...buildFinanceMessages(context, now));
+
   if (!hasStartedClubStory) {
     return drafts;
   }
@@ -323,6 +339,165 @@ export function buildGeneratedManagerMessages(context: ManagerInboxContext, now:
   }
 
   return drafts;
+}
+
+function buildFinanceMessages(context: ManagerInboxContext, now: Date): ManagerInboxDraft[] {
+  const finance = context.club.finance;
+  if (!finance) {
+    return [];
+  }
+
+  const drafts: ManagerInboxDraft[] = [];
+  const sponsor = getCurrentSponsor(finance);
+  const hasActiveSponsor = Boolean(sponsor && finance.sponsorExpiresAt && finance.sponsorExpiresAt.getTime() > now.getTime());
+  const daysToSponsorExpiry = hasActiveSponsor && finance.sponsorExpiresAt
+    ? Math.ceil((finance.sponsorExpiresAt.getTime() - now.getTime()) / dayMs)
+    : null;
+
+  if (!hasActiveSponsor) {
+    drafts.push({
+      actionLabel: 'Ouvrir finance',
+      body: `Bienvenue au bureau financier de ${context.club.name}. Avant de laisser filer la saison, choisissez un sponsor: il doit couvrir une partie des salaires et de l'entretien pendant que la billetterie monte progressivement. Conseil: signez un contrat stable si vous voulez sécuriser le départ, ou un sponsor performance si vous pensez gagner souvent.`,
+      category: 'NEWS',
+      createdAt: context.club.createdAt,
+      fingerprint: 'finance:sponsor-needed',
+      generatedBy: 'SYSTEM',
+      metadata: {
+        budgetMinor: finance.budgetMinor,
+        sponsorTier: finance.sponsorTier,
+      },
+      priority: 'HIGH',
+      source: 'Conseiller financier',
+      summary: 'Aucun sponsor saison actif. Le budget doit être sécurisé avant les premiers choix.',
+      title: 'Sponsor à choisir avant de lancer la saison',
+    });
+  } else if (daysToSponsorExpiry !== null && daysToSponsorExpiry <= sponsorAlertDays) {
+    drafts.push({
+      actionLabel: 'Préparer sponsor',
+      body: `Le contrat ${sponsor?.name ?? finance.sponsorTier} arrive à expiration dans ${daysToSponsorExpiry} jour(s). Préparez le prochain choix sponsor pour éviter une chute de revenus au moment où les salaires et la maintenance continuent de tomber.`,
+      category: 'NEWS',
+      createdAt: now,
+      fingerprint: 'finance:sponsor-expiring',
+      generatedBy: 'SYSTEM',
+      metadata: {
+        daysToSponsorExpiry,
+        sponsorExpiresAt: finance.sponsorExpiresAt?.toISOString() ?? null,
+        sponsorTier: finance.sponsorTier,
+      },
+      priority: daysToSponsorExpiry <= 7 ? 'HIGH' : 'MEDIUM',
+      source: 'Conseiller financier',
+      summary: `Sponsor à renouveler dans ${daysToSponsorExpiry} jour(s).`,
+      title: 'Sponsor bientôt expiré',
+    });
+  }
+
+  if (context.playedMatchCount === 0) {
+    const tickets = resolveTicketSettings(finance);
+    const bonuses = resolveMatchBonuses(finance);
+    drafts.push({
+      actionLabel: 'Régler finance',
+      body: `Avant le premier match, fixez la billetterie et les primes. Tarif conseillé championnat: ${formatMoney(tickets.championshipTicketPriceMinor)}. Prime conseillée victoire: ${formatMoney(bonuses.winBonusMinor)}; nul: ${formatMoney(bonuses.drawBonusMinor)}. Gardez une réserve: les revenus du stade aident, mais ne doivent pas donner l'impression que tout le marché transfert est gratuit.`,
+      category: 'NEWS',
+      createdAt: context.club.createdAt,
+      fingerprint: 'finance:setup',
+      generatedBy: 'SYSTEM',
+      metadata: {
+        championshipTicketPriceMinor: tickets.championshipTicketPriceMinor,
+        drawBonusMinor: bonuses.drawBonusMinor,
+        winBonusMinor: bonuses.winBonusMinor,
+      },
+      priority: 'MEDIUM',
+      source: 'Conseiller financier',
+      summary: 'Réglez billets et primes pour rendre les finances lisibles dès le départ.',
+      title: 'Billetterie et primes à définir',
+    });
+  }
+
+  const overview = calculateInboxFinanceOverview(finance);
+  if (context.playedMatchCount > 0 && overview.projectedNetAfterSeasonSalaryMinor < 0) {
+    drafts.push({
+      actionLabel: 'Corriger budget',
+      body: `La projection saison est négative: ${formatSignedMoney(overview.projectedNetAfterSeasonSalaryMinor)}. Les revenus prévus ne couvrent pas encore les salaires et l'entretien. Les leviers les plus propres: tarif championnat prudent, primes de match raisonnables, sponsor adapté, et recrutement limité tant que la réserve n'est pas reconstituée.`,
+      category: 'NEWS',
+      createdAt: now,
+      fingerprint: 'finance:projection-negative',
+      generatedBy: 'SYSTEM',
+      metadata: {
+        projectedNetAfterSeasonSalaryMinor: overview.projectedNetAfterSeasonSalaryMinor,
+        projectedRevenueMinor: overview.projectedRevenueMinor,
+        seasonSalaryDueMinor: overview.seasonSalaryDueMinor,
+      },
+      priority: 'HIGH',
+      source: 'Conseiller financier',
+      summary: `Prévision saison ${formatSignedMoney(overview.projectedNetAfterSeasonSalaryMinor)}.`,
+      title: 'Alerte finance: prévision négative',
+    });
+  }
+
+  return drafts;
+}
+
+function getCurrentSponsor(finance: ManagerInboxFinanceContext): SponsorOffer | null {
+  return listSponsorOffers({
+    divisionLevel: finance.divisionLevel,
+    reputation: finance.reputation,
+  }).find((offer) => offer.id === finance.sponsorTier) ?? null;
+}
+
+function calculateInboxFinanceOverview(finance: ManagerInboxFinanceContext) {
+  const ticketSettings = resolveTicketSettings(finance);
+  const matchBonuses = resolveMatchBonuses(finance);
+  const currentSponsor = getCurrentSponsor(finance);
+  const matchSettings: MatchFinanceClubSettings = {
+    ...ticketSettings,
+    ...matchBonuses,
+    avgAttendanceRate: finance.stadiumAvgAttendanceRate,
+    capacity: finance.stadiumCapacity,
+    concessionRate: finance.stadiumConcessionRate,
+    sponsorPerformanceWinBonusMinor: getSponsorPerformanceWinBonusMinor({
+      divisionLevel: finance.divisionLevel,
+      sponsorTier: finance.sponsorTier,
+    }),
+    sponsorTier: finance.sponsorTier,
+  };
+  const projectedStadiumIncomeMinor = calculateTicketIncome(matchSettings, 'CHAMPIONSHIP') * 2;
+  const projectedSponsorIncomeMinor = currentSponsor?.contractType === 'WIN_BONUS'
+    ? currentSponsor.seasonIncomeMinor
+    : finance.sponsorMonthlyIncomeMinor;
+
+  return calculateFinanceOverview({
+    budgetMinor: finance.budgetMinor,
+    ledger: [],
+    maintenanceMinor: finance.stadiumMaintenanceCostMinor,
+    projectedBaseRevenueMinor: finance.monthlyRevenueBase,
+    projectedSponsorIncomeMinor,
+    projectedStadiumIncomeMinor,
+    seasonSalaryDueMinor: finance.monthlySalaryBill,
+  });
+}
+
+function resolveTicketSettings(finance: ManagerInboxFinanceContext): TicketSettings {
+  const defaults = defaultTicketSettings({
+    divisionLevel: finance.divisionLevel,
+    stadiumTicketPriceMinor: finance.stadiumTicketPriceMinor,
+  });
+
+  return {
+    algeriaCupTicketPriceMinor: finance.algeriaCupTicketPriceMinor || defaults.algeriaCupTicketPriceMinor,
+    championshipTicketPriceMinor: finance.championshipTicketPriceMinor || defaults.championshipTicketPriceMinor,
+    wilayaCupTicketPriceMinor: finance.wilayaCupTicketPriceMinor || defaults.wilayaCupTicketPriceMinor,
+  };
+}
+
+function resolveMatchBonuses(finance: ManagerInboxFinanceContext): MatchBonusSettings {
+  const defaults = defaultMatchBonuses({
+    divisionLevel: finance.divisionLevel,
+  });
+
+  return {
+    drawBonusMinor: finance.matchDrawBonusMinor ?? defaults.drawBonusMinor,
+    winBonusMinor: finance.matchWinBonusMinor ?? defaults.winBonusMinor,
+  };
 }
 
 function buildPlayerMessages(player: ManagerInboxPlayerContext, teamOverall: number, playedMatchCount: number, now: Date): ManagerInboxDraft[] {
@@ -760,6 +935,11 @@ function isPlayerCategory(category: ManagerInboxCategory) {
 
 function formatMoney(value: number) {
   return `${Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} DZD`;
+}
+
+function formatSignedMoney(value: number) {
+  const prefix = value >= 0 ? '+' : '-';
+  return `${prefix}${formatMoney(Math.abs(value))}`;
 }
 
 function isGoodStartingForm(form: number) {

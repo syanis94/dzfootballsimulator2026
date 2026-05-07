@@ -638,7 +638,7 @@ export function generatePlayerPool({
       origin,
       personality: personalities[numberFromSeed(`${seed}:personality`, 0, personalities.length - 1)]!,
       position,
-      potential: numberFromSeed(`${seed}:potential`, 50, 88),
+      potential: numberFromSeed(`${seed}:potential`, 48, 80),
       preferredFoot: feet[numberFromSeed(`${seed}:foot`, 0, feet.length - 1)]!,
       status: 'AVAILABLE',
     };
@@ -647,25 +647,25 @@ export function generatePlayerPool({
 
 function buildAttributes(seed: string, position: SquadPlayerPosition): PlayerAttributes {
   const attributes: PlayerAttributes = {
-    agility: numberFromSeed(`${seed}:agility`, 52, 66),
-    crossing: numberFromSeed(`${seed}:crossing`, 52, 66),
-    decisions: numberFromSeed(`${seed}:decisions`, 52, 66),
-    dribbling: numberFromSeed(`${seed}:dribbling`, 52, 66),
-    finishing: numberFromSeed(`${seed}:finishing`, 52, 66),
-    handling: numberFromSeed(`${seed}:handling`, 20, 42),
-    heading: numberFromSeed(`${seed}:heading`, 52, 66),
-    leadership: numberFromSeed(`${seed}:leadership`, 48, 66),
-    pace: numberFromSeed(`${seed}:pace`, 52, 66),
-    passing: numberFromSeed(`${seed}:passing`, 52, 66),
-    positioning: numberFromSeed(`${seed}:positioning`, 52, 66),
-    reflexes: numberFromSeed(`${seed}:reflexes`, 20, 42),
-    setPieces: numberFromSeed(`${seed}:setPieces`, 48, 66),
-    stamina: numberFromSeed(`${seed}:stamina`, 52, 66),
-    strength: numberFromSeed(`${seed}:strength`, 52, 66),
-    tackling: numberFromSeed(`${seed}:tackling`, 52, 66),
-    technique: numberFromSeed(`${seed}:technique`, 52, 66),
-    vision: numberFromSeed(`${seed}:vision`, 52, 66),
-    workRate: numberFromSeed(`${seed}:workRate`, 52, 66),
+    agility: numberFromSeed(`${seed}:agility`, 42, 56),
+    crossing: numberFromSeed(`${seed}:crossing`, 42, 56),
+    decisions: numberFromSeed(`${seed}:decisions`, 42, 56),
+    dribbling: numberFromSeed(`${seed}:dribbling`, 42, 56),
+    finishing: numberFromSeed(`${seed}:finishing`, 42, 56),
+    handling: numberFromSeed(`${seed}:handling`, 20, 34),
+    heading: numberFromSeed(`${seed}:heading`, 42, 56),
+    leadership: numberFromSeed(`${seed}:leadership`, 38, 56),
+    pace: numberFromSeed(`${seed}:pace`, 42, 56),
+    passing: numberFromSeed(`${seed}:passing`, 42, 56),
+    positioning: numberFromSeed(`${seed}:positioning`, 42, 56),
+    reflexes: numberFromSeed(`${seed}:reflexes`, 20, 34),
+    setPieces: numberFromSeed(`${seed}:setPieces`, 38, 56),
+    stamina: numberFromSeed(`${seed}:stamina`, 42, 56),
+    strength: numberFromSeed(`${seed}:strength`, 42, 56),
+    tackling: numberFromSeed(`${seed}:tackling`, 42, 56),
+    technique: numberFromSeed(`${seed}:technique`, 42, 56),
+    vision: numberFromSeed(`${seed}:vision`, 42, 56),
+    workRate: numberFromSeed(`${seed}:workRate`, 42, 56),
   };
 
   boostPositionAttributes(attributes, seed, position);
@@ -677,14 +677,14 @@ function boostPositionAttributes(
   seed: string,
   position: SquadPlayerPosition,
 ) {
-  const boost = (key: keyof PlayerAttributes, min = 2, max = 10) => {
+  const boost = (key: keyof PlayerAttributes, min = 4, max = 10) => {
     attributes[key] = clamp(attributes[key] + numberFromSeed(`${seed}:boost:${key}`, min, max), 20, 90);
   };
 
   if (position === 'GK') {
-    boost('reflexes', 26, 38);
-    boost('handling', 24, 36);
-    boost('positioning', 8, 17);
+    boost('reflexes', 18, 28);
+    boost('handling', 17, 26);
+    boost('positioning', 6, 14);
     return;
   }
 

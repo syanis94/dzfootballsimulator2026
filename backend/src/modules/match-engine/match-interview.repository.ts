@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
+import { resolveClubAssets } from '../clubs/club-assets.js';
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
 import { resolveVisiblePlayerOverall } from '../squad/player-overall.js';
 import type {
@@ -121,10 +122,10 @@ export function createMatchInterviewRepository(prisma: PrismaClient): MatchInter
         include: interviewFixtureInclude,
         orderBy: [
           {
-            matchday: 'asc',
+            scheduledAt: 'asc',
           },
           {
-            scheduledAt: 'asc',
+            matchday: 'asc',
           },
         ],
         where: {
@@ -266,10 +267,13 @@ function mapFixture(
   const managerIsHome = fixture.homeClubId === managerClubId;
   const managerClub = managerIsHome ? fixture.homeClub : fixture.awayClub;
   const opponentClub = managerIsHome ? fixture.awayClub : fixture.homeClub;
+  const homeAssets = resolveClubAssets(fixture.homeClub);
+  const awayAssets = resolveClubAssets(fixture.awayClub);
 
   return {
     awayClubId: fixture.awayClubId,
     awayClubName: fixture.awayClub.name,
+    awayCrestUrl: awayAssets.crest?.url ?? null,
     awayManagerName: fixture.awayClub.owner?.managerName ?? fixture.awayClub.managerName,
     awayScore: fixture.match?.awayScore ?? null,
     awayTeamOverall: calculateClubOverall(fixture.awayClub),
@@ -278,6 +282,7 @@ function mapFixture(
     hasFinishedMatch: fixture.match?.status === 'FINISHED' || fixture.status === 'PLAYED',
     homeClubId: fixture.homeClubId,
     homeClubName: fixture.homeClub.name,
+    homeCrestUrl: homeAssets.crest?.url ?? null,
     homeManagerName: fixture.homeClub.owner?.managerName ?? fixture.homeClub.managerName,
     homeScore: fixture.match?.homeScore ?? null,
     homeTeamOverall: calculateClubOverall(fixture.homeClub),

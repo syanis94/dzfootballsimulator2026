@@ -11,7 +11,7 @@ import {
   Shirt,
 } from 'lucide-react-native';
 import { type ReactNode, useMemo, useState } from 'react';
-import { ImageBackground, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Image, ImageBackground, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/core/network/api-client';
@@ -57,6 +57,9 @@ export function ClubCreationScreen() {
     staleTime: 1000 * 60 * 10,
   });
   const wilayas = catalogQuery.data?.wilayas ?? [];
+  const crestChoices = catalogQuery.data?.crests.length ? catalogQuery.data.crests : crestOptions;
+  const homeKitChoices = catalogQuery.data?.homeKits.length ? catalogQuery.data.homeKits : homeKitOptions;
+  const awayKitChoices = catalogQuery.data?.awayKits.length ? catalogQuery.data.awayKits : awayKitOptions;
 
   const selectedWilaya = useMemo(
     () => wilayas.find((wilaya) => wilaya.name === form.wilaya),
@@ -281,7 +284,7 @@ export function ClubCreationScreen() {
                       showsHorizontalScrollIndicator={false}
                       style={styles.horizontalScroller}
                       contentContainerStyle={styles.horizontalList}>
-                      {crestOptions.map((crest) => (
+                      {crestChoices.map((crest) => (
                         <CrestCard
                           key={crest.id}
                           choice={crest}
@@ -307,7 +310,7 @@ export function ClubCreationScreen() {
                       showsHorizontalScrollIndicator={false}
                       style={styles.horizontalScroller}
                       contentContainerStyle={styles.horizontalList}>
-                      {homeKitOptions.map((kit) => (
+                      {homeKitChoices.map((kit) => (
                         <KitCard
                           key={kit.id}
                           choice={kit}
@@ -324,7 +327,7 @@ export function ClubCreationScreen() {
                       showsHorizontalScrollIndicator={false}
                       style={styles.horizontalScroller}
                       contentContainerStyle={styles.horizontalList}>
-                      {awayKitOptions.map((kit) => (
+                      {awayKitChoices.map((kit) => (
                         <KitCard
                           key={kit.id}
                           choice={kit}
@@ -352,9 +355,9 @@ export function ClubCreationScreen() {
                         label="Division"
                         value={selectedWilaya?.division?.name ?? 'Ligue Wilaya'}
                       />
-                      <SummaryRow label="Écusson" value={findChoiceName(crestOptions, form.crestId)} />
-                      <SummaryRow label="Domicile" value={findChoiceName(homeKitOptions, form.homeKitId)} />
-                      <SummaryRow label="Extérieur" value={findChoiceName(awayKitOptions, form.awayKitId)} />
+                      <SummaryRow label="Écusson" value={findChoiceName(crestChoices, form.crestId)} />
+                      <SummaryRow label="Domicile" value={findChoiceName(homeKitChoices, form.homeKitId)} />
+                      <SummaryRow label="Extérieur" value={findChoiceName(awayKitChoices, form.awayKitId)} />
                     </View>
                   </View>
                 )}
@@ -517,6 +520,8 @@ function CrestCard({
   onPress: () => void;
   selected: boolean;
 }) {
+  const previewUrl = getChoicePreviewUrl(choice);
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -527,8 +532,17 @@ function CrestCard({
         selected && styles.choiceCardSelected,
         pressed && styles.pressed,
       ]}>
-      <View style={[styles.crestPreview, { backgroundColor: choice.primary, borderColor: choice.accent }]}>
-        <Shield color={choice.accent} size={24} strokeWidth={2.4} />
+      <View style={styles.crestPreview}>
+        {previewUrl ? (
+          <Image
+            resizeMode="contain"
+            source={{ uri: previewUrl }}
+            style={styles.crestImage}
+            testID={`club-choice-image-${choice.id}`}
+          />
+        ) : (
+          <Shield color={choice.accent} size={22} strokeWidth={2.4} />
+        )}
       </View>
       <AppText numberOfLines={2} style={styles.choiceCardText}>{choice.name}</AppText>
     </Pressable>
@@ -544,6 +558,8 @@ function KitCard({
   onPress: () => void;
   selected: boolean;
 }) {
+  const previewUrl = getChoicePreviewUrl(choice);
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -554,8 +570,17 @@ function KitCard({
         selected && styles.choiceCardSelected,
         pressed && styles.pressed,
       ]}>
-      <View style={[styles.kitPreview, { backgroundColor: choice.primary }]}>
-        <View style={[styles.kitStripe, { backgroundColor: choice.accent }]} />
+      <View style={styles.kitPreview}>
+        {previewUrl ? (
+          <Image
+            resizeMode="contain"
+            source={{ uri: previewUrl }}
+            style={styles.kitImage}
+            testID={`club-choice-image-${choice.id}`}
+          />
+        ) : (
+          <View style={[styles.kitStripe, { backgroundColor: choice.accent }]} />
+        )}
       </View>
       <AppText numberOfLines={2} style={styles.choiceCardText}>{choice.name}</AppText>
     </Pressable>
@@ -597,6 +622,10 @@ function findChoiceName(choices: ClubChoice[], id: string) {
   return choices.find((choice) => choice.id === id)?.name ?? 'Non choisi';
 }
 
+function getChoicePreviewUrl(choice: ClubChoice) {
+  return choice.thumbnailUrl ?? choice.url ?? null;
+}
+
 const styles = StyleSheet.create({
   actions: {
     flexShrink: 0,
@@ -621,9 +650,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(88,124,166,0.72)',
     borderRadius: 8,
     borderWidth: 1.5,
-    gap: 5,
-    padding: 7,
-    width: 104,
+    gap: 4,
+    padding: 6,
+    width: 96,
   },
   choiceCardSelected: {
     borderColor: '#8DFF1A',
@@ -631,9 +660,9 @@ const styles = StyleSheet.create({
   },
   choiceCardText: {
     color: '#F7FAFF',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
-    lineHeight: 14,
+    lineHeight: 12,
     textAlign: 'center',
   },
   choiceGrid: {
@@ -643,7 +672,7 @@ const styles = StyleSheet.create({
   },
   choiceLabel: {
     color: '#F4F8FF',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
@@ -665,7 +694,7 @@ const styles = StyleSheet.create({
   },
   chipText: {
     color: '#EAF3FF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
   chipTextSelected: {
@@ -681,11 +710,18 @@ const styles = StyleSheet.create({
   },
   crestPreview: {
     alignItems: 'center',
+    backgroundColor: 'rgba(232,244,255,0.08)',
     borderRadius: 8,
-    borderWidth: 2,
-    height: 46,
+    borderColor: 'rgba(232,244,255,0.16)',
+    borderWidth: 1,
+    height: 54,
     justifyContent: 'center',
-    width: 46,
+    overflow: 'hidden',
+    width: 54,
+  },
+  crestImage: {
+    height: 50,
+    width: 50,
   },
   errorText: {
     color: '#FFB4B4',
@@ -708,7 +744,7 @@ const styles = StyleSheet.create({
   input: {
     color: '#F8FBFF',
     flex: 1,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
     minHeight: 34,
     paddingVertical: 0,
@@ -733,19 +769,25 @@ const styles = StyleSheet.create({
   },
   kicker: {
     color: '#8DFF1A',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
   },
   kitPreview: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(232,244,255,0.08)',
     borderColor: 'rgba(255,255,255,0.38)',
     borderRadius: 8,
     borderWidth: 1,
-    height: 46,
+    height: 58,
     justifyContent: 'center',
     overflow: 'hidden',
-    width: 46,
+    width: 58,
+  },
+  kitImage: {
+    height: 56,
+    width: 56,
   },
   kitStripe: {
     height: 14,
@@ -772,7 +814,7 @@ const styles = StyleSheet.create({
   },
   mutedText: {
     color: 'rgba(232,244,255,0.72)',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     lineHeight: 16,
   },
@@ -806,7 +848,7 @@ const styles = StyleSheet.create({
   },
   panelTitle: {
     color: '#F7FAFF',
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '900',
     lineHeight: 21,
     textAlign: 'center',
@@ -836,7 +878,7 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0,
     lineHeight: 18,
@@ -871,7 +913,7 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: {
     color: '#E8FFF0',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
@@ -893,7 +935,7 @@ const styles = StyleSheet.create({
   },
   sectionSubtitle: {
     color: 'rgba(232,244,255,0.78)',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
     lineHeight: 15,
   },
@@ -903,9 +945,9 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: '#F7FAFF',
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: '900',
-    lineHeight: 20,
+    lineHeight: 18,
   },
   stepContent: {
     gap: 8,
@@ -920,7 +962,7 @@ const styles = StyleSheet.create({
   },
   summaryLabel: {
     color: '#8DFF1A',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0,
     textTransform: 'uppercase',
@@ -933,21 +975,21 @@ const styles = StyleSheet.create({
   },
   summaryValue: {
     color: '#F7FAFF',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '800',
     lineHeight: 18,
   },
   title: {
     color: '#FFFFFF',
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '900',
-    lineHeight: 26,
+    lineHeight: 22,
     textAlign: 'center',
   },
   subtitle: {
     color: '#D6F6DE',
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 15,
     maxWidth: 250,
     textAlign: 'center',
   },
@@ -970,7 +1012,7 @@ const styles = StyleSheet.create({
   },
   wilayaCode: {
     color: 'rgba(232,244,255,0.58)',
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '900',
     lineHeight: 13,
   },
@@ -979,7 +1021,7 @@ const styles = StyleSheet.create({
   },
   wilayaDivision: {
     color: 'rgba(232,244,255,0.68)',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '700',
     lineHeight: 12,
     textAlign: 'center',
@@ -989,7 +1031,7 @@ const styles = StyleSheet.create({
   },
   wilayaName: {
     color: '#F7FAFF',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '900',
     lineHeight: 15,
     textAlign: 'center',

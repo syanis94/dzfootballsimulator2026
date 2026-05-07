@@ -6,6 +6,7 @@ import {
   calculateMatchFinanceTransactions,
   defaultMatchBonuses,
   defaultTicketSettings,
+  getSponsorPerformanceWinBonusMinor,
   type CompetitionFinanceType,
   type MatchFinanceClubSettings,
 } from './finance-engine.js';
@@ -160,8 +161,13 @@ function toMatchFinanceSettings(club: Prisma.ClubGetPayload<{
     capacity: club.stadiumCapacity,
     championshipTicketPriceMinor: club.championshipTicketPriceMinor || ticketDefaults.championshipTicketPriceMinor,
     concessionRate: club.stadiumConcessionRate,
-    drawBonusMinor: club.matchDrawBonusMinor || bonusDefaults.drawBonusMinor,
+    drawBonusMinor: club.matchDrawBonusMinor ?? bonusDefaults.drawBonusMinor,
+    sponsorPerformanceWinBonusMinor: getSponsorPerformanceWinBonusMinor({
+      divisionLevel,
+      sponsorTier: club.sponsorTier,
+    }),
+    sponsorTier: club.sponsorTier,
     wilayaCupTicketPriceMinor: club.wilayaCupTicketPriceMinor || ticketDefaults.wilayaCupTicketPriceMinor,
-    winBonusMinor: club.matchWinBonusMinor || bonusDefaults.winBonusMinor,
+    winBonusMinor: club.matchWinBonusMinor ?? bonusDefaults.winBonusMinor,
   };
 }

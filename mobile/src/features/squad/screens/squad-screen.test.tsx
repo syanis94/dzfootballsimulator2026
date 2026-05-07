@@ -1,11 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { PropsWithChildren } from 'react';
 import * as ReactNative from 'react-native';
 import { StyleSheet } from 'react-native';
 
-import { getMyPlayerRoles, getMySquad, updateMyPlayerRoles, updatePlayerProfile } from '@/features/squad/api/squad-api';
+import {
+  getMyPlayerRoles,
+  getMySquad,
+  listPlayerForTransfer,
+  releasePlayerFromSquad,
+  updateMyPlayerRoles,
+  updatePlayerProfile,
+} from '@/features/squad/api/squad-api';
 import { GAME_TAB_BAR_RESERVED_SPACE } from '@/shared/navigation/tab-bar-metrics';
 
 import { SquadScreen } from './squad-screen';
@@ -19,6 +26,8 @@ jest.mock('expo-router', () => ({
 jest.mock('@/features/squad/api/squad-api', () => ({
   getMyPlayerRoles: jest.fn(),
   getMySquad: jest.fn(),
+  listPlayerForTransfer: jest.fn(),
+  releasePlayerFromSquad: jest.fn(),
   updateMyPlayerRoles: jest.fn(),
   updatePlayerProfile: jest.fn(),
 }));
@@ -64,11 +73,26 @@ describe('SquadScreen', () => {
     jest.mocked(updatePlayerProfile).mockResolvedValue({
       player: buildPlayer({ displayName: 'Karim Mansouri', id: 'player-1', position: 'CM' }),
     });
+    jest.mocked(listPlayerForTransfer).mockResolvedValue({
+      player: {
+        ...buildPlayer({ displayName: 'Karim Mansouri', id: 'player-1', position: 'CM' }),
+        isTransferListed: true,
+        askingPriceMinor: 2_400_000,
+        transferListedAt: '2026-05-06T10:00:00.000Z',
+      },
+    });
+    jest.mocked(releasePlayerFromSquad).mockResolvedValue({
+      playerId: 'player-1',
+    });
     jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
       fontScale: 1,
       height: 390,
       scale: 1,
       width: 844,
+    });
+    jest.spyOn(ReactNative.Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      const confirmButton = buttons?.find((button) => button.style !== 'cancel');
+      confirmButton?.onPress?.();
     });
   });
 
@@ -183,8 +207,8 @@ describe('SquadScreen', () => {
     expect(screen.getAllByText('77').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('33').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('button', { name: 'Entrainer le joueur' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Libérer le joueur' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Vendre le joueur' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Libérer le joueur Karim Mansouri' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Vendre le joueur Karim Mansouri' })).toBeTruthy();
   });
 
   it('opens the squad overview from the overview button', async () => {
@@ -215,6 +239,37 @@ describe('SquadScreen', () => {
     fireEvent.press(await screen.findByRole('button', { name: 'Modifier tactique' }));
 
     expect(router.push).toHaveBeenCalledWith('/tactics');
+  });
+
+  it('routes renewals to the contract office and applies sell or release actions', async () => {
+    jest.mocked(getMySquad).mockResolvedValue({
+      players: [
+        buildPlayer({ displayName: 'Karim Mansouri', id: 'player-1', position: 'CM' }),
+      ],
+      teamOverall: 62,
+    });
+
+    render(<SquadScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Karim Mansouri')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Renouveler contrat Karim Mansouri' }));
+    expect(router.push).toHaveBeenCalledWith({
+      params: { playerId: 'player-1' },
+      pathname: '/club/manager-office/contracts',
+    });
+
+    fireEvent.press(screen.getByRole('button', { name: 'Vendre le joueur Karim Mansouri' }));
+    await waitFor(() => {
+      expect(listPlayerForTransfer).toHaveBeenCalledWith('player-1', {
+        askingPriceMinor: 80_000_000,
+      });
+    });
+
+    fireEvent.press(screen.getByRole('button', { name: 'Libérer le joueur Karim Mansouri' }));
+    await waitFor(() => {
+      expect(releasePlayerFromSquad).toHaveBeenCalledWith('player-1');
+    });
   });
 
   it('renders an empty state in French', async () => {

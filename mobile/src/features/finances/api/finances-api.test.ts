@@ -40,21 +40,36 @@ describe('financeOfficeResponseSchema', () => {
         sponsors: {
           availableOffers: [
             {
-              id: 'LOCAL_COMMUNITY',
-              name: 'Partenaire local',
+              contractType: 'SEASON',
+              description: 'Contrat simple et sécurisé.',
+              guaranteedIncomeMinor: 490_000,
+              id: 'MOBILIZ',
+              name: 'Mobiliz',
+              payoutLabel: 'Contrat saison',
               reputationRequired: 0,
-              seasonIncomeMinor: 35_000,
-              signingBonusMinor: 6_000,
-              tier: 'LOCAL',
+              recurringIncomeMinor: 0,
+              riskLabel: 'Stable',
+              seasonIncomeMinor: 490_000,
+              signingBonusMinor: 20_000,
+              tier: 'SEASON',
+              winBonusMinor: 0,
             },
           ],
+          contractExpiresAt: '2026-12-31T00:00:00.000Z',
+          contractLocked: true,
           current: {
-            id: 'LOCAL_COMMUNITY',
-            name: 'Partenaire local',
+            contractType: 'SEASON',
+            guaranteedIncomeMinor: 490_000,
+            id: 'MOBILIZ',
+            name: 'Mobiliz',
+            payoutLabel: 'Contrat saison',
             reputationRequired: 0,
-            seasonIncomeMinor: 35_000,
-            signingBonusMinor: 6_000,
-            tier: 'LOCAL',
+            recurringIncomeMinor: 0,
+            riskLabel: 'Stable',
+            seasonIncomeMinor: 490_000,
+            signingBonusMinor: 20_000,
+            tier: 'SEASON',
+            winBonusMinor: 0,
           },
         },
         activeCupTicket: {
@@ -67,12 +82,39 @@ describe('financeOfficeResponseSchema', () => {
           championshipTicketPriceMinor: 150,
           wilayaCupTicketPriceMinor: 180,
         },
+        guidance: {
+          matchBonusBounds: {
+            draw: { maxMinor: 10_000, minMinor: 0, recommendedMinor: 4_000 },
+            win: { maxMinor: 30_000, minMinor: 0, recommendedMinor: 12_000 },
+          },
+          rewards: {
+            algeriaCupWinnerMinor: 3_000_000,
+            championMinor: 320_000,
+            promotionMinor: 240_000,
+            runnerUpMinor: 190_000,
+            thirdPlaceMinor: 110_000,
+            wilayaCupWinnerMinor: 220_000,
+          },
+          ticketBounds: {
+            algeriaCup: { maxMinor: 450, minMinor: 120, recommendedMinor: 210 },
+            championship: { maxMinor: 250, minMinor: 80, recommendedMinor: 150 },
+            wilayaCup: { maxMinor: 300, minMinor: 100, recommendedMinor: 180 },
+          },
+          transferPlan: {
+            averageTargetPlayerValueMinor: 0,
+            maxSuggestedSignings: 5,
+            safeTransferBudgetMinor: 0,
+            safetyReserveMinor: 1_000_000,
+          },
+        },
       },
     });
 
     expect(parsed.finance.accounting.seasonSalaryDueMinor).toBe(950_000);
-    expect(parsed.finance.sponsors.current?.id).toBe('LOCAL_COMMUNITY');
+    expect(parsed.finance.sponsors.current?.id).toBe('MOBILIZ');
+    expect(parsed.finance.sponsors.contractLocked).toBe(true);
     expect(parsed.finance.activeCupTicket.label).toBe('Coupe Wilaya');
     expect(parsed.finance.ticketSettings.championshipTicketPriceMinor).toBe(150);
+    expect(parsed.finance.guidance?.ticketBounds.championship.maxMinor).toBe(250);
   });
 });

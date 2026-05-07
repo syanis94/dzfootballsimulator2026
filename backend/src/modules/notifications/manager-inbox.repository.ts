@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
+import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
 import type {
   ManagerInboxCategory,
   ManagerInboxContext,
@@ -418,6 +419,26 @@ function mapContext(
       createdAt: club.createdAt,
       divisionId: club.divisionId,
       divisionName: club.division?.name ?? null,
+      finance: {
+        algeriaCupTicketPriceMinor: club.algeriaCupTicketPriceMinor,
+        budgetMinor: club.budgetMinor,
+        championshipTicketPriceMinor: club.championshipTicketPriceMinor,
+        divisionLevel: (club.division?.level ?? 'WILAYA') as DivisionLevelCode,
+        matchDrawBonusMinor: club.matchDrawBonusMinor,
+        matchWinBonusMinor: club.matchWinBonusMinor,
+        monthlyRevenueBase: club.monthlyRevenueBase,
+        monthlySalaryBill: club.monthlySalaryBill,
+        reputation: club.reputation,
+        sponsorExpiresAt: club.sponsorExpiresAt,
+        sponsorMonthlyIncomeMinor: club.sponsorMonthlyIncomeMinor,
+        sponsorTier: club.sponsorTier,
+        stadiumAvgAttendanceRate: club.stadiumAvgAttendanceRate,
+        stadiumCapacity: club.stadiumCapacity,
+        stadiumConcessionRate: club.stadiumConcessionRate,
+        stadiumMaintenanceCostMinor: club.stadiumMaintenanceCostMinor,
+        stadiumTicketPriceMinor: club.stadiumTicketPriceMinor,
+        wilayaCupTicketPriceMinor: club.wilayaCupTicketPriceMinor,
+      },
       id: club.id,
       managerName: club.owner?.managerName ?? club.managerName,
       name: club.name,

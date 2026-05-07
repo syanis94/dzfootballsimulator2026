@@ -1,4 +1,10 @@
 import { AppError } from '../../http/app-error.js';
+import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
+import {
+  normalizePlayerReleaseClauseMinor,
+  normalizePlayerValueMinor,
+} from './player-valuation.js';
+import { normalizePlayerRatings } from './player-rating-balance.js';
 import { resolveVisiblePlayerOverall } from './player-overall.js';
 import { calculateTeamOverall } from './team-overall.js';
 import type {
@@ -8,6 +14,7 @@ import type {
   SquadPlayerRecord,
   SquadPlayerStatus,
   SquadRepository,
+  ListPlayerForTransferInput,
   UpdateClubPlayerRolesInput,
   UpdatePlayerProfileInput,
 } from './squad.types.js';
@@ -30,7 +37,10 @@ const positionOrder = [
 ] as const;
 
 export class SquadService {
-  constructor(private readonly repository: SquadRepository) {}
+  constructor(
+    private readonly repository: SquadRepository,
+    private readonly nowProvider: () => Date = () => new Date(),
+  ) {}
 
   async ensureMySquad(userId: string): Promise<void> {
     await this.repository.ensureSquadsForManager(userId);
@@ -87,6 +97,48 @@ export class SquadService {
     );
   }
 
+  async listPlayerForTransfer(
+    userId: string,
+    playerId: string,
+    input: ListPlayerForTransferInput = {},
+  ): Promise<SquadPlayer> {
+    const player = await this.repository.findPlayerOwnedByManager(userId, playerId);
+    if (!player) {
+      throw new AppError('Player was not found for this manager.', 404, 'PLAYER_NOT_FOUND');
+    }
+    if (!this.repository.updatePlayerTransferListing) {
+      throw new AppError('Transfer listing is not available.', 501, 'TRANSFER_LISTING_UNAVAILABLE');
+    }
+
+    const fallbackPriceMinor = player.contract
+      ? normalizeSquadContract(player, resolveVisiblePlayerOverall({
+          attributes: player.attributes,
+          overallCurrent: player.overallCurrent,
+          position: player.position,
+        }), player.potential).valueMinor
+      : 0;
+    const askingPriceMinor = Math.max(0, Math.round(input.askingPriceMinor ?? fallbackPriceMinor));
+
+    return toSquadPlayer(
+      await this.repository.updatePlayerTransferListing(player, {
+        askingPriceMinor,
+        listedAt: this.nowProvider(),
+      }),
+    );
+  }
+
+  async releasePlayerFromClub(userId: string, playerId: string): Promise<{ playerId: string }> {
+    const player = await this.repository.findPlayerOwnedByManager(userId, playerId);
+    if (!player) {
+      throw new AppError('Player was not found for this manager.', 404, 'PLAYER_NOT_FOUND');
+    }
+    if (!this.repository.releasePlayerFromClub) {
+      throw new AppError('Player release is not available.', 501, 'PLAYER_RELEASE_UNAVAILABLE');
+    }
+
+    return this.repository.releasePlayerFromClub(player);
+  }
+
   async getMyRoles(userId: string): Promise<ClubPlayerRoles> {
     await this.ensureMySquad(userId);
     const squad = await this.repository.findSquadByManager(userId);
@@ -105,13 +157,47 @@ export class SquadService {
 }
 
 function toSquadPlayer(player: SquadPlayerRecord): SquadPlayer {
+  const rawOverall = resolveVisiblePlayerOverall({
+    attributes: player.attributes,
+    overallCurrent: player.overallCurrent,
+    position: player.position,
+  });
+  const ratings = normalizePlayerRatings({
+    divisionLevel: player.divisionLevel,
+    overallBase: player.overallBase,
+    overallCurrent: rawOverall,
+    potential: player.potential,
+  });
+  const contract = player.contract
+    ? normalizeSquadContract(player, ratings.overallCurrent, ratings.potential)
+    : null;
+
   return {
     ...player,
-    overall: resolveVisiblePlayerOverall({
-      attributes: player.attributes,
-      overallCurrent: player.overallCurrent,
-      position: player.position,
+    contract,
+    overall: ratings.overallCurrent,
+    overallBase: ratings.overallBase ?? player.overallBase,
+    overallCurrent: ratings.overallCurrent,
+    potential: ratings.potential,
+  };
+}
+
+function normalizeSquadContract(player: SquadPlayerRecord, overall: number, potential: number) {
+  const valueMinor = normalizePlayerValueMinor({
+    age: player.age,
+    currentValueMinor: player.contract?.valueMinor,
+    divisionLevel: player.divisionLevel as DivisionLevelCode | null | undefined,
+    overallCurrent: overall,
+    potential,
+  });
+
+  return {
+    ...player.contract!,
+    releaseClauseMinor: normalizePlayerReleaseClauseMinor({
+      currentReleaseClauseMinor: player.contract?.releaseClauseMinor,
+      valueMinor,
     }),
+    valueMinor,
   };
 }
 

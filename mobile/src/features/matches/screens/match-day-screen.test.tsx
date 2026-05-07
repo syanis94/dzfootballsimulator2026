@@ -96,11 +96,12 @@ describe('MatchDayScreen', () => {
     expect(screen.getByTestId('question-step-2')).toBeTruthy();
     expect(screen.getByTestId('question-step-3')).toBeTruthy();
     expect(await screen.findAllByPlaceholderText('Réponse du manager...')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Publier la conférence' })).toBeNull();
 
     fireEvent.changeText(screen.getByLabelText('Réponse question 1'), 'On va imposer notre rythme.');
-    fireEvent.press(screen.getByRole('button', { name: 'Question 2' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Suivant' }));
     fireEvent.changeText(screen.getByLabelText('Réponse question 2'), 'Ils sont dangereux en transition.');
-    fireEvent.press(screen.getByRole('button', { name: 'Question 3' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Suivant' }));
     fireEvent.changeText(screen.getByLabelText('Réponse question 3'), 'Nos cadres doivent guider le groupe.');
     fireEvent.press(screen.getByRole('button', { name: 'Publier la conférence' }));
 
@@ -147,6 +148,12 @@ describe('MatchDayScreen', () => {
   });
 
   it('keeps the match interview answer input bounded inside its card', async () => {
+    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
+      fontScale: 1,
+      height: 844,
+      scale: 1,
+      width: 390,
+    });
     jest.mocked(getMatchPressConference).mockResolvedValue({
       conference: buildConference(false, { stage: 'POST_MATCH' }),
     });
@@ -161,6 +168,69 @@ describe('MatchDayScreen', () => {
     expect(answerInputStyle.flex).toBeUndefined();
     expect(answerInputStyle.minHeight).toBeLessThanOrEqual(70);
     expect(answerInputStyle.maxHeight).toBeLessThanOrEqual(78);
+  });
+
+  it('keeps the post-match answer input visible beside the question in landscape', async () => {
+    jest.mocked(getMatchPressConference).mockResolvedValue({
+      conference: buildConference(false, { stage: 'POST_MATCH' }),
+    });
+
+    render(<MatchDayScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Après-match')).toBeTruthy();
+    const questionCardStyle = StyleSheet.flatten(screen.getByTestId('active-question-card').props.style);
+    const promptBlockStyle = StyleSheet.flatten(screen.getByTestId('active-question-prompt').props.style);
+    const answerInputStyle = StyleSheet.flatten(screen.getByLabelText('Réponse question 1').props.style);
+
+    expect(questionCardStyle.flexDirection).toBe('row');
+    expect(promptBlockStyle.flexBasis).toBe('42%');
+    expect(answerInputStyle.flex).toBe(1);
+    expect(answerInputStyle.minHeight).toBeGreaterThanOrEqual(72);
+  });
+
+  it('keeps the landscape conference actions above the tab menu', async () => {
+    jest.mocked(getMatchPressConference).mockResolvedValue({
+      conference: buildConference(false, { stage: 'POST_MATCH' }),
+    });
+
+    render(<MatchDayScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Après-match')).toBeTruthy();
+    const contentStyle = StyleSheet.flatten(screen.getByTestId('match-day-content').props.style);
+    const panelStyle = StyleSheet.flatten(screen.getByTestId('match-conference-panel').props.style);
+
+    expect(contentStyle.paddingBottom).toBeGreaterThanOrEqual(32);
+    expect(contentStyle.paddingBottom).toBeLessThanOrEqual(42);
+    expect(panelStyle.flex).toBe(1);
+  });
+
+  it('lets the manager ignore questions and publishes from the final question only', async () => {
+    jest.mocked(getMatchPressConference).mockResolvedValue({
+      conference: buildConference(false, { stage: 'POST_MATCH' }),
+    });
+
+    render(<MatchDayScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Après-match')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Publier la conférence' })).toBeNull();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ignorer la question' }));
+    expect(await screen.findByText('Question 2/3')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Ignorer la question' }));
+    expect(await screen.findByText('Question 3/3')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Publier la conférence' }));
+
+    await waitFor(() => {
+      expect(submitMatchPressConference).toHaveBeenCalledWith({
+        answers: [
+          { answer: 'Question ignorée.', questionId: 'q1' },
+          { answer: 'Question ignorée.', questionId: 'q2' },
+          { answer: 'Question ignorée.', questionId: 'q3' },
+        ],
+        fixtureId: 'fixture-1',
+        stage: 'POST_MATCH',
+      });
+    });
   });
 });
 

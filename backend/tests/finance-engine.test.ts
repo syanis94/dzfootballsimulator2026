@@ -19,9 +19,14 @@ describe('finance engine', () => {
     });
 
     assert.equal(offers.length, 3);
-    assert.equal(offers[0].id, 'LOCAL_COMMUNITY');
+    assert.equal(offers[0].id, 'MOBILIZ');
+    assert.equal(offers[1].id, 'SONATRAK');
+    assert.equal(offers[2].id, 'CIVITAF');
     assert.ok(offers[0].seasonIncomeMinor < offers[2].seasonIncomeMinor);
-    assert.ok(offers[2].signingBonusMinor <= 45_000);
+    assert.equal(offers[2].contractType, 'WIN_BONUS');
+    assert.equal(offers[2].guaranteedIncomeMinor, 0);
+    assert.equal(offers[2].winBonusMinor, 100_000);
+    assert.ok(offers[2].signingBonusMinor <= 15_000);
   });
 
   it('keeps ticket and match bonus settings inside division bounds', () => {
@@ -117,6 +122,54 @@ describe('finance engine', () => {
         clubId: 'home',
         label: 'Prime de victoire',
         type: 'MATCH_BONUS',
+      },
+    ]);
+  });
+
+  it('adds the Civitaf sponsor performance bonus only for victories', () => {
+    const transactions = calculateMatchFinanceTransactions({
+      awayClubId: 'away',
+      competition: 'CHAMPIONSHIP',
+      homeClubId: 'home',
+      score: { away: 0, home: 1 },
+      settingsByClub: {
+        away: {
+          algeriaCupTicketPriceMinor: 250,
+          avgAttendanceRate: 0.4,
+          capacity: 1_500,
+          championshipTicketPriceMinor: 150,
+          concessionRate: 0.08,
+          drawBonusMinor: 4_000,
+          sponsorPerformanceWinBonusMinor: 100_000,
+          wilayaCupTicketPriceMinor: 200,
+          winBonusMinor: 12_000,
+        },
+        home: {
+          algeriaCupTicketPriceMinor: 250,
+          avgAttendanceRate: 0.4,
+          capacity: 1_500,
+          championshipTicketPriceMinor: 150,
+          concessionRate: 0.08,
+          drawBonusMinor: 4_000,
+          sponsorPerformanceWinBonusMinor: 100_000,
+          wilayaCupTicketPriceMinor: 200,
+          winBonusMinor: 12_000,
+        },
+      },
+    });
+
+    assert.deepEqual(transactions.slice(1), [
+      {
+        amountMinor: -12_000,
+        clubId: 'home',
+        label: 'Prime de victoire',
+        type: 'MATCH_BONUS',
+      },
+      {
+        amountMinor: 100_000,
+        clubId: 'home',
+        label: 'Bonus victoire Civitaf',
+        type: 'SPONSOR',
       },
     ]);
   });

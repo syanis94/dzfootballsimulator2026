@@ -77,12 +77,12 @@ const officeModules: OfficeModule[] = [
   },
   {
     accent: '#FF9F6E',
-    description: 'Prolongations, primes, salaires et clauses.',
+    description: 'Offres reçues, offres envoyées, contrats courts et historique.',
     icon: Handshake,
     id: 'contracts',
-    meta: 'Contrats',
+    meta: 'Dossiers',
     route: '/club/manager-office/contracts' as Href,
-    title: 'Négociation contrat',
+    title: 'Négociations',
   },
   {
     accent: '#D7FF73',
@@ -145,7 +145,7 @@ export function ClubManagerOfficeScreen() {
   return (
     <ImageBackground resizeMode="cover" source={stadiumBackground} style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={[]} style={[styles.screen, { paddingBottom: GAME_TAB_BAR_RESERVED_SPACE }]}>
+      <SafeAreaView edges={['top','left','right']} style={[styles.screen, { paddingBottom: GAME_TAB_BAR_RESERVED_SPACE }]}>
         <View style={[styles.content, { gap: scale.s(8), paddingHorizontal: scale.sx(34), paddingTop: scale.sy(8) }]}>
           <Header clubName={club?.name ?? 'Mon club'} scale={scale} />
 

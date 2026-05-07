@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import { type PropsWithChildren } from 'react';
 import * as ReactNative from 'react-native';
 import { StyleSheet } from 'react-native';
@@ -10,6 +11,12 @@ import { StandingsScreen } from './standings-screen';
 
 jest.mock('@/features/competitions/api/competitions-api', () => ({
   getMySeason: jest.fn(),
+}));
+
+jest.mock('expo-router', () => ({
+  router: {
+    push: jest.fn(),
+  },
 }));
 
 jest.mock('@/features/news/api/news-realtime', () => ({
@@ -265,6 +272,32 @@ describe('StandingsScreen', () => {
           substitutions: [],
           summaryEvents: [],
         },
+        {
+          awayClubId: 'friend-club',
+          awayClubName: 'Ami FC',
+          awayManagerName: 'Manager Ami',
+          awayScore: null,
+          awayStarters: [],
+          awayTeamOverall: 63,
+          competitionType: 'FRIENDLY',
+          cupRound: null,
+          cupRoundName: null,
+          homeClubId: 'club-4',
+          homeClubName: 'Alger United',
+          homeManagerName: 'Yanis Manager',
+          homeScore: null,
+          homeStarters: [],
+          homeTeamOverall: 71,
+          id: 'friendly-fixture-1',
+          isCurrentUserMatch: true,
+          matchday: -1,
+          playedAt: null,
+          scheduledAt: '2026-05-10T20:30:00.000Z',
+          stats: null,
+          status: 'SCHEDULED',
+          substitutions: [],
+          summaryEvents: [],
+        },
       ],
       season: {
         code: 'season-2026',
@@ -321,6 +354,14 @@ describe('StandingsScreen', () => {
     );
   });
 
+  it('opens the club profile when pressing a standings row', async () => {
+    render(<StandingsScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir fiche club JS Kabylie' }));
+
+    expect(router.push).toHaveBeenCalledWith('/club/profile/club-2');
+  });
+
   it('shows the match calendar tab and opens a complete match sheet', async () => {
     render(<StandingsScreen />, { wrapper: TestProviders });
 
@@ -371,6 +412,10 @@ describe('StandingsScreen', () => {
     expect(screen.getByText('Homme du match')).toBeTruthy();
     expect(screen.getByText('Événements clés')).toBeTruthy();
     expect(screen.getByText("Alger United prend l'avantage.")).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir fiche club JS Kabylie depuis la fiche match' }));
+
+    expect(router.push).toHaveBeenCalledWith('/club/profile/club-2');
   });
 
   it('centers the upcoming match sheet and shows kickoff date instead of scheduled status', async () => {
@@ -401,7 +446,7 @@ describe('StandingsScreen', () => {
     );
     expect(modalStyle.width).toBeLessThanOrEqual(720);
     expect(modalStyle.width).toBeGreaterThan(680);
-    expect(kickoffPillText.props.children).toEqual(expect.stringMatching(/26 mai.*[0-9]{2}:[0-9]{2}/));
+    expect(kickoffPillText.props.children).toEqual(expect.stringMatching(/26 mai.*20h/));
     expect(kickoffPillText.props.children).not.toBe('Programmé');
   });
 
@@ -451,6 +496,27 @@ describe('StandingsScreen', () => {
 
     fireEvent.press(screen.getByRole('button', { name: 'Cartons rouges' }));
     expect(screen.getByText('CR')).toBeTruthy();
+  });
+
+  it('shows accepted friendly matches in their own calendar tab', async () => {
+    render(<StandingsScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Amicaux' }));
+
+    expect(screen.queryByTestId('cup-tabs')).toBeNull();
+    expect(screen.getByTestId('matches-calendar-scroll')).toBeTruthy();
+    expect(screen.getByTestId('current-team-fixture-friendly-fixture-1')).toBeTruthy();
+    expect(screen.getAllByText(/Match amical/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Alger United')).toBeTruthy();
+    expect(screen.getByText('Ami FC')).toBeTruthy();
+    expect(screen.getByText(/10 mai.*21h30/)).toBeTruthy();
+
+    const friendlyCardStyle = StyleSheet.flatten(screen.getByTestId('current-team-fixture-friendly-fixture-1').props.style);
+    expect(friendlyCardStyle).toEqual(
+      expect.objectContaining({
+        backgroundColor: expect.stringContaining('34,197,94'),
+      }),
+    );
   });
 
   it('shows the local cup for lower divisions instead of Coupe Algerie', async () => {

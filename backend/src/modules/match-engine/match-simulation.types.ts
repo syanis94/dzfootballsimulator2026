@@ -3,7 +3,7 @@ import type { MatchEngineEvent, MatchEngineResult, MatchEngineTeam } from './mat
 export type SimulatableFixture = {
   away: MatchEngineTeam;
   awayClubId: string;
-  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
+  competitionType: 'ALGERIA_CUP' | 'CHAMPIONSHIP' | 'FRIENDLY' | 'REGIONAL_CUP' | 'SECTOR_CUP' | 'WILAYA_CUP';
   cupRound: number | null;
   cupRoundName: string | null;
   cupTieNumber: number | null;

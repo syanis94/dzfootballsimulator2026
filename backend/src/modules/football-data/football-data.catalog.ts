@@ -1,3 +1,5 @@
+import { getClubSetupAssetsCatalog } from '../clubs/club-assets.js';
+
 type CatalogDivisionRecord = {
   code: string;
   name: string;
@@ -20,6 +22,7 @@ export type WilayaCatalogResponse = ReturnType<typeof toWilayaCatalogResponse>;
 
 export function toWilayaCatalogResponse(wilayas: CatalogWilayaRecord[]) {
   return {
+    ...getClubSetupAssetsCatalog(),
     wilayas: wilayas.map((wilaya) => {
       const division = wilaya.divisions[0] ?? null;
 

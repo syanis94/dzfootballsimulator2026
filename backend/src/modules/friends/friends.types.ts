@@ -57,11 +57,16 @@ export type Challenge = {
   id: string;
   challengerClubId: string;
   challengerClubName: string;
+  challengerUserId: string | null;
   challengedClubId: string;
   challengedClubName: string;
+  challengedUserId: string | null;
   status: FriendlyChallengeStatus;
   expiresAt: string;
+  fixtureId: string | null;
+  scheduledAt: string | null;
   createdAt: string;
+  venue: string;
 };
 
 export type SearchResult = {

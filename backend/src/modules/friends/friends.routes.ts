@@ -7,6 +7,7 @@ import {
   blockUser,
   getFriendCounts,
   getMessages,
+  getUnreadCountsPerFriend,
   listChallenges,
   listFriends,
   listPendingRequests,
@@ -27,6 +28,7 @@ friendsRoutes.use(authenticate);
 
 friendsRoutes.get('/', asyncHandler(listFriends));
 friendsRoutes.get('/counts', asyncHandler(getFriendCounts));
+friendsRoutes.get('/unread-per-friend', asyncHandler(getUnreadCountsPerFriend));
 friendsRoutes.get('/requests', asyncHandler(listPendingRequests));
 friendsRoutes.get('/sent', asyncHandler(listSentRequests));
 friendsRoutes.post('/request', asyncHandler(sendFriendRequest));

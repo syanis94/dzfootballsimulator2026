@@ -2,10 +2,12 @@ import { AppError } from '../../http/app-error.js';
 import {
   calculateFinanceOverview,
   calculateTicketIncome,
+  buildFinanceGuidance,
   clampMatchBonuses,
   clampTicketSettings,
   defaultMatchBonuses,
   defaultTicketSettings,
+  getSponsorPerformanceWinBonusMinor,
   listSponsorOffers,
   type MatchFinanceClubSettings,
   type TicketSettings,
@@ -41,7 +43,15 @@ export class FinanceService {
       throw new AppError('Ce sponsor n’est pas disponible pour ce club.', 400, 'SPONSOR_NOT_AVAILABLE');
     }
 
-    const currentContractActive = Boolean(club.sponsorExpiresAt && club.sponsorExpiresAt.getTime() > now.getTime());
+    const activeSponsorIds = new Set(listSponsorOffers({
+      divisionLevel: club.divisionLevel,
+      reputation: Number.MAX_SAFE_INTEGER,
+    }).map((candidate) => candidate.id));
+    const currentContractActive = Boolean(
+      activeSponsorIds.has(club.sponsorTier) &&
+      club.sponsorExpiresAt &&
+      club.sponsorExpiresAt.getTime() > now.getTime(),
+    );
     if (currentContractActive && club.sponsorTier !== offer.id) {
       throw new AppError('Un contrat sponsor est déjà actif pour cette saison.', 400, 'SPONSOR_CONTRACT_ACTIVE');
     }
@@ -52,7 +62,7 @@ export class FinanceService {
 
     await this.repository.updateSponsor(club.id, {
       sponsorExpiresAt: addDays(now, 365),
-      sponsorMonthlyIncomeMinor: offer.seasonIncomeMinor,
+      sponsorMonthlyIncomeMinor: offer.guaranteedIncomeMinor,
       sponsorTier: offer.id,
     });
     if (offer.signingBonusMinor > 0) {
@@ -137,35 +147,53 @@ export function buildFinanceOffice(
     sponsorOffers.find((offer) => offer.id === club.sponsorTier) ??
     sponsorOffers.find((offer) => offer.seasonIncomeMinor === club.sponsorMonthlyIncomeMinor) ??
     null;
+  const contractLocked = Boolean(currentSponsor && club.sponsorExpiresAt && club.sponsorExpiresAt.getTime() > Date.now());
   const matchSettings: MatchFinanceClubSettings = {
     ...ticketSettings,
     ...matchBonuses,
     avgAttendanceRate: club.stadiumAvgAttendanceRate,
     capacity: club.stadiumCapacity,
     concessionRate: club.stadiumConcessionRate,
+    sponsorPerformanceWinBonusMinor: getSponsorPerformanceWinBonusMinor({
+      divisionLevel: club.divisionLevel,
+      sponsorTier: club.sponsorTier,
+    }),
+    sponsorTier: club.sponsorTier,
   };
   const projectedStadiumIncomeMinor =
     calculateTicketIncome(matchSettings, 'CHAMPIONSHIP') * 2;
+  const projectedSponsorIncomeMinor = currentSponsor?.contractType === 'WIN_BONUS'
+    ? currentSponsor.seasonIncomeMinor
+    : club.sponsorMonthlyIncomeMinor;
+  const accounting = calculateFinanceOverview({
+    budgetMinor: club.budgetMinor,
+    ledger: recentTransactions,
+    maintenanceMinor: club.stadiumMaintenanceCostMinor,
+    projectedBaseRevenueMinor: club.monthlyRevenueBase,
+    projectedSponsorIncomeMinor,
+    projectedStadiumIncomeMinor,
+    seasonSalaryDueMinor: club.monthlySalaryBill,
+  });
 
   return {
     activeCupTicket: buildActiveCupTicket(club.divisionLevel, ticketSettings),
-    accounting: calculateFinanceOverview({
-      budgetMinor: club.budgetMinor,
-      ledger: recentTransactions,
-      maintenanceMinor: club.stadiumMaintenanceCostMinor,
-      projectedBaseRevenueMinor: club.monthlyRevenueBase,
-      projectedSponsorIncomeMinor: club.sponsorMonthlyIncomeMinor,
-      projectedStadiumIncomeMinor,
-      seasonSalaryDueMinor: club.monthlySalaryBill,
-    }),
+    accounting,
     club: {
       id: club.id,
       name: club.name,
     },
+    guidance: buildFinanceGuidance({
+      accounting,
+      divisionLevel: club.divisionLevel,
+      matchBonuses,
+      ticketSettings,
+    }),
     matchBonuses,
     recentTransactions,
     sponsors: {
       availableOffers: sponsorOffers,
+      contractExpiresAt: currentSponsor ? club.sponsorExpiresAt : null,
+      contractLocked,
       current: currentSponsor,
     },
     ticketSettings,
@@ -191,8 +219,8 @@ function resolveMatchBonuses(club: FinanceClubRecord) {
   });
 
   return {
-    drawBonusMinor: club.matchDrawBonusMinor || defaults.drawBonusMinor,
-    winBonusMinor: club.matchWinBonusMinor || defaults.winBonusMinor,
+    drawBonusMinor: club.matchDrawBonusMinor ?? defaults.drawBonusMinor,
+    winBonusMinor: club.matchWinBonusMinor ?? defaults.winBonusMinor,
   };
 }
 

@@ -108,4 +108,28 @@ describe('resolveManagerNextFixture', () => {
 
     assert.equal(nextFixture?.matchday, 1);
   });
+
+  it('uses an earlier accepted friendly as the next fixture', () => {
+    const nextFixture = resolveManagerNextFixture(
+      [
+        {
+          competitionType: 'CHAMPIONSHIP',
+          id: 'championship-1',
+          matchday: 1,
+          scheduledAt: new Date('2026-05-12T19:00:00.000Z'),
+          status: 'SCHEDULED',
+        },
+        {
+          competitionType: 'FRIENDLY',
+          id: 'friendly-1',
+          matchday: -1,
+          scheduledAt: new Date('2026-05-06T20:30:00.000Z'),
+          status: 'SCHEDULED',
+        },
+      ],
+      1,
+    );
+
+    assert.equal(nextFixture?.id, 'friendly-1');
+  });
 });

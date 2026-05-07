@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { calculateTeamOverall } from '../src/modules/squad/team-overall.js';
 import { generateInitialSquad } from '../src/modules/squad/squad-generator.js';
 
 describe('generateInitialSquad', () => {
@@ -43,5 +44,23 @@ describe('generateInitialSquad', () => {
         assert.ok(value >= 20 && value <= 90);
       }
     }
+  });
+
+  it('keeps Wilaya starting squads modest with rare upside', () => {
+    const squad = generateInitialSquad({
+      clubId: 'club-human-wilaya',
+      clubKind: 'HUMAN',
+      clubName: 'JS Bejaia',
+    });
+    const teamOverall = calculateTeamOverall(
+      squad.map((player, index) => ({
+        ...player,
+        id: `player-${index}`,
+      })),
+    );
+
+    assert.ok(teamOverall >= 48);
+    assert.ok(teamOverall <= 58);
+    assert.ok(Math.max(...squad.map((player) => player.potential)) <= 80);
   });
 });

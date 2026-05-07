@@ -2,6 +2,12 @@ import type { Player, Prisma, PrismaClient } from '@prisma/client';
 
 import { mapPlayerAttributes } from './player-attributes.js';
 import { calculatePlayerOverall, resolveVisiblePlayerOverall } from './player-overall.js';
+import { normalizePlayerRatings } from './player-rating-balance.js';
+import {
+  calculatePlayerValueMinor,
+  normalizePlayerReleaseClauseMinor,
+  normalizePlayerValueMinor,
+} from './player-valuation.js';
 import { bootstrapClubFinance } from '../gameplay/finance-bootstrap-service.js';
 import { calculateMonthlySalary } from '../gameplay/salary-service.js';
 import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
@@ -218,6 +224,105 @@ export function createSquadRepository(prisma: PrismaClient): SquadRepository {
 
       return mapPlayer(updated);
     },
+    async updatePlayerTransferListing(player, input) {
+      const updated = await prisma.player.update({
+        data: {
+          askingPriceMinor: input.askingPriceMinor,
+          isTransferListed: true,
+          transferListedAt: input.listedAt,
+        },
+        include: playerInclude,
+        where: {
+          id: player.id,
+        },
+      });
+
+      return mapPlayer(updated);
+    },
+    async releasePlayerFromClub(player) {
+      await prisma.$transaction(async (tx) => {
+        await tx.tacticSlot.updateMany({
+          data: {
+            playerId: null,
+          },
+          where: {
+            playerId: player.id,
+          },
+        });
+        await tx.tacticPlayerInstruction.deleteMany({
+          where: {
+            playerId: player.id,
+          },
+        });
+        await tx.clubPlayerRoles.updateMany({
+          data: {
+            captainId: null,
+          },
+          where: {
+            captainId: player.id,
+          },
+        });
+        await tx.clubPlayerRoles.updateMany({
+          data: {
+            leftCornerTakerId: null,
+          },
+          where: {
+            leftCornerTakerId: player.id,
+          },
+        });
+        await tx.clubPlayerRoles.updateMany({
+          data: {
+            longFreeKickTakerId: null,
+          },
+          where: {
+            longFreeKickTakerId: player.id,
+          },
+        });
+        await tx.clubPlayerRoles.updateMany({
+          data: {
+            penaltyTakerId: null,
+          },
+          where: {
+            penaltyTakerId: player.id,
+          },
+        });
+        await tx.clubPlayerRoles.updateMany({
+          data: {
+            rightCornerTakerId: null,
+          },
+          where: {
+            rightCornerTakerId: player.id,
+          },
+        });
+        await tx.clubPlayerRoles.updateMany({
+          data: {
+            shortFreeKickTakerId: null,
+          },
+          where: {
+            shortFreeKickTakerId: player.id,
+          },
+        });
+        await tx.playerContract.deleteMany({
+          where: {
+            playerId: player.id,
+          },
+        });
+        await tx.player.update({
+          data: {
+            askingPriceMinor: null,
+            clubId: null,
+            isTransferListed: false,
+            jerseyNumber: null,
+            transferListedAt: null,
+          },
+          where: {
+            id: player.id,
+          },
+        });
+      });
+
+      return { playerId: player.id };
+    },
     async findRolesByClubId(clubId) {
       const roles = await prisma.clubPlayerRoles.findUnique({
         where: {
@@ -255,6 +360,7 @@ async function ensureSquadForClub(
   });
 
   if (existingPlayerCount > 0) {
+    await normalizeExistingContractsForClub(tx, club);
     await ensureJerseyNumbersForClub(tx, club.clubId);
     if (club.clubKind === 'BOT') {
       await ensureBotTacticForClub(tx, club.clubId);
@@ -278,19 +384,26 @@ async function ensureSquadForClub(
 
   let monthlySalaryBill = 0;
   for (const player of squad) {
-    const contract = buildContractForAssignedPlayer(player, club.divisionLevel);
-    const overall = Math.min(
-      player.potential,
-      calculatePlayerOverall(player.position, player.attributes),
-    );
+    const rawOverall = calculatePlayerOverall(player.position, player.attributes);
+    const ratings = normalizePlayerRatings({
+      divisionLevel: club.divisionLevel,
+      overallBase: rawOverall,
+      overallCurrent: rawOverall,
+      potential: player.potential,
+    });
+    const contract = buildContractForAssignedPlayer({
+      ...player,
+      potential: ratings.potential,
+    }, club.divisionLevel);
     await tx.player.update({
       data: {
         agePeakBand: getAgePeakBand(player.age),
         clubId: club.clubId,
         form: 50,
         jerseyNumber: player.jerseyNumber,
-        overallBase: overall,
-        overallCurrent: overall,
+        overallBase: ratings.overallBase ?? ratings.overallCurrent,
+        overallCurrent: ratings.overallCurrent,
+        potential: ratings.potential,
         contract: {
           upsert: {
             create: contract,
@@ -598,14 +711,26 @@ function mapFreePlayer(player: Player): AssignablePoolPlayer {
 }
 
 function buildContractForAssignedPlayer(player: AssignedSquadPlayer, divisionLevel: DivisionLevelCode) {
-  const overall = calculatePlayerOverall(player.position, player.attributes);
-  const valueMinor = Math.round((overall * 1_250_000 + (36 - player.age) * 350_000) / 10) * 10;
+  const rawOverall = calculatePlayerOverall(player.position, player.attributes);
+  const ratings = normalizePlayerRatings({
+    divisionLevel,
+    overallBase: rawOverall,
+    overallCurrent: rawOverall,
+    potential: player.potential,
+  });
+  const visibleOverall = ratings.overallCurrent;
+  const valueMinor = calculatePlayerValueMinor({
+    age: player.age,
+    divisionLevel,
+    overallCurrent: visibleOverall,
+    potential: ratings.potential,
+  });
   const salaryMinor = calculateMonthlySalary({
     age: player.age,
     divisionLevel,
     form: 50,
-    overallCurrent: Math.min(player.potential, overall),
-    potential: player.potential,
+    overallCurrent: visibleOverall,
+    potential: ratings.potential,
   });
 
   return {
@@ -614,6 +739,91 @@ function buildContractForAssignedPlayer(player: AssignedSquadPlayer, divisionLev
     salaryMinor,
     valueMinor,
   };
+}
+
+async function normalizeExistingContractsForClub(
+  tx: TransactionClient,
+  club: { clubId: string; divisionLevel: DivisionLevelCode },
+) {
+  const players = await tx.player.findMany({
+    include: {
+      contract: true,
+    },
+    where: {
+      clubId: club.clubId,
+    },
+  });
+
+  for (const player of players) {
+    const rawOverall = player.overallCurrent || calculatePlayerOverall(player.position, mapPlayerAttributes(player));
+    const ratings = normalizePlayerRatings({
+      divisionLevel: club.divisionLevel,
+      overallBase: player.overallBase,
+      overallCurrent: rawOverall,
+      potential: player.potential,
+    });
+    const valueMinor = normalizePlayerValueMinor({
+      age: player.age,
+      currentValueMinor: player.contract?.valueMinor,
+      divisionLevel: club.divisionLevel,
+      overallCurrent: ratings.overallCurrent,
+      potential: ratings.potential,
+    });
+    const releaseClauseMinor = normalizePlayerReleaseClauseMinor({
+      currentReleaseClauseMinor: player.contract?.releaseClauseMinor,
+      valueMinor,
+    });
+    const salaryMinor = player.contract?.salaryMinor ?? calculateMonthlySalary({
+      age: player.age,
+      divisionLevel: club.divisionLevel,
+      form: player.form,
+      overallCurrent: ratings.overallCurrent,
+      potential: ratings.potential,
+    });
+
+    if (
+      player.overallBase !== (ratings.overallBase ?? player.overallBase) ||
+      player.overallCurrent !== ratings.overallCurrent ||
+      player.potential !== ratings.potential
+    ) {
+      await tx.player.update({
+        data: {
+          overallBase: ratings.overallBase ?? player.overallBase,
+          overallCurrent: ratings.overallCurrent,
+          potential: ratings.potential,
+        },
+        where: {
+          id: player.id,
+        },
+      });
+    }
+
+    if (
+      player.contract &&
+      player.contract.valueMinor === valueMinor &&
+      player.contract.releaseClauseMinor === releaseClauseMinor
+    ) {
+      continue;
+    }
+
+    await tx.playerContract.upsert({
+      create: {
+        expiresAt: new Date(Date.UTC(2030, 5, 30)),
+        playerId: player.id,
+        releaseClauseMinor,
+        salaryMinor,
+        valueMinor,
+      },
+      update: {
+        releaseClauseMinor,
+        salaryMinor,
+        valueMinor,
+      },
+      where: {
+        playerId: player.id,
+      },
+    });
+  }
 }
 
 async function ensureJerseyNumbersForClub(tx: TransactionClient, clubId: string) {
@@ -658,7 +868,11 @@ async function ensureJerseyNumbersForClub(tx: TransactionClient, clubId: string)
 }
 
 const playerInclude = {
-  club: true,
+  club: {
+    include: {
+      division: true,
+    },
+  },
   contract: true,
 } satisfies Prisma.PlayerInclude;
 
@@ -684,9 +898,12 @@ function mapPlayer(player: PlayerWithRelations): SquadPlayerRecord {
         }
       : null,
     displayName: player.displayName,
+    divisionLevel: player.club.division?.level ?? 'WILAYA',
     fatigue: player.fatigue,
     form: player.form,
     id: player.id,
+    askingPriceMinor: player.askingPriceMinor,
+    isTransferListed: player.isTransferListed,
     jerseyNumber: player.jerseyNumber,
     matchesPlayedThisDivisionCycle: player.matchesPlayedThisDivisionCycle,
     matchesSincePromotion: player.matchesSincePromotion,
@@ -703,6 +920,7 @@ function mapPlayer(player: PlayerWithRelations): SquadPlayerRecord {
     preferredFoot: player.preferredFoot,
     ratingTrendTags: player.ratingTrendTags,
     status: player.status as SquadPlayerStatus,
+    transferListedAt: player.transferListedAt,
   };
 }
 

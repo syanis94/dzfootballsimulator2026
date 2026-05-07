@@ -27,6 +27,8 @@ export const sendMessageSchema = z.object({
 
 export const sendChallengeSchema = z.object({
   friendClubId: z.string().min(1),
+  scheduledAt: z.string().datetime().optional(),
+  venue: z.enum(['AWAY', 'HOME', 'NEUTRAL']).default('HOME'),
 });
 
 export const respondChallengeSchema = z.object({

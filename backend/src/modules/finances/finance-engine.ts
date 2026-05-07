@@ -28,12 +28,20 @@ export type FinanceTransactionDraft = {
 };
 
 export type SponsorOffer = {
+  contractType: 'SEASON' | 'WEEKLY' | 'WIN_BONUS';
+  description: string;
+  expectedWins?: number;
+  guaranteedIncomeMinor: number;
   id: string;
   name: string;
+  payoutLabel: string;
   reputationRequired: number;
+  recurringIncomeMinor: number;
+  riskLabel: string;
   seasonIncomeMinor: number;
   signingBonusMinor: number;
   tier: string;
+  winBonusMinor: number;
 };
 
 export type TicketSettings = {
@@ -51,6 +59,40 @@ export type MatchFinanceClubSettings = TicketSettings & MatchBonusSettings & {
   avgAttendanceRate: number;
   capacity: number;
   concessionRate: number;
+  sponsorPerformanceWinBonusMinor?: number;
+  sponsorTier?: string | null;
+};
+
+export type FinanceGuidance = {
+  matchBonusBounds: {
+    draw: FinanceMinorRange;
+    win: FinanceMinorRange;
+  };
+  rewards: {
+    algeriaCupWinnerMinor: number;
+    championMinor: number;
+    promotionMinor: number;
+    runnerUpMinor: number;
+    thirdPlaceMinor: number;
+    wilayaCupWinnerMinor: number;
+  };
+  ticketBounds: {
+    algeriaCup: FinanceMinorRange;
+    championship: FinanceMinorRange;
+    wilayaCup: FinanceMinorRange;
+  };
+  transferPlan: {
+    averageTargetPlayerValueMinor: number;
+    maxSuggestedSignings: number;
+    safeTransferBudgetMinor: number;
+    safetyReserveMinor: number;
+  };
+};
+
+type FinanceMinorRange = {
+  maxMinor: number;
+  minMinor: number;
+  recommendedMinor: number;
 };
 
 export const FINANCE_CONSTANTS = {
@@ -98,9 +140,44 @@ export const FINANCE_CONSTANTS = {
     WILAYA: [320_000, 190_000, 110_000],
   },
   sponsorProfiles: [
-    { id: 'LOCAL_COMMUNITY', incomeMultiplier: 0.85, name: 'Partenaire local', reputationRequired: 0, signingMultiplier: 0.16, tier: 'LOCAL' },
-    { id: 'STABLE_REGIONAL', incomeMultiplier: 1, name: 'Sponsor stable', reputationRequired: 10, signingMultiplier: 0.12, tier: 'STABLE' },
-    { id: 'PROMOTION_CHASER', incomeMultiplier: 1.18, name: 'Sponsor ambitieux', reputationRequired: 18, signingMultiplier: 0.10, tier: 'AMBITIOUS' },
+    {
+      contractType: 'SEASON',
+      description: 'Contrat simple et sécurisé pour tenir les salaires sans rendre le club riche trop vite.',
+      guaranteedMultiplier: 14,
+      id: 'MOBILIZ',
+      name: 'Mobiliz',
+      payoutLabel: 'Contrat saison',
+      reputationRequired: 0,
+      riskLabel: 'Stable',
+      signingMultiplier: 0.04,
+      tier: 'SEASON',
+    },
+    {
+      contractType: 'WEEKLY',
+      description: 'Versement régulier, meilleur équilibre pour payer les charges et garder une réserve.',
+      guaranteedMultiplier: 16,
+      id: 'SONATRAK',
+      name: 'Sonatrak',
+      payoutLabel: 'Versement régulier',
+      periodsPerSeason: 26,
+      reputationRequired: 10,
+      riskLabel: 'Régulier',
+      signingMultiplier: 0.03,
+      tier: 'STABLE',
+    },
+    {
+      contractType: 'WIN_BONUS',
+      description: 'Aucune grosse garantie : le club est récompensé quand il gagne.',
+      expectedWins: 6,
+      id: 'CIVITAF',
+      name: 'Civitaf',
+      payoutLabel: 'Prime par victoire',
+      reputationRequired: 18,
+      riskLabel: 'Performance',
+      signingMultiplier: 0.015,
+      tier: 'PERFORMANCE',
+      winBonusMultiplier: 2.85,
+    },
   ],
   ticketBounds: {
     DIVISION_1: { algeriaCupMax: 1_400, algeriaCupMin: 500, championshipMax: 1_000, championshipMin: 350, wilayaCupMax: 900, wilayaCupMin: 300 },
@@ -118,18 +195,124 @@ export function listSponsorOffers(input: {
   const config = getDivisionFinanceConfig(input.divisionLevel);
 
   return FINANCE_CONSTANTS.sponsorProfiles.map((profile) => {
-    const seasonIncomeMinor = roundToNearest(config.sponsorMonthlyIncomeMinor * profile.incomeMultiplier, 1_000);
+    const guaranteedIncomeMinor = profile.contractType === 'WIN_BONUS'
+      ? 0
+      : roundToNearest(config.sponsorMonthlyIncomeMinor * profile.guaranteedMultiplier, 10_000);
+    const winBonusMinor = profile.contractType === 'WIN_BONUS'
+      ? roundToNearest(config.sponsorMonthlyIncomeMinor * profile.winBonusMultiplier, 10_000)
+      : 0;
+    const expectedWins = profile.contractType === 'WIN_BONUS' ? profile.expectedWins : undefined;
+    const recurringIncomeMinor = profile.contractType === 'WEEKLY'
+      ? roundToNearest(guaranteedIncomeMinor / profile.periodsPerSeason, 1_000)
+      : 0;
+    const seasonIncomeMinor = profile.contractType === 'WIN_BONUS'
+      ? winBonusMinor * (expectedWins ?? 0)
+      : guaranteedIncomeMinor;
     const signingBonusMinor = roundToNearest(seasonIncomeMinor * profile.signingMultiplier, 1_000);
 
     return {
+      contractType: profile.contractType,
+      description: profile.description,
+      expectedWins,
+      guaranteedIncomeMinor,
       id: profile.id,
       name: profile.name,
+      payoutLabel: profile.payoutLabel,
       reputationRequired: profile.reputationRequired,
+      recurringIncomeMinor,
+      riskLabel: profile.riskLabel,
       seasonIncomeMinor,
       signingBonusMinor,
       tier: profile.tier,
+      winBonusMinor,
     };
   }).filter((offer) => input.reputation >= offer.reputationRequired);
+}
+
+export function buildFinanceGuidance(input: {
+  accounting: {
+    budgetMinor: number;
+    maintenanceMinor: number;
+    projectedNetAfterSeasonSalaryMinor: number;
+    seasonSalaryDueMinor: number;
+  };
+  divisionLevel: DivisionLevelCode;
+  matchBonuses: MatchBonusSettings;
+  ticketSettings: TicketSettings;
+}): FinanceGuidance {
+  const ticketBounds = getTicketBounds(input.divisionLevel);
+  const tier = resolveSalaryDivisionTier(input.divisionLevel);
+  const bonusBounds = FINANCE_CONSTANTS.matchBonusBounds[tier];
+  const safetyReserveMinor = calculateSafetyReserve(input.accounting);
+  const safeTransferBudgetMinor = calculateSafeTransferBudget({
+    budgetMinor: input.accounting.budgetMinor,
+    safetyReserveMinor,
+  });
+  const maxSuggestedSignings = 5;
+
+  return {
+    matchBonusBounds: {
+      draw: {
+        maxMinor: bonusBounds.drawMax,
+        minMinor: 0,
+        recommendedMinor: clampRound(input.matchBonuses.drawBonusMinor, 0, bonusBounds.drawMax),
+      },
+      win: {
+        maxMinor: bonusBounds.winMax,
+        minMinor: 0,
+        recommendedMinor: clampRound(input.matchBonuses.winBonusMinor, 0, bonusBounds.winMax),
+      },
+    },
+    rewards: {
+      algeriaCupWinnerMinor: FINANCE_CONSTANTS.cupRewards.ALGERIA_CUP.WINNER,
+      championMinor: FINANCE_CONSTANTS.rankRewards[tier][0] ?? 0,
+      promotionMinor: FINANCE_CONSTANTS.promotionRewards[tier],
+      runnerUpMinor: FINANCE_CONSTANTS.rankRewards[tier][1] ?? 0,
+      thirdPlaceMinor: FINANCE_CONSTANTS.rankRewards[tier][2] ?? 0,
+      wilayaCupWinnerMinor: FINANCE_CONSTANTS.cupRewards.WILAYA_CUP.WINNER,
+    },
+    ticketBounds: {
+      algeriaCup: {
+        maxMinor: ticketBounds.algeriaCupMax,
+        minMinor: ticketBounds.algeriaCupMin,
+        recommendedMinor: clampRound(input.ticketSettings.algeriaCupTicketPriceMinor, ticketBounds.algeriaCupMin, ticketBounds.algeriaCupMax),
+      },
+      championship: {
+        maxMinor: ticketBounds.championshipMax,
+        minMinor: ticketBounds.championshipMin,
+        recommendedMinor: clampRound(input.ticketSettings.championshipTicketPriceMinor, ticketBounds.championshipMin, ticketBounds.championshipMax),
+      },
+      wilayaCup: {
+        maxMinor: ticketBounds.wilayaCupMax,
+        minMinor: ticketBounds.wilayaCupMin,
+        recommendedMinor: clampRound(input.ticketSettings.wilayaCupTicketPriceMinor, ticketBounds.wilayaCupMin, ticketBounds.wilayaCupMax),
+      },
+    },
+    transferPlan: {
+      averageTargetPlayerValueMinor: maxSuggestedSignings > 0
+        ? roundToNearest(safeTransferBudgetMinor / maxSuggestedSignings, 10_000)
+        : 0,
+      maxSuggestedSignings,
+      safeTransferBudgetMinor,
+      safetyReserveMinor,
+    },
+  };
+}
+
+export function getSponsorPerformanceWinBonusMinor(input: {
+  divisionLevel: DivisionLevelCode;
+  sponsorTier: string | null | undefined;
+}) {
+  if (!input.sponsorTier) {
+    return 0;
+  }
+
+  const offer = listSponsorOffers({
+    divisionLevel: input.divisionLevel,
+    reputation: Number.MAX_SAFE_INTEGER,
+  }).find((candidate) => candidate.id === input.sponsorTier);
+
+  return offer?.contractType === 'WIN_BONUS' ? offer.winBonusMinor : 0;
 }
 
 export function clampTicketSettings(input: TicketSettings & { divisionLevel: DivisionLevelCode }): TicketSettings {
@@ -208,6 +391,7 @@ export function calculateMatchFinanceTransactions(input: {
   }
 
   transactions.push(...buildMatchBonusTransactions(input));
+  transactions.push(...buildSponsorPerformanceTransactions(input));
   return transactions.filter((transaction) => transaction.amountMinor !== 0);
 }
 
@@ -371,6 +555,35 @@ function buildBonusTransaction(clubId: string, amountMinor: number, label: strin
   };
 }
 
+function buildSponsorPerformanceTransactions(input: {
+  awayClubId: string;
+  homeClubId: string;
+  score: { away: number; home: number };
+  settingsByClub: Record<string, MatchFinanceClubSettings>;
+}) {
+  const winningClubId = input.score.home > input.score.away
+    ? input.homeClubId
+    : input.score.away > input.score.home
+      ? input.awayClubId
+      : null;
+
+  if (!winningClubId) {
+    return [];
+  }
+
+  const amountMinor = input.settingsByClub[winningClubId]?.sponsorPerformanceWinBonusMinor ?? 0;
+  if (amountMinor <= 0) {
+    return [];
+  }
+
+  return [{
+    amountMinor,
+    clubId: winningClubId,
+    label: 'Bonus victoire Civitaf',
+    type: 'SPONSOR' as const,
+  }];
+}
+
 function getTicketPrice(settings: TicketSettings, competition: CompetitionFinanceType) {
   if (competition === 'ALGERIA_CUP') {
     return settings.algeriaCupTicketPriceMinor;
@@ -401,6 +614,28 @@ function getCupResultLabel(result: CupRewardResult) {
 
 function getTicketBounds(level: DivisionLevelCode) {
   return FINANCE_CONSTANTS.ticketBounds[resolveSalaryDivisionTier(level)];
+}
+
+function calculateSafetyReserve(input: {
+  maintenanceMinor: number;
+  projectedNetAfterSeasonSalaryMinor: number;
+  seasonSalaryDueMinor: number;
+}) {
+  const salaryReserveMinor = Math.round(input.seasonSalaryDueMinor * 0.55);
+  const maintenanceReserveMinor = input.maintenanceMinor * 2;
+  const projectedGapMinor = Math.max(0, -input.projectedNetAfterSeasonSalaryMinor);
+
+  return salaryReserveMinor + maintenanceReserveMinor + projectedGapMinor;
+}
+
+function calculateSafeTransferBudget(input: {
+  budgetMinor: number;
+  safetyReserveMinor: number;
+}) {
+  const spendableMinor = Math.max(0, input.budgetMinor - input.safetyReserveMinor);
+  const budgetCapMinor = Math.round(input.budgetMinor * 0.35);
+
+  return Math.max(0, Math.min(spendableMinor, budgetCapMinor));
 }
 
 function roundToNearest(value: number, nearest: number) {

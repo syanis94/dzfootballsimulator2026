@@ -25,6 +25,7 @@ function createMemoryDeps() {
       userSequence += 1;
       const user = {
         createdAt: new Date('2026-04-28T20:00:00.000Z'),
+        friendCode: `G${userSequence}ABCDEF`,
         id: `guest-${userSequence}`,
         managerName: input.managerName,
         email: null,
@@ -40,6 +41,7 @@ function createMemoryDeps() {
       userSequence += 1;
       const user = {
         createdAt: new Date('2026-04-28T20:00:00.000Z'),
+        friendCode: `R${userSequence}ABCDEF`,
         id: `user-${userSequence}`,
         managerName: input.managerName,
         email: input.email,

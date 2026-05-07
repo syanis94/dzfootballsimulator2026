@@ -58,6 +58,53 @@ enum PlayerStatus {
   RESERVE
 }
 
+enum TransferNegotiationKind {
+  TRANSFER
+  FREE_AGENT
+  CONTRACT_RENEWAL
+}
+
+enum TransferNegotiationStage {
+  CLUB
+  PLAYER
+  COMPLETED
+}
+
+enum TransferNegotiationStatus {
+  WAITING_CLUB
+  CLUB_COUNTERED
+  WAITING_PLAYER
+  PLAYER_COUNTERED
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+enum TransferNegotiationActor {
+  BUYER_MANAGER
+  SELLER_CLUB
+  PLAYER_AGENT
+  SYSTEM
+}
+
+enum TransferNegotiationDecision {
+  OFFER
+  ACCEPT
+  COUNTER
+  REJECT
+  WALK_AWAY
+  CANCEL
+}
+
+enum TransferSquadRole {
+  BACKUP
+  PROSPECT
+  ROTATION
+  IMPORTANT
+  KEY_PLAYER
+}
+
 enum ClubKind {
   HUMAN
   BOT
@@ -106,6 +153,26 @@ enum FixtureCompetition {
   ALGERIA_CUP
   REGIONAL_CUP
   SECTOR_CUP
+  FRIENDLY
+}
+
+enum ClubTrophyType {
+  CHAMPION_WILAYA
+  CHAMPION_SECTOR
+  CHAMPION_REGIONAL
+  CHAMPION_NATIONAL_3
+  CHAMPION_NATIONAL_2
+  CHAMPION_NATIONAL_1
+  CHAMPION_LIGUE_2
+  CHAMPION_LIGUE_1
+  CUP_WILAYA
+  CUP_REGIONAL
+  CUP_CENTRE
+  CUP_EAST
+  CUP_WEST
+  CUP_SOUTH
+  CUP_NORTH
+  CUP_ALGERIA
 }
 
 enum ClubFacilityType {
@@ -309,6 +376,9 @@ model Club {
   facilities    ClubFacility[]
   boostBalances ClubBoostBalance[]
   managerInboxMessages ManagerInboxMessage[]
+  trophies      ClubTrophy[]
+  transferNegotiationsBuying TransferNegotiation[] @relation("TransferNegotiationBuyerClub")
+  transferNegotiationsSelling TransferNegotiation[] @relation("TransferNegotiationSellerClub")
   friendlyChallengesSent     FriendlyChallenge[] @relation("ChallengerClub")
   friendlyChallengesReceived FriendlyChallenge[] @relation("ChallengedClub")
 
@@ -429,6 +499,8 @@ model Season {
   matches   Match[]
   standings Standing[]
   financeTransactions FinanceTransaction[]
+  trophies ClubTrophy[]
+  transferNegotiations TransferNegotiation[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
@@ -548,6 +620,23 @@ model FinanceTransaction {
   @@index([fixtureId])
 }
 
+model ClubTrophy {
+  id        String         @id @default(cuid())
+  clubId    String
+  club      Club           @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  seasonId  String
+  season    Season         @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  type      ClubTrophyType
+  wonAt     DateTime       @default(now())
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([clubId, seasonId, type])
+  @@index([clubId, wonAt])
+  @@index([seasonId])
+  @@index([type])
+}
+
 model Player {
   id            String                    @id @default(cuid())
   clubId        String?
@@ -568,6 +657,9 @@ model Player {
   matchesPlayedThisDivisionCycle Int      @default(0)
   matchesSincePromotion Int?
   ratingTrendTags String[]                @default([])
+  isTransferListed Boolean                @default(false)
+  askingPriceMinor Int?
+  transferListedAt DateTime?
   morale        Int                       @default(70)
   fatigue       Int                       @default(10)
   conditionRecoveredAt DateTime           @default(now())
@@ -591,6 +683,8 @@ model Player {
   tackling      Int                       @default(50)
   technique     Int                       @default(50)
   contract      PlayerContract?
+  transferNegotiationsTarget TransferNegotiation[] @relation("TransferNegotiationTargetPlayer")
+  transferNegotiationsExchange TransferNegotiation[] @relation("TransferNegotiationExchangePlayer")
   tacticSlots   TacticSlot[]
   instructions  TacticPlayerInstruction[]
   createdAt     DateTime                  @default(now())
@@ -682,6 +776,66 @@ model PlayerContract {
   expiresAt          DateTime
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+}
+
+model TransferNegotiation {
+  id                 String                    @id @default(cuid())
+  kind               TransferNegotiationKind
+  stage              TransferNegotiationStage
+  status             TransferNegotiationStatus
+  buyerClubId        String
+  buyerClub          Club                      @relation("TransferNegotiationBuyerClub", fields: [buyerClubId], references: [id], onDelete: Cascade)
+  sellerClubId       String?
+  sellerClub         Club?                     @relation("TransferNegotiationSellerClub", fields: [sellerClubId], references: [id], onDelete: SetNull)
+  playerId           String
+  player             Player                    @relation("TransferNegotiationTargetPlayer", fields: [playerId], references: [id], onDelete: Cascade)
+  exchangePlayerId   String?
+  exchangePlayer     Player?                   @relation("TransferNegotiationExchangePlayer", fields: [exchangePlayerId], references: [id], onDelete: SetNull)
+  seasonId           String?
+  season             Season?                   @relation(fields: [seasonId], references: [id], onDelete: SetNull)
+  transferFeeMinor   Int                       @default(0)
+  cashAddonMinor     Int                       @default(0)
+  years              Int?
+  salaryMinor        Int?
+  signingBonusMinor  Int                       @default(0)
+  releaseClauseMinor Int?
+  role               TransferSquadRole?
+  round              Int                       @default(0)
+  patience           Int                       @default(100)
+  responseDueAt      DateTime?
+  expiresAt          DateTime?
+  acceptedAt         DateTime?
+  metadata           Json?
+  offers             TransferNegotiationOffer[]
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  @@index([buyerClubId, status, updatedAt])
+  @@index([sellerClubId, status, updatedAt])
+  @@index([playerId, status])
+  @@index([responseDueAt])
+}
+
+model TransferNegotiationOffer {
+  id                   String                      @id @default(cuid())
+  negotiationId         String
+  negotiation           TransferNegotiation         @relation(fields: [negotiationId], references: [id], onDelete: Cascade)
+  actor                 TransferNegotiationActor
+  decision              TransferNegotiationDecision
+  message               String
+  transferFeeMinor      Int                         @default(0)
+  cashAddonMinor        Int                         @default(0)
+  exchangePlayerId      String?
+  years                 Int?
+  salaryMinor           Int?
+  signingBonusMinor     Int                         @default(0)
+  releaseClauseMinor    Int?
+  role                  TransferSquadRole?
+  acceptanceScore       Int?
+  createdAt             DateTime                    @default(now())
+
+  @@index([negotiationId, createdAt])
+  @@index([actor, decision])
 }
 
 model Fixture {
@@ -848,9 +1002,13 @@ model FriendlyChallenge {
   challengerClub   Club                    @relation("ChallengerClub", fields: [challengerClubId], references: [id], onDelete: Cascade)
   challengedClub   Club                    @relation("ChallengedClub", fields: [challengedClubId], references: [id], onDelete: Cascade)
   status           FriendlyChallengeStatus @default(PENDING)
+  scheduledAt      DateTime?
+  venue            String                  @default("HOME")
+  fixtureId        String?
   expiresAt        DateTime
   createdAt        DateTime                @default(now())
   updatedAt        DateTime                @updatedAt
 
   @@index([challengedClubId, status])
+  @@index([fixtureId])
 }

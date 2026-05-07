@@ -207,6 +207,7 @@ function toPublicUser(user: AuthUser): PublicAuthUser {
     createdAt: user.createdAt.toISOString(),
     email: user.email,
     emailVerified: user.emailVerified,
+    friendCode: user.friendCode,
     id: user.id,
     managerName: user.managerName,
     type: user.type,

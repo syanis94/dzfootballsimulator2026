@@ -1,3 +1,5 @@
+import type { ClubResolvedAssets } from './club-assets.js';
+
 export type Club = {
   awayKitId: string;
   budgetMinor?: number;
@@ -55,7 +57,11 @@ export type UpdateClubInput = Pick<
 >;
 
 export type PublicClub = Omit<Club, 'createdAt' | 'ownerId' | 'updatedAt'> & {
+  assets: ClubResolvedAssets;
+  awayKitUrl: string | null;
+  crestUrl: string | null;
   foundedAt: string;
+  homeKitUrl: string | null;
 };
 
 export type ClubRepository = {

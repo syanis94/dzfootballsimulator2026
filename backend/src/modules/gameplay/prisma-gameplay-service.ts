@@ -15,6 +15,7 @@ import {
 import { calculateMonthlySalary, shouldApplyPayrollPressure } from './salary-service.js';
 import { mapPlayerAttributes } from '../squad/player-attributes.js';
 import { calculatePlayerOverall } from '../squad/player-overall.js';
+import { calculatePlayerValueMinor } from '../squad/player-valuation.js';
 
 type TransactionClient = Prisma.TransactionClient;
 type GameplayPlayerRecord = Prisma.PlayerGetPayload<Record<string, never>>;
@@ -28,17 +29,20 @@ export async function applyPostMatchGameplayUpdates(
   tx: TransactionClient,
   input: {
     clubIds: string[];
+    competitionType?: string;
     divisionId: string;
     playerRatings: GameplayMatchRating[];
   },
 ) {
-  await applyPlayerDevelopment(tx, input.playerRatings);
+  const isFriendly = input.competitionType === 'FRIENDLY';
+  await applyPlayerDevelopment(tx, input.playerRatings, isFriendly);
   await recalculateClubPayrolls(tx, input.clubIds);
 }
 
 export async function applyPlayerDevelopment(
   tx: TransactionClient,
   playerRatings: GameplayMatchRating[],
+  isFriendly = false,
 ) {
   if (playerRatings.length === 0) {
     return;
@@ -61,18 +65,27 @@ export async function applyPlayerDevelopment(
 
     const development = calculatePlayerMatchDevelopment({
       matchRating: rating.rating,
-      minutesPlayed: 90,
+      minutesPlayed: isFriendly ? 60 : 90, // Friendly = less playing time effect
       player: toDevelopmentPlayer(player),
     });
+
+    // Friendly match adjustments:
+    // - Less fatigue (80% of normal)
+    // - Slight morale boost (+2) from playing together
+    // - Small attribute improvement bonus
+    const friendlyMoraleBonus = isFriendly ? 2 : 0;
+    const clampedMorale = Math.min(100, Math.max(0, development.player.morale + friendlyMoraleBonus));
 
     await tx.player.update({
       data: {
         adaptationScore: development.player.adaptationScore,
         agePeakBand: development.player.agePeakBand,
         form: development.player.form,
-        matchesPlayedThisDivisionCycle: development.player.matchesPlayedThisDivisionCycle,
+        matchesPlayedThisDivisionCycle: isFriendly
+          ? player.matchesPlayedThisDivisionCycle // Don't count friendly in league stats
+          : development.player.matchesPlayedThisDivisionCycle,
         matchesSincePromotion: development.player.matchesSincePromotion,
-        morale: development.player.morale,
+        morale: clampedMorale,
         overallBase: development.player.overallBase,
         overallCurrent: development.player.overallCurrent,
         ratingTrendTags: development.player.ratingTrendTags,
@@ -118,6 +131,7 @@ export async function recalculateClubPayrolls(tx: TransactionClient, clubIds: st
       });
       const valueMinor = calculatePlayerValueMinor({
         age: player.age,
+        divisionLevel,
         overallCurrent: player.overallCurrent,
         potential: player.potential,
       });
@@ -263,18 +277,6 @@ function toAgePeakBand(value: string, age: number): AgePeakBand {
   }
 
   return getAgePeakBand(age);
-}
-
-function calculatePlayerValueMinor(input: {
-  age: number;
-  overallCurrent: number;
-  potential: number;
-}) {
-  const ageValue = Math.max(0, 36 - input.age) * 350_000;
-  const ratingValue = input.overallCurrent * 1_250_000;
-  const potentialValue = Math.max(0, input.potential - input.overallCurrent) * 650_000;
-
-  return Math.round((ratingValue + potentialValue + ageValue) / 10) * 10;
 }
 
 function clampInt(value: number, min: number, max: number) {

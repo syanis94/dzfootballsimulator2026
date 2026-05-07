@@ -19,6 +19,11 @@ describe('FinanceService', () => {
     assert.equal(office.club.id, 'club-1');
     assert.equal(office.accounting.seasonSalaryDueMinor, 950_000);
     assert.equal(office.sponsors.availableOffers.length, 3);
+    assert.equal(office.sponsors.availableOffers[0]?.name, 'Mobiliz');
+    assert.equal(office.guidance.ticketBounds.championship.maxMinor, 250);
+    assert.equal(office.guidance.matchBonusBounds.win.maxMinor, 30_000);
+    assert.equal(office.guidance.transferPlan.maxSuggestedSignings, 5);
+    assert.equal(office.sponsors.contractLocked, false);
     assert.equal(office.ticketSettings.championshipTicketPriceMinor, 150);
     assert.deepEqual(office.activeCupTicket, {
       key: 'wilayaCupTicketPriceMinor',
@@ -78,33 +83,68 @@ describe('FinanceService', () => {
     const service = new FinanceService(repository);
 
     const office = await service.chooseSponsor('manager-1', {
-      sponsorId: 'PROMOTION_CHASER',
+      sponsorId: 'SONATRAK',
     });
 
-    assert.equal(repository.club.sponsorTier, 'PROMOTION_CHASER');
-    assert.equal(repository.club.sponsorMonthlyIncomeMinor, 41_000);
+    assert.equal(repository.club.sponsorTier, 'SONATRAK');
+    assert.equal(repository.club.sponsorMonthlyIncomeMinor, 560_000);
     assert.ok(repository.club.sponsorExpiresAt);
-    assert.equal(repository.club.budgetMinor, 504_000);
+    assert.equal(repository.club.budgetMinor, 517_000);
     assert.deepEqual(repository.transactions, [
       {
-        amountMinor: 4_000,
+        amountMinor: 17_000,
         clubId: 'club-1',
-        label: 'Prime signature Sponsor ambitieux',
+        label: 'Prime signature Sonatrak',
         type: 'SPONSOR',
       },
     ]);
-    assert.equal(office.sponsors.current?.id, 'PROMOTION_CHASER');
+    assert.equal(office.sponsors.current?.id, 'SONATRAK');
+    assert.equal(office.sponsors.contractLocked, true);
+    assert.ok(office.sponsors.contractExpiresAt);
+  });
+
+  it('allows replacing legacy bootstrap sponsors that were never chosen by the manager', async () => {
+    const repository = createMemoryFinanceRepository({
+      sponsorExpiresAt: new Date('2030-06-30T00:00:00.000Z'),
+      sponsorMonthlyIncomeMinor: 35_000,
+      sponsorTier: 'LOCAL',
+    });
+    const service = new FinanceService(repository);
+
+    await service.chooseSponsor(
+      'manager-1',
+      { sponsorId: 'MOBILIZ' },
+      new Date('2026-05-02T00:00:00.000Z'),
+    );
+
+    assert.equal(repository.club.sponsorTier, 'MOBILIZ');
+    assert.equal(repository.club.sponsorMonthlyIncomeMinor, 490_000);
+  });
+
+  it('selects the Civitaf performance sponsor without guaranteed season income', async () => {
+    const repository = createMemoryFinanceRepository();
+    const service = new FinanceService(repository);
+
+    const office = await service.chooseSponsor('manager-1', {
+      sponsorId: 'CIVITAF',
+    });
+
+    assert.equal(repository.club.sponsorTier, 'CIVITAF');
+    assert.equal(repository.club.sponsorMonthlyIncomeMinor, 0);
+    assert.equal(office.sponsors.current?.contractType, 'WIN_BONUS');
+    assert.equal(office.sponsors.current?.winBonusMinor, 100_000);
+    assert.equal(office.accounting.projectedSponsorIncomeMinor, 600_000);
   });
 
   it('does not pay another signing bonus when the current sponsor is selected again', async () => {
     const repository = createMemoryFinanceRepository({
-      sponsorMonthlyIncomeMinor: 35_000,
-      sponsorTier: 'LOCAL_COMMUNITY',
+      sponsorMonthlyIncomeMinor: 490_000,
+      sponsorTier: 'MOBILIZ',
     });
     const service = new FinanceService(repository);
 
     await service.chooseSponsor('manager-1', {
-      sponsorId: 'LOCAL_COMMUNITY',
+      sponsorId: 'MOBILIZ',
     });
 
     assert.equal(repository.club.budgetMinor, 500_000);
@@ -114,15 +154,15 @@ describe('FinanceService', () => {
   it('rejects sponsor changes while a contract is active', async () => {
     const repository = createMemoryFinanceRepository({
       sponsorExpiresAt: new Date('2027-05-02T00:00:00.000Z'),
-      sponsorMonthlyIncomeMinor: 35_000,
-      sponsorTier: 'LOCAL_COMMUNITY',
+      sponsorMonthlyIncomeMinor: 490_000,
+      sponsorTier: 'MOBILIZ',
     });
     const service = new FinanceService(repository);
 
     await assert.rejects(
       () => service.chooseSponsor(
         'manager-1',
-        { sponsorId: 'PROMOTION_CHASER' },
+        { sponsorId: 'SONATRAK' },
         new Date('2026-05-02T00:00:00.000Z'),
       ),
       (error) => {
@@ -140,7 +180,7 @@ describe('FinanceService', () => {
     const service = new FinanceService(repository);
 
     await assert.rejects(
-      () => service.chooseSponsor('manager-1', { sponsorId: 'PROMOTION_CHASER' }),
+      () => service.chooseSponsor('manager-1', { sponsorId: 'CIVITAF' }),
       (error) => {
         assert.ok(error instanceof AppError);
         assert.equal(error.code, 'SPONSOR_NOT_AVAILABLE');
@@ -169,6 +209,26 @@ describe('FinanceService', () => {
     assert.equal(repository.club.matchWinBonusMinor, 30_000);
     assert.equal(repository.club.matchDrawBonusMinor, 10_000);
   });
+
+  it('keeps explicitly disabled match bonuses at zero', async () => {
+    const repository = createMemoryFinanceRepository({
+      matchDrawBonusMinor: 4_000,
+      matchWinBonusMinor: 12_000,
+    });
+    const service = new FinanceService(repository);
+
+    const office = await service.updateMatchBonuses('manager-1', {
+      drawBonusMinor: 0,
+      winBonusMinor: 0,
+    });
+
+    assert.equal(repository.club.matchWinBonusMinor, 0);
+    assert.equal(repository.club.matchDrawBonusMinor, 0);
+    assert.equal(office.matchBonuses.winBonusMinor, 0);
+    assert.equal(office.matchBonuses.drawBonusMinor, 0);
+    assert.equal(office.guidance.matchBonusBounds.win.recommendedMinor, 0);
+    assert.equal(office.guidance.matchBonusBounds.draw.recommendedMinor, 0);
+  });
 });
 
 function createMemoryFinanceRepository(overrides: Partial<FinanceClubRecord> = {}) {
@@ -180,15 +240,15 @@ function createMemoryFinanceRepository(overrides: Partial<FinanceClubRecord> = {
     divisionLevel: 'WILAYA',
     id: 'club-1',
     lastSalarySettlementSeasonId: null,
-    matchDrawBonusMinor: 0,
-    matchWinBonusMinor: 0,
+    matchDrawBonusMinor: 4_000,
+    matchWinBonusMinor: 12_000,
     monthlyRevenueBase: 20_000,
     monthlySalaryBill: 950_000,
     name: 'Union Bejaia',
     reputation: 20,
     sponsorExpiresAt: null,
     sponsorMonthlyIncomeMinor: 35_000,
-    sponsorTier: 'LOCAL_COMMUNITY',
+    sponsorTier: 'LOCAL',
     stadiumAvgAttendanceRate: 0.35,
     stadiumCapacity: 1_500,
     stadiumConcessionRate: 0.08,

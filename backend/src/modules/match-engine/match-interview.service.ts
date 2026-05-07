@@ -31,11 +31,14 @@ export class MatchInterviewService {
 
   async getCurrentConference(userId: string): Promise<PublicMatchPressConference | null> {
     const pendingPostMatch = await this.repository.findPendingPostMatchFixtureForManager(userId);
-    if (pendingPostMatch && isPostMatchConferenceOpen(pendingPostMatch.playedAt, this.clock())) {
-      return toPublicConference(pendingPostMatch, 'POST_MATCH', false, this.clock());
+    const nextFixture = await this.repository.findNextFixtureForManager(userId);
+    if (
+      pendingPostMatch &&
+      isPostMatchConferenceOpen(pendingPostMatch.playedAt, this.clock(), nextFixture?.scheduledAt ?? null)
+    ) {
+      return toPublicConference(pendingPostMatch, 'POST_MATCH', false, this.clock(), nextFixture?.scheduledAt ?? null);
     }
 
-    const nextFixture = await this.repository.findNextFixtureForManager(userId);
     if (!nextFixture) {
       return null;
     }
@@ -76,9 +79,15 @@ export class MatchInterviewService {
         'PRE_MATCH_CONFERENCE_CLOSED',
       );
     }
-    if (input.stage === 'POST_MATCH' && !isPostMatchConferenceOpen(fixture.playedAt, this.clock())) {
+    const nextFixture = input.stage === 'POST_MATCH'
+      ? await this.repository.findNextFixtureForManager(userId)
+      : null;
+    if (
+      input.stage === 'POST_MATCH' &&
+      !isPostMatchConferenceOpen(fixture.playedAt, this.clock(), nextFixture?.scheduledAt ?? null)
+    ) {
       throw new AppError(
-        'La conférence après-match ferme 1 heure après la fin du match.',
+        'La conférence après-match est fermée.',
         409,
         'POST_MATCH_CONFERENCE_CLOSED',
       );
@@ -131,24 +140,27 @@ export function toPublicConference(
   stage: MatchInterviewStage,
   submitted = false,
   now = new Date(),
+  nextScheduledAt?: Date | null,
 ): PublicMatchPressConference {
   const importance = calculateMatchImportance(fixture);
   const closesAt = stage === 'PRE_MATCH'
     ? getPreMatchConferenceClosesAt(fixture.scheduledAt)
-    : getPostMatchConferenceClosesAt(fixture.playedAt);
+    : getPostMatchConferenceClosesAt(fixture.playedAt, nextScheduledAt);
 
   return {
     canSubmit:
       !submitted &&
       (stage === 'POST_MATCH'
-        ? isPostMatchConferenceOpen(fixture.playedAt, now)
+        ? isPostMatchConferenceOpen(fixture.playedAt, now, nextScheduledAt)
         : isPreMatchConferenceOpen(fixture.scheduledAt, now)),
     closesAt: closesAt?.toISOString() ?? null,
     fixture: {
       awayClubName: fixture.awayClubName,
+      awayCrestUrl: fixture.awayCrestUrl,
       awayScore: fixture.awayScore,
       divisionName: fixture.divisionName,
       homeClubName: fixture.homeClubName,
+      homeCrestUrl: fixture.homeCrestUrl,
       homeScore: fixture.homeScore,
       id: fixture.id,
       managerClubName: fixture.managerClubName,

@@ -68,6 +68,8 @@ const squadPlayerSchema = z.object({
   fatigue: z.number(),
   form: z.number().optional(),
   id: z.string(),
+  askingPriceMinor: z.number().nullable().optional(),
+  isTransferListed: z.boolean().optional(),
   jerseyNumber: z
     .number()
     .nullable()
@@ -85,6 +87,7 @@ const squadPlayerSchema = z.object({
   preferredFoot: z.enum(['LEFT', 'RIGHT', 'BOTH']),
   ratingTrendTags: z.array(z.string()).optional(),
   status: squadPlayerStatusSchema,
+  transferListedAt: z.string().nullable().optional(),
 });
 
 const mySquadSchema = z.object({
@@ -94,6 +97,10 @@ const mySquadSchema = z.object({
 
 const squadPlayerResponseSchema = z.object({
   player: squadPlayerSchema,
+});
+
+const releasePlayerResponseSchema = z.object({
+  playerId: z.string(),
 });
 
 const playerRolesSchema = z.object({
@@ -121,6 +128,9 @@ export type UpdatePlayerProfilePayload = {
   jerseyNumber: number;
 };
 export type UpdatePlayerRolesPayload = Partial<Omit<ClubPlayerRoles, 'clubId'>>;
+export type ListPlayerForTransferPayload = {
+  askingPriceMinor?: number | null;
+};
 
 export function getMySquad() {
   return getJson('/squad/me', mySquadSchema);
@@ -130,6 +140,20 @@ export function updatePlayerProfile(playerId: string, input: UpdatePlayerProfile
   return request(`/squad/players/${playerId}`, squadPlayerResponseSchema, {
     body: JSON.stringify(input),
     method: 'PATCH',
+  });
+}
+
+export function listPlayerForTransfer(playerId: string, input: ListPlayerForTransferPayload) {
+  return request(`/squad/players/${playerId}/transfer-listing`, squadPlayerResponseSchema, {
+    body: JSON.stringify(input),
+    method: 'POST',
+  });
+}
+
+export function releasePlayerFromSquad(playerId: string) {
+  return request(`/squad/players/${playerId}/release`, releasePlayerResponseSchema, {
+    body: JSON.stringify({}),
+    method: 'POST',
   });
 }
 

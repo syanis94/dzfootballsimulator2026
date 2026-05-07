@@ -3,6 +3,7 @@ export type OtpPurpose = 'REGISTER' | 'LOGIN';
 
 export type AuthUser = {
   createdAt: Date;
+  friendCode: string;
   id: string;
   managerName: string;
   email: string | null;
@@ -25,6 +26,7 @@ export type OtpChallenge = {
 
 export type PublicAuthUser = {
   createdAt: string;
+  friendCode: string;
   id: string;
   managerName: string;
   email: string | null;

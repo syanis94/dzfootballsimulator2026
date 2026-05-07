@@ -34,9 +34,11 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { authTokenStorage } from '@/core/storage/auth-token-storage';
+import { getCurrentUser } from '@/features/auth/api/auth-api';
+import { ClubAssetImage } from '@/features/clubs/components/club-asset-image';
 import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { getMySeason, type MySeason } from '@/features/competitions/api/competitions-api';
 import { getMyClubFacilities, type FacilitiesOffice, type FacilityBoostType } from '@/features/facilities/api/facilities-api';
@@ -45,14 +47,16 @@ import {
   formatMatchScore,
   getMatchLiveStatus,
   getMatchStatusLabel,
-  isPostMatchConferenceWindow,
 } from '@/features/matches/match-live-status';
 import { getMyDivisionNews, type LeagueNewsArticle } from '@/features/news/api/news-api';
 import { useFixtureUpdatesSocket, useLeagueNewsSocket } from '@/features/news/api/news-realtime';
+import { useFriendsSocket } from '@/features/friends/api/friends-realtime';
+import { FriendsButton } from '@/features/friends/components/friends-button';
 import { ManagerNotificationsButton } from '@/features/notifications/components/manager-notifications-button';
 import { getMyTactic, type Tactic } from '@/features/tactics/api/tactics-api';
 import { AppText } from '@/shared/components/app-text';
 import { GameTopButton, GameTopControls } from '@/shared/components/game-top-controls';
+import { formatHourLabel } from '@/shared/formatters/time-format';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
@@ -61,6 +65,10 @@ const boostCareImage = require('../../../../assets/images/boosts/boost-care.png'
 const boostFatigueImage = require('../../../../assets/images/boosts/boost-fatigue.png');
 const boostMoraleImage = require('../../../../assets/images/boosts/boost-morale.png');
 const firstSeasonMatchTimestamp = Date.UTC(2026, 4, 6, 19, 0, 0);
+const ALGERIA_TIME_ZONE = 'Africa/Algiers';
+const ALGERIA_UTC_OFFSET_MS = 60 * 60 * 1000;
+const PRE_MATCH_CONFERENCE_CUTOFF_MS = 10 * 60 * 1000;
+const POST_MATCH_SAME_DAY_WINDOW_MS = 60 * 60 * 1000;
 const millisecondsPerDay = 24 * 60 * 60 * 1000;
 const firstHalfMatchdayCount = 13;
 const returnLegStartMatchday = firstHalfMatchdayCount + 1;
@@ -145,7 +153,7 @@ function HudPanel({ children, scale, style, testID }: HudPanelProps) {
 }
 
 export function buildHomeCalendarItems(matches: ScheduledMatch[]): CalendarItem[] {
-  const sortedMatches = matches.slice().sort((left, right) => left.matchday - right.matchday);
+  const sortedMatches = matches.slice().sort(compareCalendarMatches);
   const hasReturnLeg = sortedMatches.some((match) => match.matchday > firstHalfMatchdayCount);
   const hasSeasonEnd = sortedMatches.some((match) => match.matchday >= finalMatchday);
   const items: CalendarItem[] = [];
@@ -158,7 +166,7 @@ export function buildHomeCalendarItems(matches: ScheduledMatch[]): CalendarItem[
     }
 
     items.push({
-      dayNumber: getDayNumberForMatchday(match.matchday),
+      dayNumber: getCalendarDayNumberForMatch(match),
       match,
       type: 'match',
     });
@@ -171,31 +179,54 @@ export function buildHomeCalendarItems(matches: ScheduledMatch[]): CalendarItem[
   return items;
 }
 
-function resolveHomeNextMatch(matches: ScheduledMatch[], apiNextMatch: ScheduledMatch | null, currentMatchday: number) {
+export function resolveHomeNextMatch(matches: ScheduledMatch[], apiNextMatch: ScheduledMatch | null, currentMatchday: number) {
   const unplayedMatches = matches
     .filter((match) => !isMatchPlayed(match))
-    .sort(compareMatchesByMatchdayAndDate);
+    .sort(compareMatchesByKickoff);
+  const eligibleMatches = unplayedMatches.filter(
+    (match) => match.competitionType === 'FRIENDLY' || match.matchday >= currentMatchday,
+  );
   const managerNextMatch =
-    unplayedMatches.find((match) => match.matchday >= currentMatchday) ??
+    eligibleMatches[0] ??
     unplayedMatches[0] ??
     null;
 
   if (!managerNextMatch) {
     return apiNextMatch;
   }
-  if (!apiNextMatch || isMatchPlayed(apiNextMatch) || apiNextMatch.matchday > managerNextMatch.matchday) {
+  if (!apiNextMatch || isMatchPlayed(apiNextMatch)) {
     return managerNextMatch;
   }
 
-  return apiNextMatch;
+  return [apiNextMatch, managerNextMatch].sort(compareMatchesByKickoff)[0] ?? managerNextMatch;
 }
 
-function compareMatchesByMatchdayAndDate(left: ScheduledMatch, right: ScheduledMatch) {
-  if (left.matchday !== right.matchday) {
-    return left.matchday - right.matchday;
+export function resolveHomePostMatchConferenceMatch(matches: ScheduledMatch[], nowMs = Date.now()) {
+  return matches
+    .filter((match) => isHomePostMatchConferenceOpen(match, matches, nowMs))
+    .sort((left, right) => (getPlayedAtTime(right) ?? 0) - (getPlayedAtTime(left) ?? 0))[0] ?? null;
+}
+
+function compareCalendarMatches(left: ScheduledMatch, right: ScheduledMatch) {
+  const leftDay = getCalendarDayNumberForMatch(left);
+  const rightDay = getCalendarDayNumberForMatch(right);
+
+  if (leftDay !== rightDay) {
+    return leftDay - rightDay;
   }
 
   return (left.scheduledAt ?? '').localeCompare(right.scheduledAt ?? '');
+}
+
+function compareMatchesByKickoff(left: ScheduledMatch, right: ScheduledMatch) {
+  const leftTime = getMatchScheduledTime(left);
+  const rightTime = getMatchScheduledTime(right);
+
+  if (leftTime !== rightTime) {
+    return leftTime - rightTime;
+  }
+
+  return getCalendarDayNumberForMatch(left) - getCalendarDayNumberForMatch(right);
 }
 
 function createBreakItems(startDay: number, count: number, prefix: string): CalendarItem[] {
@@ -208,6 +239,88 @@ function createBreakItems(startDay: number, count: number, prefix: string): Cale
 
 function getDayNumberForMatchday(matchday: number) {
   return matchday <= firstHalfMatchdayCount ? matchday : matchday + 3;
+}
+
+function getCalendarDayNumberForMatch(match: ScheduledMatch) {
+  if (match.competitionType === 'FRIENDLY') {
+    return getDayNumberForScheduledAt(match.scheduledAt) ?? Math.max(1, getDayNumberForMatchday(match.matchday));
+  }
+
+  return getDayNumberForMatchday(match.matchday);
+}
+
+function getDayNumberForScheduledAt(scheduledAt?: string | null) {
+  const time = getScheduledAtTime(scheduledAt);
+  if (time === null) {
+    return null;
+  }
+
+  const dayNumber = Math.floor((time - firstSeasonMatchTimestamp) / millisecondsPerDay) + 1;
+  return Math.max(1, dayNumber);
+}
+
+function getMatchScheduledTime(match: ScheduledMatch) {
+  return getScheduledAtTime(match.scheduledAt) ?? Number.POSITIVE_INFINITY;
+}
+
+function getPlayedAtTime(match: ScheduledMatch) {
+  return getScheduledAtTime(match.playedAt);
+}
+
+function getScheduledAtTime(value?: string | null) {
+  if (!value) {
+    return null;
+  }
+
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : time;
+}
+
+function isHomePostMatchConferenceOpen(match: ScheduledMatch, matches: ScheduledMatch[], nowMs: number) {
+  const playedMs = getPlayedAtTime(match);
+  if (!isMatchPlayed(match) || playedMs === null || nowMs < playedMs) {
+    return false;
+  }
+
+  return nowMs <= getHomePostMatchConferenceClosesAt(match, matches, playedMs);
+}
+
+function getHomePostMatchConferenceClosesAt(match: ScheduledMatch, matches: ScheduledMatch[], playedMs: number) {
+  const hasLaterSameDayMatch = matches.some((candidate) => {
+    if (candidate.id === match.id || isMatchPlayed(candidate)) {
+      return false;
+    }
+
+    const scheduledMs = getMatchScheduledTime(candidate);
+    return (
+      Number.isFinite(scheduledMs) &&
+      scheduledMs > playedMs &&
+      isSameAlgiersDay(playedMs, scheduledMs)
+    );
+  });
+
+  if (hasLaterSameDayMatch) {
+    return playedMs + POST_MATCH_SAME_DAY_WINDOW_MS;
+  }
+
+  return getEndOfAlgiersDayMs(playedMs);
+}
+
+function isSameAlgiersDay(leftMs: number, rightMs: number) {
+  return getAlgiersDayNumber(leftMs) === getAlgiersDayNumber(rightMs);
+}
+
+function getAlgiersDayNumber(timeMs: number) {
+  return Math.floor((timeMs + ALGERIA_UTC_OFFSET_MS) / millisecondsPerDay);
+}
+
+function getEndOfAlgiersDayMs(timeMs: number) {
+  return (getAlgiersDayNumber(timeMs) + 1) * millisecondsPerDay - ALGERIA_UTC_OFFSET_MS - 1;
+}
+
+function isPreMatchConferenceAvailable(match: ScheduledMatch, nowMs: number) {
+  const scheduledMs = getMatchScheduledTime(match);
+  return !Number.isFinite(scheduledMs) || nowMs <= scheduledMs - PRE_MATCH_CONFERENCE_CUTOFF_MS;
 }
 
 function getCalendarDate(dayNumber: number, scheduledAt?: string | null) {
@@ -225,18 +338,13 @@ function formatCalendarDate(dayNumber: number, scheduledAt?: string | null) {
   return new Intl.DateTimeFormat('fr-FR', {
     day: 'numeric',
     month: 'long',
-    timeZone: 'Africa/Algiers',
+    timeZone: ALGERIA_TIME_ZONE,
     year: 'numeric',
   }).format(getCalendarDate(dayNumber, scheduledAt));
 }
 
 function formatCalendarTime(dayNumber: number, scheduledAt?: string | null) {
-  return new Intl.DateTimeFormat('fr-FR', {
-    hour: '2-digit',
-    hour12: false,
-    minute: '2-digit',
-    timeZone: 'Africa/Algiers',
-  }).format(getCalendarDate(dayNumber, scheduledAt));
+  return formatHourLabel(getCalendarDate(dayNumber, scheduledAt), { timeZone: ALGERIA_TIME_ZONE });
 }
 
 function getStartingElevenOverall(tactic: Tactic | undefined): string {
@@ -275,7 +383,9 @@ function createFallbackRankingRows(clubName: string) {
   ];
 
   return clubs.map((name, index) => ({
+    clubId: null,
     clubName: name,
+    crestUrl: null,
     isCurrent: name === clubName,
     isPromotionZone: index < 3,
     isRelegationZone: index >= clubs.length - 3,
@@ -344,6 +454,7 @@ function formatCompactMoney(value: number) {
 
 export function HomeScreen() {
   const scale = useGameScale();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [realtimeNews, setRealtimeNews] = useState<LeagueNewsArticle[]>([]);
@@ -399,6 +510,12 @@ export function HomeScreen() {
   }, [queryClient]);
   useLeagueNewsSocket(mySeason?.division.id, handleRealtimeArticle);
   useFixtureUpdatesSocket(mySeason?.division.id, handleFixturesUpdated);
+  const { data: currentUserData } = useQuery({
+    queryFn: getCurrentUser,
+    queryKey: ['current-user'],
+    staleTime: 300_000,
+  });
+  useFriendsSocket(currentUserData?.user?.id);
 
   useEffect(() => {
     const intervalId = setInterval(() => setNowMs(Date.now()), 15_000);
@@ -416,7 +533,9 @@ export function HomeScreen() {
   const rankingRows =
     mySeason?.standings.length && mySeason.standings.length > 0
       ? mySeason.standings.slice(0, 14).map((standing) => ({
+          clubId: standing.clubId,
           clubName: standing.clubName,
+          crestUrl: standing.crestUrl,
           isCurrent: standing.isCurrentUserClub || standing.clubId === club?.id || standing.clubName === club?.name,
           isPromotionZone: standing.isPromotionZone,
           isRelegationZone: standing.isRelegationZone,
@@ -426,6 +545,7 @@ export function HomeScreen() {
       : createFallbackRankingRows(club?.name ?? 'Bejaia FC');
 
   const clubName = club?.name ?? 'Bejaia FC';
+  const clubCrestUrl = club?.crestUrl ?? club?.assets?.crest?.url ?? null;
   const budgetLabel = formatCompactMoney(club?.economySummary?.budgetMinor ?? club?.budgetMinor ?? 0);
   const divisionName = mySeason?.division.name ?? 'Ligue 1 Algérie';
   const seasonName = mySeason?.season.name ?? 'Saison 2026';
@@ -445,24 +565,30 @@ export function HomeScreen() {
     : mySeason?.nextMatch
       ? [mySeason.nextMatch]
       : [];
-  const postMatchConferenceMatch = scheduledMatches
-    .filter((match) => isPostMatchConferenceWindow(match, nowMs))
-    .sort((left, right) => (right.playedAt ?? '').localeCompare(left.playedAt ?? ''))[0] ?? null;
+  const postMatchConferenceMatch = resolveHomePostMatchConferenceMatch(scheduledMatches, nowMs);
   const nextTeamMatch = resolveHomeNextMatch(scheduledMatches, mySeason?.nextMatch ?? null, mySeason?.currentMatchday ?? 1);
   const activePanelMatch = postMatchConferenceMatch ?? nextTeamMatch;
   const activePanelStatus = activePanelMatch ? getMatchLiveStatus(activePanelMatch, nowMs) : 'unknown';
+  const canShowPreMatchConference = Boolean(
+    activePanelMatch &&
+      !postMatchConferenceMatch &&
+      activePanelStatus === 'scheduled' &&
+      isPreMatchConferenceAvailable(activePanelMatch, nowMs),
+  );
   const primaryMatchActionLabel = postMatchConferenceMatch
     ? 'Conférence après match'
     : activePanelStatus === 'ready'
       ? 'Jouer le match'
       : activePanelStatus === 'live'
         ? 'Match en cours'
-        : 'Conférence de presse';
+        : canShowPreMatchConference
+          ? 'Conférence de presse'
+          : 'Jouer le match';
   const calendarItems = buildHomeCalendarItems(scheduledMatches);
   const startingElevenOverall = getStartingElevenOverall(tacticData?.tactic);
   const boostBalances = facilitiesData?.facilities.boostBalances ?? [];
   const canOpenMatchDay = Boolean(activePanelMatch);
-  const nextMatchDayNumber = activePanelMatch ? getDayNumberForMatchday(activePanelMatch.matchday) : 1;
+  const nextMatchDayNumber = activePanelMatch ? getCalendarDayNumberForMatch(activePanelMatch) : 1;
   const nextMatchDateTime = activePanelMatch
     ? `${formatCalendarDate(nextMatchDayNumber, activePanelMatch.scheduledAt)} • ${formatCalendarTime(
         nextMatchDayNumber,
@@ -477,7 +603,7 @@ export function HomeScreen() {
       source={stadiumBackground}
       style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={[]} style={styles.screen}>
+      <View style={styles.screen}>
         <View
           testID="home-dashboard-content"
           style={[
@@ -486,17 +612,18 @@ export function HomeScreen() {
               gap: scale.s(4),
               paddingBottom: scale.s(48),
               paddingHorizontal: scale.sx(18),
-              paddingTop: scale.sy(3),
+              paddingTop: Math.max(insets.top, scale.sy(3)),
             },
           ]}>
           <GameTopControls
             left={<GameTopButton icon={Menu} label="Menu principal" scale={scale} />}
             right={[
+              <FriendsButton key="friends" scale={scale} />,
               <ManagerNotificationsButton key="notifications" scale={scale} />,
               <GameTopButton icon={LogOut} key="logout" label="Déconnexion" onPress={logout} scale={scale} tone="#FFB4B4" />,
             ]}
             scale={scale}
-            style={{ left: scale.sx(16), right: scale.sx(16), top: scale.sy(6) }}
+            style={{ left: scale.sx(16), right: scale.sx(16), top: Math.max(insets.top, scale.sy(6)) }}
           />
 
           <View style={[styles.logoArea, { height: scale.s(42) }]}>
@@ -523,11 +650,19 @@ export function HomeScreen() {
           ) : club ? (
             <>
               <HudPanel scale={scale} style={[styles.clubHeader, { height: scale.s(46), padding: scale.s(4) }]}>
-                <View style={[styles.crest, { height: scale.s(34), width: scale.s(31) }]}>
-                  <AppText style={textStyle(scale, 7, styles.crestTop)}>{club.city.slice(0, 6)}</AppText>
-                  <Shield color="#F7D57A" size={scale.s(16)} strokeWidth={2.4} />
-                  <AppText style={textStyle(scale, 9, styles.crestBottom)}>FC</AppText>
-                </View>
+                <ClubAssetImage
+                  fallback={(
+                    <>
+                      <AppText style={textStyle(scale, 7, styles.crestTop)}>{club.city.slice(0, 6)}</AppText>
+                      <Shield color="#F7D57A" size={scale.s(16)} strokeWidth={2.4} />
+                      <AppText style={textStyle(scale, 9, styles.crestBottom)}>FC</AppText>
+                    </>
+                  )}
+                  size={scale.s(34)}
+                  style={[styles.crest, { width: scale.s(31) }]}
+                  testID="home-club-crest-image"
+                  url={clubCrestUrl}
+                />
 
                 <View style={styles.clubIdentity}>
                   <AppText numberOfLines={1} style={textStyle(scale, 12, styles.clubName)}>
@@ -573,7 +708,7 @@ export function HomeScreen() {
                           onPress={() => {
                             if (activePanelMatch) {
                               setSelectedMatch({
-                                dayNumber: getDayNumberForMatchday(activePanelMatch.matchday),
+                                dayNumber: getCalendarDayNumberForMatch(activePanelMatch),
                                 match: activePanelMatch,
                               });
                             }
@@ -590,7 +725,11 @@ export function HomeScreen() {
                             pressed && styles.pressedSoft,
                           ]}
                           testID="home-next-match-card">
-                          <TeamBlock name={activePanelMatch?.homeClubName ?? clubName} scale={scale} />
+                          <TeamBlock
+                            crestUrl={activePanelMatch?.homeCrestUrl ?? clubCrestUrl}
+                            name={activePanelMatch?.homeClubName ?? clubName}
+                            scale={scale}
+                          />
                           <View style={styles.matchCenter}>
                             <AppText style={textStyle(scale, 17, styles.versus)}>
                               {activePanelStatus === 'played' ? formatMatchScore(activePanelMatch ?? {}) : 'VS'}
@@ -612,7 +751,12 @@ export function HomeScreen() {
                               {nextMatchDateTime}
                             </AppText>
                           </View>
-                          <TeamBlock away name={activePanelMatch?.awayClubName ?? 'Alger United'} scale={scale} />
+                          <TeamBlock
+                            away
+                            crestUrl={activePanelMatch?.awayCrestUrl}
+                            name={activePanelMatch?.awayClubName ?? 'Alger United'}
+                            scale={scale}
+                          />
                         </Pressable>
                       </View>
                     )}
@@ -652,8 +796,16 @@ export function HomeScreen() {
                       style={styles.tableScroll}
                       testID="home-ranking-scroll">
                       {rankingRows.map((row) => (
-                        <View
+                        <Pressable
+                          accessibilityLabel={`Ouvrir fiche club ${row.clubName}`}
+                          accessibilityRole={row.clubId ? 'button' : undefined}
+                          disabled={!row.clubId}
                           key={`${row.position}-${row.clubName}`}
+                          onPress={() => {
+                            if (row.clubId) {
+                              router.push(`/club/profile/${row.clubId}` as never);
+                            }
+                          }}
                           style={[
                             styles.tableRow,
                             { minHeight: scale.s(12), paddingHorizontal: scale.s(4) },
@@ -664,11 +816,19 @@ export function HomeScreen() {
                           <AppText style={textStyle(scale, 8, [styles.tablePos, row.isCurrent && styles.currentText])}>
                             {row.position}
                           </AppText>
-                          <AppText numberOfLines={1} style={textStyle(scale, 8, [styles.tableClub, row.isCurrent && styles.currentText])}>
-                            {row.clubName}
-                          </AppText>
+                          <View style={styles.tableClubCell}>
+                            <ClubAssetImage
+                              fallback={<Shield color={row.isCurrent ? '#061421' : '#EAF3FF'} size={scale.s(7)} strokeWidth={2.4} />}
+                              size={scale.s(10)}
+                              style={styles.tableClubCrest}
+                              url={row.crestUrl}
+                            />
+                            <AppText numberOfLines={1} style={textStyle(scale, 8, [styles.tableClub, row.isCurrent && styles.currentText])}>
+                              {row.clubName}
+                            </AppText>
+                          </View>
                           <AppText style={textStyle(scale, 8, styles.tablePts)}>{row.points}</AppText>
-                        </View>
+                        </Pressable>
                       ))}
                     </ScrollView>
                   </HudPanel>
@@ -798,7 +958,7 @@ export function HomeScreen() {
             <AppText style={textStyle(scale, 9, styles.syncText)}>Synchronisation...</AppText>
           )}
         </View>
-      </SafeAreaView>
+      </View>
       <ArticleModal article={selectedArticle} onClose={() => setSelectedArticle(null)} scale={scale} />
       <MatchDetailsModal
         divisionName={divisionName}
@@ -905,16 +1065,29 @@ function PanelTitle({
   );
 }
 
-function TeamBlock({ away = false, name, scale }: { away?: boolean; name: string; scale: GameScale }) {
+function TeamBlock({
+  away = false,
+  crestUrl,
+  name,
+  scale,
+}: {
+  away?: boolean;
+  crestUrl?: string | null;
+  name: string;
+  scale: GameScale;
+}) {
   return (
     <View style={[styles.teamBlock, { gap: scale.s(3) }]}>
-      <View style={[away ? styles.miniCrestAway : styles.miniCrest, { height: scale.s(30), width: scale.s(27) }]}>
-        {away ? (
+      <ClubAssetImage
+        fallback={away ? (
           <Shield color="#FFFFFF" size={scale.s(13)} strokeWidth={2.5} />
         ) : (
           <AppText style={textStyle(scale, 8, styles.miniCrestText)}>{name.slice(0, 2)}</AppText>
         )}
-      </View>
+        size={scale.s(30)}
+        style={[away ? styles.miniCrestAway : styles.miniCrest, { width: scale.s(27) }]}
+        url={crestUrl}
+      />
       <AppText numberOfLines={1} style={textStyle(scale, 7, styles.teamName)}>
         {name}
       </AppText>
@@ -945,12 +1118,16 @@ function ActionButton({
       onPress={onPress ?? (() => router.push('/match'))}
       style={({ pressed }) => [
         primary ? styles.primaryAction : styles.secondaryAction,
-        { gap: scale.s(3), minHeight: scale.s(19) },
+        { gap: scale.s(3), height: scale.s(19), minHeight: scale.s(19), paddingHorizontal: scale.s(4) },
         disabled && styles.disabledAction,
         pressed && styles.pressed,
       ]}>
       <Icon color="#FFFFFF" size={scale.s(9)} strokeWidth={2.5} />
-      <AppText style={textStyle(scale, 7, primary ? styles.primaryActionText : styles.secondaryActionText)}>
+      <AppText
+        adjustsFontSizeToFit
+        minimumFontScale={0.68}
+        numberOfLines={1}
+        style={textStyle(scale, 7, primary ? styles.primaryActionText : styles.secondaryActionText)}>
         {label}
       </AppText>
     </Pressable>
@@ -1013,6 +1190,14 @@ function MatchSheetModal({
   stadiumName: string;
 }) {
   const played = match ? isMatchPlayed(match) : false;
+  const openClubProfile = (clubId?: string | null) => {
+    if (!clubId) {
+      return;
+    }
+
+    onClose();
+    router.push(`/club/profile/${clubId}` as never);
+  };
 
   return (
     <Modal animationType="fade" transparent visible={Boolean(match)} onRequestClose={onClose}>
@@ -1033,8 +1218,11 @@ function MatchSheetModal({
 
             <View style={[styles.matchSheetHero, { gap: scale.s(8), padding: scale.s(8) }]}>
               <MatchSheetTeam
+                clubId={match.homeClubId}
                 managerName={match.homeManagerName}
+                crestUrl={match.homeCrestUrl}
                 name={match.homeClubName}
+                onOpenClub={openClubProfile}
                 overall={match.homeTeamOverall}
                 scale={scale}
               />
@@ -1048,8 +1236,11 @@ function MatchSheetModal({
               </View>
               <MatchSheetTeam
                 align="right"
+                clubId={match.awayClubId}
                 managerName={match.awayManagerName}
+                crestUrl={match.awayCrestUrl}
                 name={match.awayClubName}
+                onOpenClub={openClubProfile}
                 overall={match.awayTeamOverall}
                 scale={scale}
               />
@@ -1057,7 +1248,7 @@ function MatchSheetModal({
 
             <View style={[styles.modalMetaGrid, { gap: scale.s(5), marginTop: scale.s(7) }]}>
               <MetaBox label="Rencontre" scale={scale} value={`${match.homeClubName} - ${match.awayClubName}`} />
-              <MetaBox label={match.competitionType === 'CHAMPIONSHIP' ? 'Journée' : 'Tour'} scale={scale} value={formatHomeMatchStage(match)} />
+              <MetaBox label={match.competitionType === 'CHAMPIONSHIP' ? 'Journée' : match.competitionType === 'FRIENDLY' ? 'Type' : 'Tour'} scale={scale} value={formatHomeMatchStage(match)} />
               <MetaBox label="Date" scale={scale} value={formatCalendarDate(dayNumber, match.scheduledAt)} />
               <MetaBox label="Heure" scale={scale} value={formatCalendarTime(dayNumber, match.scheduledAt)} />
               <MetaBox label="Stade" scale={scale} value={stadiumName} />
@@ -1122,22 +1313,44 @@ function MatchSheetModal({
 
 function MatchSheetTeam({
   align = 'left',
+  clubId,
+  crestUrl,
   managerName,
   name,
+  onOpenClub,
   overall,
   scale,
 }: {
   align?: 'left' | 'right';
+  clubId?: string | null;
+  crestUrl?: string | null;
   managerName: string | null;
   name: string;
+  onOpenClub?: (clubId: string) => void;
   overall: number;
   scale: GameScale;
 }) {
   return (
-    <View style={[styles.matchSheetTeam, align === 'right' && styles.matchSheetTeamRight]}>
-      <View style={[styles.matchSheetCrest, { height: scale.s(28), width: scale.s(28) }]}>
-        <Shield color="#8DFF1A" size={scale.s(15)} strokeWidth={2.5} />
-      </View>
+    <Pressable
+      accessibilityLabel={`Ouvrir fiche club ${name} depuis la fiche match`}
+      accessibilityRole="button"
+      disabled={!clubId}
+      onPress={() => {
+        if (clubId) {
+          onOpenClub?.(clubId);
+        }
+      }}
+      style={({ pressed }) => [
+        styles.matchSheetTeam,
+        align === 'right' && styles.matchSheetTeamRight,
+        pressed && styles.pressed,
+      ]}>
+      <ClubAssetImage
+        fallback={<Shield color="#8DFF1A" size={scale.s(15)} strokeWidth={2.5} />}
+        size={scale.s(28)}
+        style={styles.matchSheetCrest}
+        url={crestUrl}
+      />
       <View style={styles.matchSheetTeamText}>
         <AppText numberOfLines={1} style={textStyle(scale, 10, styles.matchSheetTeamName)}>
           {name}
@@ -1147,7 +1360,7 @@ function MatchSheetTeam({
         </AppText>
         <AppText style={textStyle(scale, 7, styles.matchSheetOverall)}>GEN {overall}</AppText>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -1215,15 +1428,23 @@ function getHomeCompetitionLabel(match: ScheduledMatch, divisionName: string) {
   if (match.competitionType === 'REGIONAL_CUP') return 'Coupe Régionale';
   if (match.competitionType === 'SECTOR_CUP') return 'Coupe Sectorielle';
   if (match.competitionType === 'WILAYA_CUP') return 'Coupe Wilaya';
+  if (match.competitionType === 'FRIENDLY') return 'Match Amical 🤝';
   return divisionName;
 }
 
-function formatHomeMatchStage(match: ScheduledMatch) {
+export function formatHomeMatchStage(match: ScheduledMatch) {
   if (match.competitionType === 'CHAMPIONSHIP') {
     return `Journée ${match.matchday}`;
   }
+  if (match.competitionType === 'FRIENDLY') {
+    return 'Amical';
+  }
 
   return match.cupRoundName ?? `Tour ${match.cupRound ?? match.matchday}`;
+}
+
+function formatHomeCalendarBadgeLabel(match: ScheduledMatch, dayNumber: number) {
+  return match.competitionType === 'FRIENDLY' ? 'Amical' : `Jour ${dayNumber}`;
 }
 
 function MetaBox({ label, scale, value }: { label: string; scale: GameScale; value: string }) {
@@ -1269,7 +1490,8 @@ function CalendarMatchRow({
   const { match } = item;
   const matchDate = formatCalendarDate(item.dayNumber, match.scheduledAt);
   const matchTime = formatCalendarTime(item.dayNumber, match.scheduledAt);
-  const isCupMatch = match.competitionType !== 'CHAMPIONSHIP';
+  const isCupMatch = match.competitionType !== 'CHAMPIONSHIP' && match.competitionType !== 'FRIENDLY';
+  const isFriendly = match.competitionType === 'FRIENDLY';
   const liveStatus = getMatchLiveStatus(match, nowMs);
   const statusLabel = getMatchStatusLabel(match, nowMs);
 
@@ -1283,6 +1505,7 @@ function CalendarMatchRow({
         styles.calendarRow,
         { gap: scale.s(4), minHeight: scale.s(27), paddingHorizontal: scale.s(5) },
         isCupMatch && styles.calendarCupRow,
+        isFriendly && styles.calendarFriendlyRow,
         isHighlighted && styles.calendarNextMatchRow,
         liveStatus === 'live' && styles.calendarLiveRow,
         liveStatus === 'played' && styles.calendarPlayedRow,
@@ -1292,9 +1515,16 @@ function CalendarMatchRow({
         style={[
           styles.calendarBadge,
           isCupMatch && styles.calendarCupBadge,
+          isFriendly && styles.calendarFriendlyBadge,
           { minHeight: scale.s(20), width: scale.s(34) },
         ]}>
-        <AppText style={textStyle(scale, 6, styles.calendarBadgeText)}>Jour {item.dayNumber}</AppText>
+        <AppText
+          adjustsFontSizeToFit
+          minimumFontScale={0.76}
+          numberOfLines={1}
+          style={textStyle(scale, 6, styles.calendarBadgeText)}>
+          {formatHomeCalendarBadgeLabel(match, item.dayNumber)}
+        </AppText>
       </View>
       <View style={styles.calendarBody}>
         <AppText numberOfLines={1} style={textStyle(scale, 7, styles.calendarTeams)}>
@@ -1450,6 +1680,14 @@ const styles = StyleSheet.create({
   calendarCupRow: {
     backgroundColor: 'rgba(168,85,247,0.16)',
     borderColor: 'rgba(168,85,247,0.58)',
+  },
+  calendarFriendlyBadge: {
+    backgroundColor: 'rgba(75,192,106,0.2)',
+    borderColor: 'rgba(75,192,106,0.7)',
+  },
+  calendarFriendlyRow: {
+    backgroundColor: 'rgba(75,192,106,0.1)',
+    borderColor: 'rgba(75,192,106,0.45)',
   },
   calendarLiveRow: {
     backgroundColor: 'rgba(255,193,7,0.2)',
@@ -2015,7 +2253,9 @@ const styles = StyleSheet.create({
   },
   primaryActionText: {
     color: '#FFFFFF',
+    flexShrink: 1,
     fontWeight: '900',
+    textAlign: 'center',
   },
   rankingPanel: {
     flex: 1,
@@ -2049,7 +2289,9 @@ const styles = StyleSheet.create({
   },
   secondaryActionText: {
     color: '#EAF3FF',
+    flexShrink: 1,
     fontWeight: '900',
+    textAlign: 'center',
   },
   simulationResult: {
     backgroundColor: 'rgba(141,255,26,0.1)',
@@ -2102,6 +2344,19 @@ const styles = StyleSheet.create({
     color: '#EAF3FF',
     flex: 1,
     fontWeight: '800',
+  },
+  tableClubCell: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: 4,
+    minWidth: 0,
+  },
+  tableClubCrest: {
+    backgroundColor: 'rgba(234,243,255,0.08)',
+    borderColor: 'rgba(234,243,255,0.18)',
+    borderRadius: 4,
+    borderWidth: 1,
   },
   tableHeadClub: {
     color: '#AFC7D8',

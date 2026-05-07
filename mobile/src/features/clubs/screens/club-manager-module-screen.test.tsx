@@ -1,15 +1,29 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import type { PropsWithChildren } from 'react';
 import * as ReactNative from 'react-native';
 
 import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { getMySeason } from '@/features/competitions/api/competitions-api';
 import { getMyClubFacilities } from '@/features/facilities/api/facilities-api';
-import { getMyClubFinance } from '@/features/finances/api/finances-api';
+import {
+  chooseFinanceSponsor,
+  getMyClubFinance,
+  updateFinanceMatchBonuses,
+  updateFinanceTicketSettings,
+} from '@/features/finances/api/finances-api';
 import { getMyDivisionNews } from '@/features/news/api/news-api';
 import { getManagerInbox, markManagerInboxRead, respondToManagerInboxMessage } from '@/features/notifications/manager-inbox-api';
 import { getMySquad } from '@/features/squad/api/squad-api';
+import { getMyClubTrophies } from '@/features/trophies/api/trophies-api';
+import {
+  createTransferNegotiation,
+  getTransferMarket,
+  listTransferNegotiations,
+  respondTransferNegotiationAsSeller,
+  sendTransferNegotiationOffer,
+} from '@/features/transfers/api/transfers-api';
 
 import {
   ClubManagerAchievementsScreen,
@@ -26,6 +40,7 @@ jest.mock('expo-router', () => ({
     back: jest.fn(),
     push: jest.fn(),
   },
+  useLocalSearchParams: jest.fn(() => ({})),
 }));
 
 jest.mock('@/features/clubs/api/clubs-api', () => ({
@@ -41,7 +56,10 @@ jest.mock('@/features/facilities/api/facilities-api', () => ({
 }));
 
 jest.mock('@/features/finances/api/finances-api', () => ({
+  chooseFinanceSponsor: jest.fn(),
   getMyClubFinance: jest.fn(),
+  updateFinanceMatchBonuses: jest.fn(),
+  updateFinanceTicketSettings: jest.fn(),
 }));
 
 jest.mock('@/features/news/api/news-api', () => ({
@@ -60,6 +78,18 @@ jest.mock('@/features/notifications/manager-inbox-api', () => {
 
 jest.mock('@/features/squad/api/squad-api', () => ({
   getMySquad: jest.fn(),
+}));
+
+jest.mock('@/features/trophies/api/trophies-api', () => ({
+  getMyClubTrophies: jest.fn(),
+}));
+
+jest.mock('@/features/transfers/api/transfers-api', () => ({
+  createTransferNegotiation: jest.fn(),
+  getTransferMarket: jest.fn(),
+  listTransferNegotiations: jest.fn(),
+  respondTransferNegotiationAsSeller: jest.fn(),
+  sendTransferNegotiationOffer: jest.fn(),
 }));
 
 function TestProviders({ children }: PropsWithChildren) {
@@ -83,6 +113,10 @@ describe('club manager module screens', () => {
       height: 390,
       scale: 1,
       width: 844,
+    });
+    jest.spyOn(ReactNative.Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      const confirmButton = buttons?.find((button) => button.style !== 'cancel');
+      confirmButton?.onPress?.();
     });
 
     jest.mocked(getMyClub).mockResolvedValue({
@@ -162,14 +196,54 @@ describe('club manager module screens', () => {
         sponsors: {
           availableOffers: [
             {
-              id: 'sponsor-1',
-              name: 'Djezzy Local',
-              reputationRequired: 12,
-              seasonIncomeMinor: 3_500_000,
-              signingBonusMinor: 900_000,
-              tier: 'LOCAL',
+              contractType: 'SEASON',
+              description: 'Contrat simple et sécurisé pour tenir les salaires.',
+              guaranteedIncomeMinor: 4_900_000,
+              id: 'MOBILIZ',
+              name: 'Mobiliz',
+              payoutLabel: 'Contrat saison',
+              reputationRequired: 0,
+              recurringIncomeMinor: 0,
+              riskLabel: 'Stable',
+              seasonIncomeMinor: 4_900_000,
+              signingBonusMinor: 200_000,
+              tier: 'SEASON',
+              winBonusMinor: 0,
+            },
+            {
+              contractType: 'WEEKLY',
+              description: 'Versement régulier pour lisser les charges.',
+              guaranteedIncomeMinor: 5_600_000,
+              id: 'SONATRAK',
+              name: 'Sonatrak',
+              payoutLabel: 'Versement régulier',
+              reputationRequired: 10,
+              recurringIncomeMinor: 215_000,
+              riskLabel: 'Régulier',
+              seasonIncomeMinor: 5_600_000,
+              signingBonusMinor: 170_000,
+              tier: 'STABLE',
+              winBonusMinor: 0,
+            },
+            {
+              contractType: 'WIN_BONUS',
+              description: 'Prime à chaque victoire officielle.',
+              expectedWins: 6,
+              guaranteedIncomeMinor: 0,
+              id: 'CIVITAF',
+              name: 'Civitaf',
+              payoutLabel: 'Prime par victoire',
+              reputationRequired: 18,
+              recurringIncomeMinor: 0,
+              riskLabel: 'Performance',
+              seasonIncomeMinor: 6_000_000,
+              signingBonusMinor: 90_000,
+              tier: 'PERFORMANCE',
+              winBonusMinor: 1_000_000,
             },
           ],
+          contractExpiresAt: null,
+          contractLocked: false,
           current: null,
         },
         ticketSettings: {
@@ -177,6 +251,91 @@ describe('club manager module screens', () => {
           championshipTicketPriceMinor: 410,
           wilayaCupTicketPriceMinor: 520,
         },
+        guidance: {
+          matchBonusBounds: {
+            draw: { maxMinor: 90_000, minMinor: 0, recommendedMinor: 80_000 },
+            win: { maxMinor: 260_000, minMinor: 0, recommendedMinor: 180_000 },
+          },
+          rewards: {
+            algeriaCupWinnerMinor: 3_000_000,
+            championMinor: 5_000_000,
+            promotionMinor: 0,
+            runnerUpMinor: 3_200_000,
+            thirdPlaceMinor: 2_000_000,
+            wilayaCupWinnerMinor: 220_000,
+          },
+          ticketBounds: {
+            algeriaCup: { maxMinor: 950, minMinor: 350, recommendedMinor: 700 },
+            championship: { maxMinor: 700, minMinor: 250, recommendedMinor: 410 },
+            wilayaCup: { maxMinor: 650, minMinor: 220, recommendedMinor: 520 },
+          },
+          transferPlan: {
+            averageTargetPlayerValueMinor: 2_980_000,
+            maxSuggestedSignings: 5,
+            safeTransferBudgetMinor: 14_900_000,
+            safetyReserveMinor: 3_240_000,
+          },
+        },
+      },
+    });
+    jest.mocked(chooseFinanceSponsor).mockImplementation(() => getMyClubFinance());
+    jest.mocked(updateFinanceTicketSettings).mockImplementation(() => getMyClubFinance());
+    jest.mocked(updateFinanceMatchBonuses).mockImplementation(() => getMyClubFinance());
+    jest.mocked(getMyClubTrophies).mockResolvedValue({
+      trophies: {
+        club: {
+          id: 'club-1',
+          name: 'Bejaia FC',
+        },
+        recent: [
+          {
+            detail: 'Champion Wilaya - Saison 1 2026',
+            id: 'trophy-1',
+            seasonName: 'Saison 1 2026',
+            title: 'Champion Wilaya',
+            type: 'CHAMPION_WILAYA',
+            wonAt: '2026-06-01T12:00:00.000Z',
+          },
+        ],
+        totals: {
+          all: 1,
+          championships: 1,
+          cups: 0,
+        },
+        trophies: [
+          {
+            assetKey: 'champion-wilaya',
+            category: 'CHAMPIONSHIP',
+            count: 1,
+            label: 'Champion Wilaya',
+            order: 10,
+            type: 'CHAMPION_WILAYA',
+          },
+          {
+            assetKey: 'champion-regional',
+            category: 'CHAMPIONSHIP',
+            count: 0,
+            label: 'Champion Régional',
+            order: 30,
+            type: 'CHAMPION_REGIONAL',
+          },
+          {
+            assetKey: 'cup-centre',
+            category: 'CUP',
+            count: 0,
+            label: 'Coupe Centre',
+            order: 130,
+            type: 'CUP_CENTRE',
+          },
+          {
+            assetKey: 'cup-wilaya',
+            category: 'CUP',
+            count: 0,
+            label: 'Coupe Wilaya',
+            order: 110,
+            type: 'CUP_WILAYA',
+          },
+        ],
       },
     });
     jest.mocked(getMySquad).mockResolvedValue({
@@ -192,6 +351,143 @@ describe('club manager module screens', () => {
         }),
       ],
       teamOverall: 63,
+    });
+    jest.mocked(getTransferMarket).mockResolvedValue({
+      transferMarket: {
+        club: {
+          id: 'club-1',
+          name: 'Bejaia FC',
+        },
+        filters: {
+          age: { max: 29, min: 22 },
+          overall: { max: 64, min: 58 },
+          positions: ['CB', 'CM', 'LW'],
+          potential: { max: 75, min: 69 },
+          priceMinor: { max: 2_400_000, min: 1_600_000 },
+          sources: ['ALL', 'FREE_AGENT', 'LISTED_BY_CLUB'],
+        },
+        players: [
+          {
+            affordability: 'BUDGET_OK',
+            attributes: transferAttributesFixture({ crossing: 64, finishing: 57, pace: 68, passing: 66 }),
+            age: 24,
+            arrivalLabel: 'Arrivée au prochain mercato',
+            arrivalMode: 'NEXT_WINDOW',
+            clubName: null,
+            contractExpiresAt: '2027-06-30T00:00:00.000Z',
+            displayName: 'Nadir Aouali',
+            id: 'free-1',
+            negotiationStatusLabel: 'Négociation possible',
+            overall: 61,
+            position: 'CM',
+            preferredFoot: 'LEFT',
+            potential: 72,
+            releaseClauseMinor: 2_560_000,
+            salaryMinor: 160_000,
+            source: 'FREE_AGENT',
+            sourceLabel: 'Joueur libre',
+            valueMinor: 1_600_000,
+          },
+          {
+            affordability: 'BUDGET_OK',
+            attributes: transferAttributesFixture({ heading: 67, pace: 59, strength: 70, tackling: 68 }),
+            age: 27,
+            arrivalLabel: 'Arrivée au prochain mercato',
+            arrivalMode: 'NEXT_WINDOW',
+            clubName: 'NC Bordj',
+            contractExpiresAt: '2027-06-30T00:00:00.000Z',
+            displayName: 'Fares Bellil',
+            id: 'listed-1',
+            negotiationStatusLabel: 'Négociation possible',
+            overall: 64,
+            position: 'CB',
+            preferredFoot: 'RIGHT',
+            potential: 69,
+            releaseClauseMinor: 3_800_000,
+            salaryMinor: 210_000,
+            source: 'LISTED_BY_CLUB',
+            sourceLabel: 'Mis en vente',
+            valueMinor: 2_400_000,
+          },
+          {
+            affordability: 'BUDGET_OK',
+            attributes: transferAttributesFixture({ dribbling: 65, finishing: 61, pace: 71, technique: 64 }),
+            age: 22,
+            arrivalLabel: 'Arrivée au prochain mercato',
+            arrivalMode: 'NEXT_WINDOW',
+            clubName: null,
+            contractExpiresAt: null,
+            displayName: 'Islam Cherifi',
+            id: 'released-1',
+            negotiationStatusLabel: 'Négociation possible',
+            overall: 58,
+            position: 'LW',
+            preferredFoot: 'BOTH',
+            potential: 75,
+            releaseClauseMinor: null,
+            salaryMinor: 148_000,
+            source: 'FREE_AGENT',
+            sourceLabel: 'Joueur libre',
+            valueMinor: 1_820_000,
+          },
+        ],
+        summary: {
+          availablePlayers: 3,
+          averageTargetPlayerValueMinor: 2_800_000,
+          freeAgents: 2,
+          listedByClub: 1,
+          maxSuggestedSignings: 3,
+          retiredFiltered: 1,
+          safeTransferBudgetMinor: 8_400_000,
+          transferPressure: 14,
+        },
+        window: {
+          arrivalLabel: 'Arrivée au prochain mercato',
+          arrivalMode: 'NEXT_WINDOW',
+          closesAt: null,
+          code: 'CLOSED',
+          currentWindowLabel: null,
+          daysRemaining: null,
+          isOpen: false,
+          negotiationsAllowed: true,
+          nextWindowClosesAt: '2026-05-22T00:00:00.000Z',
+          nextWindowLabel: 'Mercato hivernal',
+          nextWindowOpensAt: '2026-05-19T00:00:00.000Z',
+        },
+      },
+    });
+    jest.mocked(listTransferNegotiations).mockResolvedValue({
+      negotiations: [],
+    });
+    jest.mocked(createTransferNegotiation).mockResolvedValue({
+      negotiation: transferNegotiationFixture({
+        id: 'neg-created',
+        playerId: 'free-1',
+        playerName: 'Nadir Aouali',
+        sellerClubId: null,
+        sellerClubName: null,
+        status: 'ACCEPTED',
+      }),
+    });
+    jest.mocked(sendTransferNegotiationOffer).mockResolvedValue({
+      negotiation: transferNegotiationFixture({
+        id: 'neg-counter',
+        playerId: 'free-1',
+        playerName: 'Nadir Aouali',
+        sellerClubId: null,
+        sellerClubName: null,
+        status: 'PLAYER_COUNTERED',
+      }),
+    });
+    jest.mocked(respondTransferNegotiationAsSeller).mockResolvedValue({
+      negotiation: transferNegotiationFixture({
+        id: 'incoming-neg',
+        playerId: 'listed-1',
+        playerName: 'Fares Bellil',
+        sellerClubId: 'club-1',
+        sellerClubName: 'Bejaia FC',
+        status: 'CLUB_COUNTERED',
+      }),
     });
     jest.mocked(getMySeason).mockResolvedValue({
       currentMatchday: 4,
@@ -232,7 +528,104 @@ describe('club manager module screens', () => {
         summaryEvents: [],
       },
       recentForm: ['V', 'N', 'D'],
-      scheduledMatches: [],
+      scheduledMatches: [
+        {
+          awayClubId: 'club-2',
+          awayClubName: 'US Akbou',
+          awayManagerName: null,
+          awayScore: 1,
+          awayStarters: [],
+          awayTeamOverall: 58,
+          competitionType: 'CHAMPIONSHIP',
+          cupRound: null,
+          cupRoundName: null,
+          homeClubId: 'club-1',
+          homeClubName: 'Bejaia FC',
+          homeManagerName: null,
+          homeScore: 2,
+          homeStarters: [],
+          homeTeamOverall: 63,
+          id: 'match-played-league',
+          isCurrentUserMatch: true,
+          matchday: 1,
+          playedAt: '2026-05-01T21:40:00.000Z',
+          scheduledAt: '2026-05-01T20:00:00.000Z',
+          stats: {
+            away: { fouls: 10, injuries: 0, possession: 46, redCards: 0, shots: 8, shotsOnTarget: 3, xG: 0.8, yellowCards: 2 },
+            home: { fouls: 8, injuries: 0, possession: 54, redCards: 0, shots: 13, shotsOnTarget: 6, xG: 1.9, yellowCards: 1 },
+          },
+          status: 'PLAYED',
+          substitutions: [],
+          summaryEvents: [
+            { clubId: 'club-1', description: 'Karim Bouali ouvre le score.', minute: 12, type: 'GOAL' },
+            { clubId: 'club-2', description: 'US Akbou égalise.', minute: 51, type: 'GOAL' },
+            { clubId: 'club-1', description: 'Yanis Haddad donne la victoire.', minute: 78, type: 'GOAL' },
+          ],
+        },
+        {
+          awayClubId: 'club-1',
+          awayClubName: 'Bejaia FC',
+          awayManagerName: null,
+          awayScore: 0,
+          awayStarters: [],
+          awayTeamOverall: 63,
+          competitionType: 'WILAYA_CUP',
+          cupRound: 1,
+          cupRoundName: 'Tour 1',
+          homeClubId: 'club-7',
+          homeClubName: 'JS Bejaia',
+          homeManagerName: null,
+          homeScore: 1,
+          homeStarters: [],
+          homeTeamOverall: 65,
+          id: 'match-played-cup',
+          isCurrentUserMatch: true,
+          matchday: 2,
+          playedAt: '2026-05-03T21:40:00.000Z',
+          scheduledAt: '2026-05-03T20:00:00.000Z',
+          stats: {
+            away: { fouls: 13, injuries: 1, possession: 49, redCards: 1, shots: 9, shotsOnTarget: 2, xG: 0.7, yellowCards: 3 },
+            home: { fouls: 11, injuries: 0, possession: 51, redCards: 0, shots: 10, shotsOnTarget: 4, xG: 1.2, yellowCards: 2 },
+          },
+          status: 'PLAYED',
+          substitutions: [],
+          summaryEvents: [
+            { clubId: 'club-7', description: 'JS Bejaia marque en coupe.', minute: 66, type: 'GOAL' },
+          ],
+        },
+        {
+          awayClubId: 'club-8',
+          awayClubName: 'RC Seddouk',
+          awayManagerName: null,
+          awayScore: 1,
+          awayStarters: [],
+          awayTeamOverall: 55,
+          competitionType: 'FRIENDLY',
+          cupRound: null,
+          cupRoundName: null,
+          homeClubId: 'club-1',
+          homeClubName: 'Bejaia FC',
+          homeManagerName: null,
+          homeScore: 1,
+          homeStarters: [],
+          homeTeamOverall: 63,
+          id: 'match-played-friendly',
+          isCurrentUserMatch: true,
+          matchday: 3,
+          playedAt: '2026-05-04T19:40:00.000Z',
+          scheduledAt: '2026-05-04T18:00:00.000Z',
+          stats: {
+            away: { fouls: 7, injuries: 0, possession: 44, redCards: 0, shots: 7, shotsOnTarget: 2, xG: 0.6, yellowCards: 1 },
+            home: { fouls: 6, injuries: 0, possession: 56, redCards: 0, shots: 11, shotsOnTarget: 5, xG: 1.4, yellowCards: 0 },
+          },
+          status: 'PLAYED',
+          substitutions: [],
+          summaryEvents: [
+            { clubId: 'club-1', description: 'Bejaia FC marque en amical.', minute: 34, type: 'GOAL' },
+            { clubId: 'club-8', description: 'RC Seddouk égalise.', minute: 72, type: 'GOAL' },
+          ],
+        },
+      ],
       season: {
         code: '2026',
         id: 'season-1',
@@ -397,58 +790,478 @@ describe('club manager module screens', () => {
     });
   });
 
+  it('opens a finance adviser email and sends the manager to the finance office', async () => {
+    jest.mocked(getManagerInbox).mockResolvedValue({
+      inbox: {
+        items: [
+          inboxItemFixture('message-finance', 'finance:sponsor-needed', 'Sponsor à choisir avant de lancer la saison', 'NEWS', 'HIGH', 'Conseiller financier', '2026-05-04T12:00:00.000Z'),
+        ],
+        playerCount: 0,
+        socialCount: 0,
+        unreadCount: 0,
+        urgentCount: 0,
+      },
+    });
+
+    render(<ClubManagerMailScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir mail Sponsor à choisir avant de lancer la saison' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir finance' }));
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith('/club/manager-office/finance');
+    });
+  });
+
   it('renders a detailed finance office', async () => {
     render(<ClubManagerFinanceScreen />, { wrapper: TestProviders });
 
     expect((await screen.findAllByText('Finance')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Trésorerie')).toBeTruthy();
-    expect(screen.getAllByText('Budget club').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('finance-dashboard')).toBeTruthy();
+    expect(await screen.findByText('Mobiliz')).toBeTruthy();
+    expect(screen.getAllByText('Budget actuel').length).toBeGreaterThan(0);
     expect((await screen.findAllByText('42,5 M DZD')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Billetterie')).toBeTruthy();
+    expect(screen.getByText('Choisir un sponsor')).toBeTruthy();
+    expect(screen.getByText('Lecture rapide')).toBeTruthy();
+    expect(screen.getByText('Sonatrak')).toBeTruthy();
+    expect(screen.getByText('Civitaf')).toBeTruthy();
+    expect(screen.getByTestId('sponsor-logo-mobiliz')).toBeTruthy();
+    expect(screen.getByTestId('sponsor-logo-sonatrak')).toBeTruthy();
+    expect(screen.getByTestId('sponsor-logo-civitaf')).toBeTruthy();
+    expect(screen.getByText('Tarifs billetterie')).toBeTruthy();
+    expect(screen.getByText('Primes de match')).toBeTruthy();
+    expect(screen.getByText('Charges et installations')).toBeTruthy();
+    expect(screen.getByText('Primes titres et coupes')).toBeTruthy();
+    expect(screen.queryByText('Coupe Algérie')).toBeNull();
   });
 
-  it('renders a detailed transfer office', async () => {
+  it('lets the manager sign a sponsor and adjust finance controls', async () => {
+    render(<ClubManagerFinanceScreen />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Signer Mobiliz' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Augmenter prix billet championnat finance' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Enregistrer tarifs' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Diminuer prime victoire finance' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Enregistrer primes' }));
+
+    await waitFor(() => {
+      expect(ReactNative.Alert.alert).toHaveBeenCalledWith(
+        'Signer Mobiliz',
+        expect.stringContaining('Budget après signature'),
+        expect.any(Array),
+      );
+      expect(ReactNative.Alert.alert).toHaveBeenCalledWith(
+        'Enregistrer tarifs',
+        expect.stringContaining('Recette domicile estimée'),
+        expect.any(Array),
+      );
+      expect(ReactNative.Alert.alert).toHaveBeenCalledWith(
+        'Enregistrer primes',
+        expect.stringContaining('Coût si victoire'),
+        expect.any(Array),
+      );
+      expect(jest.mocked(chooseFinanceSponsor).mock.calls[0]?.[0]).toBe('MOBILIZ');
+      expect(jest.mocked(updateFinanceTicketSettings).mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          championshipTicketPriceMinor: 420,
+        }),
+      );
+      expect(jest.mocked(updateFinanceMatchBonuses).mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          winBonusMinor: 179_000,
+        }),
+      );
+    });
+  });
+
+  it('locks sponsor changes while a season sponsor contract is active', async () => {
+    const baseResponse = await jest.mocked(getMyClubFinance)();
+    const activeSponsor = baseResponse.finance.sponsors.availableOffers[0]!;
+    jest.mocked(getMyClubFinance).mockClear();
+    jest.mocked(getMyClubFinance).mockResolvedValue({
+      finance: {
+        ...baseResponse.finance,
+        sponsors: {
+          ...baseResponse.finance.sponsors,
+          contractExpiresAt: '2027-05-05T00:00:00.000Z',
+          contractLocked: true,
+          current: activeSponsor,
+        },
+      },
+    });
+
+    render(<ClubManagerFinanceScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByRole('button', { name: 'Mobiliz actif' })).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Signer Sonatrak' }));
+
+    expect(chooseFinanceSponsor).not.toHaveBeenCalled();
+  });
+
+  it('renders a detailed transfer market with negotiation allowed while closed', async () => {
     render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
 
     expect((await screen.findAllByText('Transfert et recrutement')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Budget recrutement').length).toBeGreaterThan(0);
-    expect(screen.getByText('Postes prioritaires')).toBeTruthy();
-    expect(screen.getByText('Ailiers rapides')).toBeTruthy();
+    expect(await screen.findByTestId('transfer-market-dashboard')).toBeTruthy();
+    expect(screen.getByText('Marché des joueurs')).toBeTruthy();
+    expect(screen.getByText('Mercato fermé')).toBeTruthy();
+    expect(await screen.findByText('Nadir Aouali')).toBeTruthy();
+    expect(screen.getByText('Mercato hivernal le 19/05')).toBeTruthy();
+    expect(screen.getAllByText('Négociation possible').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Arrivée au prochain mercato').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Joueur libre').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Mis en vente').length).toBeGreaterThan(0);
+    expect(screen.getByText('Salaire approx.')).toBeTruthy();
+    expect(screen.getByText('160 000 DZD')).toBeTruthy();
+    expect(screen.queryByText('Contrat résilié')).toBeNull();
+    expect(screen.getByText('Fares Bellil')).toBeTruthy();
+    expect(screen.getByText('Page 1 / 1')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Négocier Nadir Aouali' })).toBeNull();
+    expect(screen.queryByPlaceholderText('GEN min')).toBeNull();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Afficher filtres transfert' }));
+
+    expect(screen.getByRole('button', { name: 'Changer situation joueur transfert' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Changer poste transfert' })).toBeTruthy();
+    fireEvent.changeText(screen.getByPlaceholderText('Prix max (M)'), '100');
+
+    await waitFor(() => {
+      expect(screen.getByText('Fares Bellil')).toBeTruthy();
+    });
+
+    fireEvent.changeText(screen.getByPlaceholderText('Prix max (M)'), '2');
+
+    await waitFor(() => {
+      expect(screen.getByText('Nadir Aouali')).toBeTruthy();
+      expect(screen.queryByText('Fares Bellil')).toBeNull();
+    });
+
+    fireEvent.changeText(screen.getByPlaceholderText('Prix max (M)'), '');
+    fireEvent.changeText(screen.getByPlaceholderText('Âge'), '22');
+
+    await waitFor(() => {
+      expect(screen.getByText('Islam Cherifi')).toBeTruthy();
+      expect(screen.queryByText('Nadir Aouali')).toBeNull();
+    });
+
+    fireEvent.press(screen.getByRole('button', { name: 'Réinitialiser les filtres transfert' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir fiche Nadir Aouali' }));
+
+    expect(await screen.findByTestId('transfer-player-sheet')).toBeTruthy();
+    expect(screen.getByText('ATTRIBUTS CLÉS')).toBeTruthy();
+    expect(screen.getByText('Fin de contrat')).toBeTruthy();
+    expect(screen.getByText('Valeur')).toBeTruthy();
+    expect(screen.getAllByText('Technique').length).toBeGreaterThan(0);
+    expect(screen.getByText('Physique')).toBeTruthy();
+    expect(screen.getByText('Mental')).toBeTruthy();
+    expect(screen.getByText('Gardien')).toBeTruthy();
+    expect(screen.getByText('Gauche')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Négocier Nadir Aouali' })).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Négocier Nadir Aouali' }));
+
+    expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    expect(screen.getByText('Négociation joueur')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Envoyer offre au joueur de Nadir Aouali' }));
+
+    await waitFor(() => {
+      expect(createTransferNegotiation).toHaveBeenCalled();
+      expect(jest.mocked(createTransferNegotiation).mock.calls[0][0]).toEqual({
+        playerId: 'free-1',
+        terms: expect.objectContaining({
+          role: 'IMPORTANT',
+          salaryMinor: 160_000,
+          transferFeeMinor: 0,
+          years: 3,
+        }),
+      });
+    });
+    expect((await screen.findAllByText('Accord trouvé')).length).toBeGreaterThan(0);
+
+    fireEvent.press(screen.getByRole('button', { name: 'Fermer fiche joueur' }));
+  });
+
+  it('shows incoming human-manager transfer offers and lets the seller counter', async () => {
+    jest.mocked(listTransferNegotiations).mockResolvedValue({
+      negotiations: [
+        transferNegotiationFixture({
+          id: 'incoming-neg',
+          playerId: 'listed-1',
+          playerName: 'Fares Bellil',
+          sellerClubId: 'club-1',
+          sellerClubName: 'Bejaia FC',
+          status: 'WAITING_CLUB',
+        }),
+      ],
+    });
+
+    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Négociations en cours')).toBeTruthy();
+    expect(await screen.findByText('Offre reçue')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir négociation Fares Bellil' }));
+
+    expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    expect(screen.getByText('Réponse club vendeur')).toBeTruthy();
+    fireEvent.changeText(screen.getByPlaceholderText('Prix transfert'), '3');
+    fireEvent.press(screen.getByRole('button', { name: 'Contre-proposer pour Fares Bellil' }));
+
+    await waitFor(() => {
+      expect(respondTransferNegotiationAsSeller).toHaveBeenCalled();
+      expect(jest.mocked(respondTransferNegotiationAsSeller).mock.calls[0][0]).toEqual({
+        decision: 'COUNTER',
+        negotiationId: 'incoming-neg',
+        terms: expect.objectContaining({
+          transferFeeMinor: 3_000_000,
+        }),
+      });
+    });
+  });
+
+  it('starts a listed player negotiation with the selling club before the player', async () => {
+    jest.mocked(createTransferNegotiation).mockResolvedValueOnce({
+      negotiation: transferNegotiationFixture({
+        id: 'listed-neg-created',
+        playerId: 'listed-1',
+        playerName: 'Fares Bellil',
+        sellerClubId: 'seller-club-1',
+        sellerClubName: 'NC Bordj',
+        status: 'WAITING_CLUB',
+      }),
+    });
+
+    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Fares Bellil')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir fiche Fares Bellil' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Négocier Fares Bellil' }));
+
+    expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    expect(screen.getByText('Négociation club vendeur')).toBeTruthy();
+    expect(screen.getByText(/D'abord l'accord du club vendeur/i)).toBeTruthy();
+    expect(screen.queryByPlaceholderText('Salaire')).toBeNull();
+
+    fireEvent.changeText(screen.getByPlaceholderText('Prix transfert'), '2.5');
+    fireEvent.press(screen.getByRole('button', { name: 'Envoyer offre au club de Fares Bellil' }));
+
+    await waitFor(() => {
+      expect(createTransferNegotiation).toHaveBeenCalled();
+      expect(jest.mocked(createTransferNegotiation).mock.calls[0][0]).toEqual({
+        playerId: 'listed-1',
+        terms: expect.objectContaining({
+          transferFeeMinor: 2_500_000,
+        }),
+      });
+    });
+    expect((await screen.findAllByText('Attente club')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Offre envoyée par le manager.')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Fermer négociation transfert' }));
+
+    expect(await screen.findByText('Offre envoyée')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Ouvrir négociation Fares Bellil' })).toBeTruthy();
   });
 
   it('renders a detailed contract office', async () => {
     render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
 
-    expect((await screen.findAllByText('Négociation contrat')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Contrats à renouveler')).toBeTruthy();
+    expect((await screen.findAllByText('Négociations')).length).toBeGreaterThan(0);
+    expect(await screen.findByTestId('contract-negotiation-dashboard')).toBeTruthy();
+    expect(screen.getByText('Contrats à 1 saison')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Renouveler Samir Amrane' })).toBeTruthy();
     expect(screen.getAllByText('Masse salariale').length).toBeGreaterThan(0);
     expect((await screen.findAllByText('1,4 M DZD')).length).toBeGreaterThan(0);
+
+    fireEvent.press(screen.getByRole('button', { name: 'Renouveler Samir Amrane' }));
+
+    expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    expect(screen.getByText('Négociation joueur')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Envoyer offre au joueur de Samir Amrane' }));
+
+    await waitFor(() => {
+      expect(createTransferNegotiation).toHaveBeenCalled();
+      expect(jest.mocked(createTransferNegotiation).mock.calls[0][0]).toEqual({
+        playerId: 'p-3',
+        terms: expect.objectContaining({
+          transferFeeMinor: 0,
+          years: 3,
+        }),
+      });
+    });
+  });
+
+  it('updates the squad contract and closes the renewal modal after accepted renewal', async () => {
+    jest.mocked(useLocalSearchParams).mockReturnValue({ playerId: 'p-3' });
+    jest.mocked(createTransferNegotiation).mockResolvedValueOnce({
+      negotiation: transferNegotiationFixture({
+        id: 'renewal-accepted',
+        kind: 'CONTRACT_RENEWAL',
+        playerId: 'p-3',
+        playerName: 'Samir Amrane',
+        releaseClauseMinor: 9_000_000,
+        salaryMinor: 900_000,
+        sellerClubId: null,
+        sellerClubName: null,
+        status: 'ACCEPTED',
+        years: 4,
+      }),
+    });
+
+    render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Envoyer offre au joueur de Samir Amrane' }));
+
+    await waitFor(async () => {
+      expect((await screen.findAllByText('Accord trouvé')).length).toBeGreaterThan(0);
+    });
+
+    fireEvent.press(screen.getByRole('button', { name: 'Fermer négociation transfert' }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('transfer-negotiation-modal')).toBeNull();
+    });
+    expect(screen.queryByRole('button', { name: 'Renouveler Samir Amrane' })).toBeNull();
+  });
+
+  it('shows active negotiations first, one-season contracts below, then negotiation history', async () => {
+    jest.mocked(getMySquad).mockResolvedValue({
+      players: [
+        playerFixture('p-2', 'Yanis Haddad', 'LW', 62, 82, 19, 320_000, '2027-06-30T00:00:00.000Z'),
+        playerFixture('p-3', 'Samir Amrane', 'CB', 59, 70, 29, 610_000, '2026-07-15T00:00:00.000Z'),
+        playerFixture('p-4', 'Long Contrat', 'ST', 60, 68, 25, 300_000, '2028-06-30T00:00:00.000Z'),
+      ],
+      teamOverall: 61,
+    });
+    jest.mocked(listTransferNegotiations).mockResolvedValue({
+      negotiations: [
+        transferNegotiationFixture({
+          id: 'active-outgoing',
+          playerId: 'listed-9',
+          playerName: 'Hamza Kaci',
+          sellerClubId: 'seller-club-2',
+          sellerClubName: 'US Akbou',
+          status: 'WAITING_CLUB',
+        }),
+        transferNegotiationFixture({
+          id: 'active-incoming',
+          playerId: 'p-3',
+          playerName: 'Samir Amrane',
+          sellerClubId: 'club-1',
+          sellerClubName: 'Bejaia FC',
+          status: 'CLUB_COUNTERED',
+        }),
+        transferNegotiationFixture({
+          id: 'accepted-free',
+          playerId: 'free-1',
+          playerName: 'Nadir Aouali',
+          sellerClubId: null,
+          sellerClubName: null,
+          status: 'ACCEPTED',
+        }),
+      ],
+    });
+
+    render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByTestId('contract-negotiation-dashboard')).toBeTruthy();
+    expect(await screen.findByText('Négociations en cours')).toBeTruthy();
+    expect(await screen.findByText('Hamza Kaci')).toBeTruthy();
+    expect((await screen.findAllByText('Offre envoyée')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Offre reçue')).toBeTruthy();
+    expect(await screen.findByText('Contrats à 1 saison')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Renouveler Yanis Haddad' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Renouveler Samir Amrane' })).toBeTruthy();
+    expect(screen.queryByText('Long Contrat')).toBeNull();
+    expect(screen.getByText('Historique')).toBeTruthy();
+    expect(screen.getByText('Nadir Aouali')).toBeTruthy();
+    expect(screen.getByText('Accord trouvé')).toBeTruthy();
   });
 
   it('renders a detailed trophies office', async () => {
     render(<ClubManagerTrophiesScreen />, { wrapper: TestProviders });
 
     expect((await screen.findAllByText('Trophées')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Objectifs trophées')).toBeTruthy();
-    expect(screen.getAllByText('Championnat').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Coupe Wilaya').length).toBeGreaterThan(0);
+    expect(screen.getByText('Palmarès championnat')).toBeTruthy();
+    expect(screen.getByText('Palmarès coupes')).toBeTruthy();
+    expect(screen.getAllByText('Champion Wilaya').length).toBeGreaterThan(0);
+    expect(screen.getByText('Coupe Centre')).toBeTruthy();
+    expect(await screen.findByText('Champion Wilaya - Saison 1 2026')).toBeTruthy();
+    expect(screen.queryByText('Objectifs trophées')).toBeNull();
+    expect(screen.queryByText('Différence')).toBeNull();
+    expect(screen.queryByText('Champion Ligue 1')).toBeNull();
+    expect(screen.queryByText('Champion Ligue 2')).toBeNull();
+    expect(screen.queryByText('Coupe Nord')).toBeNull();
+    expect(screen.queryByText('Coupe Est')).toBeNull();
+    expect(screen.queryByText('Coupe Ouest')).toBeNull();
+    expect(screen.queryByText('Coupe Sud')).toBeNull();
+  });
+
+  it('keeps fallback trophies limited to the club zone while trophies are loading', async () => {
+    jest.mocked(getMyClubTrophies).mockReturnValue(new Promise(() => undefined) as never);
+
+    render(<ClubManagerTrophiesScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Coupe Centre')).toBeTruthy();
+    expect(screen.queryByText('Coupe Est')).toBeNull();
+    expect(screen.queryByText('Coupe Ouest')).toBeNull();
+    expect(screen.queryByText('Coupe Sud')).toBeNull();
   });
 
   it('renders a detailed achievements office', async () => {
     render(<ClubManagerAchievementsScreen />, { wrapper: TestProviders });
 
     expect((await screen.findAllByText('Réalisations')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Réalisations club')).toBeTruthy();
-    expect(screen.getByText('Fondation du club')).toBeTruthy();
-    expect(screen.getAllByText('Progression').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('achievements-dashboard')).toBeTruthy();
+    expect(screen.getByText('Débloquées')).toBeTruthy();
+    expect(screen.getAllByText('En cours').length).toBeGreaterThan(0);
+    expect(screen.getByText('Matchs')).toBeTruthy();
+    expect(screen.getByText('Buts')).toBeTruthy();
+    expect(screen.getByText('Coups de pied arrêtés')).toBeTruthy();
+    expect(screen.getByText('Titres')).toBeTruthy();
+    expect(screen.getByText('Club')).toBeTruthy();
+    expect(screen.getByText('Effectif')).toBeTruthy();
+    expect(screen.getByText('Première victoire')).toBeTruthy();
+    expect(screen.getByText('Premier but')).toBeTruthy();
+    expect(screen.getByText('Premier penalty')).toBeTruthy();
+    expect(screen.getByText('Premier coup franc')).toBeTruthy();
+    expect(screen.getByText('10 coups francs')).toBeTruthy();
+    expect(screen.getByText('Premier titre')).toBeTruthy();
+    expect(screen.getByText('3 titres d’affilée')).toBeTruthy();
+    expect(screen.getByText('Sponsor signé')).toBeTruthy();
+    expect(screen.getByText('Génération dorée')).toBeTruthy();
+    expect(screen.getAllByText('À suivre').length).toBeGreaterThan(0);
   });
 
   it('renders a detailed statistics office', async () => {
     render(<ClubManagerStatisticsScreen />, { wrapper: TestProviders });
 
     expect((await screen.findAllByText('Statistiques')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Tableau statistiques')).toBeTruthy();
-    expect(screen.getAllByText('Classement').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('statistics-dashboard')).toBeTruthy();
+    expect(screen.getByText('Matchs joués')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('6').length).toBeGreaterThan(0));
+    expect(screen.getAllByText('Bilan').length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText('2-2-2').length).toBeGreaterThan(0));
+    expect(screen.getByText('Buts')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('8/6').length).toBeGreaterThan(0));
+    expect(screen.getByText('Bilan général')).toBeTruthy();
+    expect(screen.getByText('Par compétition')).toBeTruthy();
+    expect(screen.getByText('Championnat')).toBeTruthy();
+    expect(screen.getByText('Coupes')).toBeTruthy();
+    expect(screen.getByText('Matchs amicaux')).toBeTruthy();
+    expect(screen.getByText('Discipline')).toBeTruthy();
+    expect(screen.getByText('Cartons jaunes')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('4').length).toBeGreaterThan(0));
+    expect(screen.getByText('Cartons rouges')).toBeTruthy();
+    expect(screen.getByText('Performance match')).toBeTruthy();
+    expect(screen.getByText('Tirs')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('33').length).toBeGreaterThan(0));
+    expect(screen.getByText('Homme du match')).toBeTruthy();
+    expect(screen.getByText('À brancher')).toBeTruthy();
+    expect(screen.getByText('Derniers matchs')).toBeTruthy();
+    expect(screen.getByText('Bejaia FC 1-1 RC Seddouk')).toBeTruthy();
     expect((await screen.findAllByText('3e')).length).toBeGreaterThan(0);
   });
 });
@@ -518,6 +1331,146 @@ function playerFixture(
     preferredFoot: 'RIGHT' as const,
     ratingTrendTags: ['stable'],
     status: 'AVAILABLE' as const,
+  };
+}
+
+function transferNegotiationFixture({
+  id,
+  kind,
+  playerId,
+  playerName,
+  releaseClauseMinor,
+  salaryMinor,
+  sellerClubId,
+  sellerClubName,
+  status,
+  transferFeeMinor,
+  years,
+}: {
+  id: string;
+  kind?: 'CONTRACT_RENEWAL' | 'FREE_AGENT' | 'TRANSFER';
+  playerId: string;
+  playerName: string;
+  releaseClauseMinor?: number;
+  salaryMinor?: number;
+  sellerClubId: string | null;
+  sellerClubName: string | null;
+  status: 'ACCEPTED' | 'CLUB_COUNTERED' | 'PLAYER_COUNTERED' | 'WAITING_CLUB';
+  transferFeeMinor?: number;
+  years?: number;
+}) {
+  const negotiationKind = kind ?? (sellerClubId ? ('TRANSFER' as const) : ('FREE_AGENT' as const));
+  const nextReleaseClauseMinor = releaseClauseMinor ?? 4_200_000;
+  const nextSalaryMinor = salaryMinor ?? 240_000;
+  const nextTransferFeeMinor = transferFeeMinor ?? (sellerClubId ? 2_700_000 : 0);
+  const nextYears = years ?? 3;
+  const sellerClub = sellerClubId
+    ? {
+        budgetMinor: 12_000_000,
+        id: sellerClubId,
+        kind: 'HUMAN' as const,
+        name: sellerClubName ?? 'Club vendeur',
+        reputation: 22,
+        seasonId: 'season-1',
+        squadStrength: 58,
+      }
+    : null;
+
+  return {
+    negotiation: {
+      acceptedAt: status === 'ACCEPTED' ? '2026-05-06T11:00:00.000Z' : null,
+      buyerClub: {
+        budgetMinor: 42_500_000,
+        id: 'club-1',
+        kind: 'HUMAN' as const,
+        name: 'Bejaia FC',
+        reputation: 24,
+        seasonId: 'season-1',
+        squadStrength: 58,
+      },
+      buyerClubId: 'club-1',
+      cashAddonMinor: 0,
+      createdAt: '2026-05-06T10:00:00.000Z',
+      exchangePlayer: null,
+      exchangePlayerId: null,
+      expiresAt: '2026-05-09T10:00:00.000Z',
+      id,
+      kind: negotiationKind,
+      metadata: null,
+      patience: 100,
+      player: {
+        age: 24,
+        clubId: sellerClubId,
+        clubKind: sellerClubId ? 'HUMAN' as const : null,
+        clubName: sellerClubName,
+        currentSalaryMinor: 160_000,
+        displayName: playerName,
+        id: playerId,
+        marketValueMinor: 2_600_000,
+        morale: 72,
+        overall: 64,
+        personality: 'PROFESSIONAL',
+        position: 'CM',
+        potential: 72,
+      },
+      playerId,
+      releaseClauseMinor: nextReleaseClauseMinor,
+      responseDueAt: null,
+      role: 'IMPORTANT' as const,
+      round: 1,
+      salaryMinor: nextSalaryMinor,
+      sellerClub,
+      sellerClubId,
+      signingBonusMinor: 180_000,
+      stage: status === 'ACCEPTED' ? ('COMPLETED' as const) : negotiationKind === 'TRANSFER' ? ('CLUB' as const) : ('PLAYER' as const),
+      status,
+      transferFeeMinor: nextTransferFeeMinor,
+      updatedAt: '2026-05-06T10:00:00.000Z',
+      years: nextYears,
+    },
+    timeline: [
+      {
+        acceptanceScore: null,
+        actor: 'BUYER_MANAGER' as const,
+        cashAddonMinor: 0,
+        createdAt: '2026-05-06T10:00:00.000Z',
+        decision: 'OFFER' as const,
+        exchangePlayerId: null,
+        id: `${id}-offer-1`,
+        message: 'Offre envoyée par le manager.',
+        releaseClauseMinor: nextReleaseClauseMinor,
+        role: 'IMPORTANT' as const,
+        salaryMinor: nextSalaryMinor,
+        signingBonusMinor: 180_000,
+        transferFeeMinor: nextTransferFeeMinor,
+        years: nextYears,
+      },
+    ],
+  };
+}
+
+function transferAttributesFixture(overrides: Partial<Record<string, number>> = {}) {
+  return {
+    agility: 58,
+    crossing: 57,
+    decisions: 56,
+    dribbling: 59,
+    finishing: 55,
+    handling: 50,
+    heading: 54,
+    leadership: 52,
+    pace: 60,
+    passing: 61,
+    positioning: 57,
+    reflexes: 50,
+    setPieces: 53,
+    stamina: 62,
+    strength: 58,
+    tackling: 56,
+    technique: 60,
+    vision: 59,
+    workRate: 63,
+    ...overrides,
   };
 }
 

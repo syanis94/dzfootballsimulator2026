@@ -8,6 +8,10 @@ CREATE TYPE "FriendlyChallengeStatus" AS ENUM ('PENDING', 'ACCEPTED', 'REJECTED'
 ALTER TABLE "User" ADD COLUMN "friendCode" TEXT NOT NULL DEFAULT '',
                    ADD COLUMN "lastActiveAt" TIMESTAMP(3);
 
+-- Generate unique friend codes for existing users
+UPDATE "User" SET "friendCode" = upper(substring(md5(random()::text || id || gen_random_uuid()::text) from 1 for 8))
+WHERE "friendCode" = '';
+
 -- CreateIndex
 CREATE UNIQUE INDEX "User_friendCode_key" ON "User"("friendCode");
 
@@ -44,6 +48,9 @@ CREATE TABLE "FriendlyChallenge" (
     "challengerClubId" TEXT NOT NULL,
     "challengedClubId" TEXT NOT NULL,
     "status" "FriendlyChallengeStatus" NOT NULL DEFAULT 'PENDING',
+    "scheduledAt" TIMESTAMP(3),
+    "venue" TEXT NOT NULL DEFAULT 'HOME',
+    "fixtureId" TEXT,
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -62,6 +69,7 @@ CREATE INDEX "FriendMessage_receiverId_readAt_idx" ON "FriendMessage"("receiverI
 
 -- CreateIndex: FriendlyChallenge
 CREATE INDEX "FriendlyChallenge_challengedClubId_status_idx" ON "FriendlyChallenge"("challengedClubId", "status");
+CREATE INDEX "FriendlyChallenge_fixtureId_idx" ON "FriendlyChallenge"("fixtureId");
 
 -- AddForeignKey
 ALTER TABLE "Friendship" ADD CONSTRAINT "Friendship_requesterId_fkey" FOREIGN KEY ("requesterId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;

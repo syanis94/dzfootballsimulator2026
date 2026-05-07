@@ -13,6 +13,7 @@ const authUserSchema = z.object({
   createdAt: z.string(),
   email: z.string().email().nullable(),
   emailVerified: z.boolean(),
+  friendCode: z.string().optional().default('').catch(''),
   id: z.string(),
   managerName: z.string(),
   type: z.enum(['REGISTERED', 'GUEST']),

@@ -16,7 +16,7 @@ import {
   WalletCards,
   Wrench,
 } from 'lucide-react-native';
-import { ActivityIndicator, ImageBackground, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, ImageBackground, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getMyClub, type Club } from '@/features/clubs/api/clubs-api';
@@ -183,7 +183,7 @@ export function ClubInstallationDetailScreen() {
   return (
     <ImageBackground resizeMode="cover" source={stadiumBackground} style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={[]} style={styles.screen}>
+      <SafeAreaView edges={['top','left','right']} style={styles.screen}>
         <View style={[styles.content, { gap: scale.s(8), paddingHorizontal: scale.sx(42), paddingTop: scale.sy(8) }]}>
           <DetailHeader config={config} facility={facility} scale={scale} />
 
@@ -200,7 +200,15 @@ export function ClubInstallationDetailScreen() {
                   disabled={!canStartFacilityUpgrade(facility, budgetMinor) || upgradeMutation.isPending}
                   facility={facility}
                   budgetMinor={budgetMinor}
-                  onUpgrade={() => upgradeMutation.mutate(config.facilityType)}
+                  onUpgrade={() =>
+                    confirmFacilityUpgrade({
+                      budgetMinor,
+                      config,
+                      economy,
+                      facility,
+                      onConfirm: () => upgradeMutation.mutate(config.facilityType),
+                    })
+                  }
                   scale={scale}
                 />
               </View>
@@ -1018,6 +1026,48 @@ function buildDevelopmentNotes(id: InstallationId, facility: FacilityView) {
         getNextEffectLabel(facility) ? `Prochain effet : ${getNextEffectLabel(facility)}` : 'Niveau maximum atteint',
       ];
   }
+}
+
+function confirmFacilityUpgrade({
+  budgetMinor,
+  config,
+  economy,
+  facility,
+  onConfirm,
+}: {
+  budgetMinor: number;
+  config: InstallationConfig;
+  economy: ClubEconomySummary;
+  facility: FacilityView;
+  onConfirm: () => void;
+}) {
+  const upgradeCost = getFacilityUpgradeCostMinor(facility);
+  if (upgradeCost === null) {
+    onConfirm();
+    return;
+  }
+
+  const nextBudgetMinor = Math.max(0, budgetMinor - upgradeCost);
+  const maintenanceDeltaMinor = config.id === 'stadium'
+    ? calculateStadiumMaintenanceDelta(economy, facility)
+    : 0;
+  const nextEffect = getNextEffectLabel(facility) ?? 'Niveau maximum atteint';
+
+  Alert.alert(
+    "Confirmer l'amélioration",
+    [
+      `${config.title} niveau ${facility.level} vers ${getNextFacilityLevel(facility)}`,
+      `Coût: ${formatCompactMoney(upgradeCost, 1)}`,
+      `Nouveau budget: ${formatCompactMoney(nextBudgetMinor, 1)}`,
+      maintenanceDeltaMinor > 0 ? `Maintenance: +${formatCompactMoney(maintenanceDeltaMinor, 1)}` : 'Maintenance: stable',
+      `Durée estimée: ${estimateUpgradeDurationDays(facility)} jours`,
+      `Effet: ${nextEffect}`,
+    ].join('\n'),
+    [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Confirmer', onPress: onConfirm },
+    ],
+  );
 }
 
 function updateTicketDraft(draft: FinanceTicketSettings, key: TicketPriceKey, delta: number): FinanceTicketSettings {

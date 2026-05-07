@@ -91,9 +91,80 @@ describe('SquadService', () => {
 
     assert.equal(recoveredAt, now);
     assert.equal(squad.players.length, 1);
-    assert.equal(squad.players[0]?.overall, 64);
+    assert.equal(squad.players[0]?.overall, 55);
     assert.equal(squad.players[0]?.clubName, 'DZ United');
-    assert.equal(squad.teamOverall, 64);
+    assert.equal(squad.teamOverall, 55);
+  });
+
+  it('compresses legacy high Wilaya ratings before returning the squad', async () => {
+    const repository: SquadRepository = {
+      async ensureSquadsForManager() {},
+      async findPlayerOwnedByManager() {
+        return null;
+      },
+      async findSquadByManager() {
+        return [
+          createPlayerRecord({
+            overallBase: 64,
+            overallCurrent: 63,
+            potential: 88,
+          }),
+        ];
+      },
+      async updatePlayerStatus() {
+        throw new Error('not used');
+      },
+      async updatePlayerProfile() {
+        throw new Error('not used');
+      },
+      async findRolesByClubId() {
+        return null;
+      },
+      async upsertRoles() {
+        throw new Error('not used');
+      },
+    };
+    const service = new SquadService(repository);
+
+    const squad = await service.getMySquad('manager-1');
+
+    assert.equal(squad.players[0]?.overall, 54);
+    assert.equal(squad.players[0]?.overallCurrent, 54);
+    assert.equal(squad.players[0]?.overallBase, 55);
+    assert.equal(squad.players[0]?.potential, 75);
+  });
+
+  it('normalizes legacy oversized contract values before returning the squad', async () => {
+    const repository: SquadRepository = {
+      async ensureSquadsForManager() {},
+      async findPlayerOwnedByManager() {
+        return null;
+      },
+      async findSquadByManager() {
+        return [createPlayerRecord()];
+      },
+      async updatePlayerStatus() {
+        throw new Error('not used');
+      },
+      async updatePlayerProfile() {
+        throw new Error('not used');
+      },
+      async findRolesByClubId() {
+        return null;
+      },
+      async upsertRoles() {
+        throw new Error('not used');
+      },
+    };
+    const service = new SquadService(repository);
+
+    const squad = await service.getMySquad('manager-1');
+    const contract = squad.players[0]?.contract;
+
+    assert.ok(contract);
+    assert.ok(contract.valueMinor <= 4_500_000);
+    assert.ok(contract.releaseClauseMinor !== null);
+    assert.ok(contract.releaseClauseMinor <= Math.round(contract.valueMinor * 1.8));
   });
 
   it('rejects status updates for a player owned by another manager', async () => {
@@ -251,5 +322,86 @@ describe('SquadService', () => {
     });
 
     assert.deepEqual(roles, savedRoles);
+  });
+
+  it('marks an owned player as listed for transfer with a coherent asking price', async () => {
+    const repository: SquadRepository = {
+      async ensureSquadsForManager() {},
+      async findPlayerOwnedByManager(_userId, playerId) {
+        return createPlayerRecord({ id: playerId });
+      },
+      async findSquadByManager() {
+        return [];
+      },
+      async updatePlayerStatus() {
+        throw new Error('not used');
+      },
+      async updatePlayerProfile() {
+        throw new Error('not used');
+      },
+      async updatePlayerTransferListing(player, input) {
+        assert.equal(player.id, 'player-1');
+        assert.equal(input.askingPriceMinor, 2_400_000);
+        return createPlayerRecord({
+          id: player.id,
+          isTransferListed: true,
+          askingPriceMinor: 2_400_000,
+          transferListedAt: new Date('2026-05-06T10:00:00.000Z'),
+        });
+      },
+      async releasePlayerFromClub() {
+        throw new Error('not used');
+      },
+      async findRolesByClubId() {
+        return null;
+      },
+      async upsertRoles() {
+        throw new Error('not used');
+      },
+    };
+    const service = new SquadService(repository, () => new Date('2026-05-06T10:00:00.000Z'));
+
+    const player = await service.listPlayerForTransfer('manager-1', 'player-1', {
+      askingPriceMinor: 2_400_000,
+    });
+
+    assert.equal(player.isTransferListed, true);
+    assert.equal(player.askingPriceMinor, 2_400_000);
+  });
+
+  it('releases an owned player and removes him from the club squad', async () => {
+    const repository: SquadRepository = {
+      async ensureSquadsForManager() {},
+      async findPlayerOwnedByManager(_userId, playerId) {
+        return createPlayerRecord({ id: playerId });
+      },
+      async findSquadByManager() {
+        return [];
+      },
+      async updatePlayerStatus() {
+        throw new Error('not used');
+      },
+      async updatePlayerProfile() {
+        throw new Error('not used');
+      },
+      async updatePlayerTransferListing() {
+        throw new Error('not used');
+      },
+      async releasePlayerFromClub(player) {
+        assert.equal(player.id, 'player-1');
+        return { playerId: player.id };
+      },
+      async findRolesByClubId() {
+        return null;
+      },
+      async upsertRoles() {
+        throw new Error('not used');
+      },
+    };
+    const service = new SquadService(repository, () => new Date('2026-05-06T10:00:00.000Z'));
+
+    const result = await service.releasePlayerFromClub('manager-1', 'player-1');
+
+    assert.deepEqual(result, { playerId: 'player-1' });
   });
 });

@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
 
 export type ManagerInboxCategory =
   | 'CONTRACT'
@@ -33,9 +34,31 @@ export type ManagerInboxClubContext = {
   createdAt: Date;
   divisionId: string | null;
   divisionName: string | null;
+  finance?: ManagerInboxFinanceContext | null;
   id: string;
   managerName: string | null;
   name: string;
+};
+
+export type ManagerInboxFinanceContext = {
+  algeriaCupTicketPriceMinor: number;
+  budgetMinor: number;
+  championshipTicketPriceMinor: number;
+  divisionLevel: DivisionLevelCode;
+  matchDrawBonusMinor: number;
+  matchWinBonusMinor: number;
+  monthlyRevenueBase: number;
+  monthlySalaryBill: number;
+  reputation: number;
+  sponsorExpiresAt: Date | null;
+  sponsorMonthlyIncomeMinor: number;
+  sponsorTier: string;
+  stadiumAvgAttendanceRate: number;
+  stadiumCapacity: number;
+  stadiumConcessionRate: number;
+  stadiumMaintenanceCostMinor: number;
+  stadiumTicketPriceMinor: number;
+  wilayaCupTicketPriceMinor: number;
 };
 
 export type ManagerInboxPlayerContext = {

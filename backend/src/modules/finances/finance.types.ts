@@ -1,6 +1,7 @@
 import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
 import type {
   FinanceTransactionDraft,
+  FinanceGuidance,
   MatchBonusSettings,
   SponsorOffer,
   TicketSettings,
@@ -63,10 +64,13 @@ export type FinanceOffice = {
     id: string;
     name: string;
   };
+  guidance: FinanceGuidance;
   matchBonuses: MatchBonusSettings;
   recentTransactions: FinanceTransactionRecord[];
   sponsors: {
     availableOffers: SponsorOffer[];
+    contractExpiresAt: Date | null;
+    contractLocked: boolean;
     current: SponsorOffer | null;
   };
   ticketSettings: TicketSettings;

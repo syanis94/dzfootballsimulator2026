@@ -1,3 +1,5 @@
+import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
+
 export type SquadClubKind = 'HUMAN' | 'BOT';
 
 export type SquadPlayerPosition =
@@ -75,6 +77,10 @@ export type UpdatePlayerProfileInput = {
 
 export type UpdateClubPlayerRolesInput = Partial<Omit<ClubPlayerRoles, 'clubId'>>;
 
+export type ListPlayerForTransferInput = {
+  askingPriceMinor?: number | null;
+};
+
 export type SquadPlayerRecord = {
   adaptationScore?: number;
   age: number;
@@ -84,9 +90,12 @@ export type SquadPlayerRecord = {
   clubName: string;
   contract: SquadContractRecord | null;
   displayName: string;
+  divisionLevel?: DivisionLevelCode | null;
   fatigue: number;
   form?: number;
   id: string;
+  askingPriceMinor?: number | null;
+  isTransferListed?: boolean;
   jerseyNumber: number | null;
   matchesPlayedThisDivisionCycle?: number;
   matchesSincePromotion?: number | null;
@@ -99,6 +108,7 @@ export type SquadPlayerRecord = {
   preferredFoot: SquadPreferredFoot;
   ratingTrendTags?: string[];
   status: SquadPlayerStatus;
+  transferListedAt?: Date | null;
 };
 
 export type GeneratedSquadPlayer = Omit<SquadPlayerRecord, 'clubId' | 'clubName' | 'id' | 'jerseyNumber'> & {
@@ -130,6 +140,11 @@ export type SquadRepository = {
     player: SquadPlayerRecord,
     input: UpdatePlayerProfileInput,
   ) => Promise<SquadPlayerRecord>;
+  updatePlayerTransferListing?: (
+    player: SquadPlayerRecord,
+    input: Required<ListPlayerForTransferInput> & { listedAt: Date },
+  ) => Promise<SquadPlayerRecord>;
+  releasePlayerFromClub?: (player: SquadPlayerRecord) => Promise<{ playerId: string }>;
   findRolesByClubId: (clubId: string) => Promise<ClubPlayerRoles | null>;
   upsertRoles: (
     clubId: string,
