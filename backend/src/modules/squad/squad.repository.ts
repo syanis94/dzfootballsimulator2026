@@ -19,7 +19,9 @@ import {
   type AssignedSquadPlayer,
 } from './squad-assignment.js';
 import { generatePlayerPool } from './player-pool-generator.js';
+import { buildPlayerContractExpiryDate } from './player-contract-expiry.js';
 import { calculateSquadConditionRecoveryUpdates } from './squad-recovery.js';
+import { selectBotSquadRefreshActions } from './bot-squad-ai.js';
 import { buildBotTacticProfile } from '../tactics/bot-tactic-profile.js';
 import { formationSlots } from '../tactics/tactic-formations.js';
 import type { TacticClubPlayer } from '../tactics/tactics.types.js';
@@ -361,6 +363,13 @@ async function ensureSquadForClub(
 
   if (existingPlayerCount > 0) {
     await normalizeExistingContractsForClub(tx, club);
+    if (club.clubKind === 'BOT') {
+      await ensureBotSquadRefresh(tx, {
+        clubId: club.clubId,
+        clubKind: 'BOT',
+        divisionLevel: club.divisionLevel,
+      });
+    }
     await ensureJerseyNumbersForClub(tx, club.clubId);
     if (club.clubKind === 'BOT') {
       await ensureBotTacticForClub(tx, club.clubId);
@@ -394,7 +403,7 @@ async function ensureSquadForClub(
     const contract = buildContractForAssignedPlayer({
       ...player,
       potential: ratings.potential,
-    }, club.divisionLevel);
+    }, club.divisionLevel, club.clubKind);
     await tx.player.update({
       data: {
         agePeakBand: getAgePeakBand(player.age),
@@ -422,6 +431,114 @@ async function ensureSquadForClub(
 
   if (club.clubKind === 'BOT') {
     await ensureBotTacticForClub(tx, club.clubId);
+  }
+}
+
+async function ensureBotSquadRefresh(
+  tx: TransactionClient,
+  club: { clubId: string; clubKind: 'BOT'; divisionLevel: DivisionLevelCode },
+) {
+  const [squad, freePlayers] = await Promise.all([
+    tx.player.findMany({
+      include: {
+        contract: true,
+      },
+      where: {
+        clubId: club.clubId,
+      },
+    }),
+    tx.player.findMany({
+      orderBy: [
+        { overallCurrent: 'desc' },
+        { potential: 'desc' },
+        { age: 'asc' },
+      ],
+      take: 12,
+      where: {
+        clubId: null,
+        age: {
+          lte: 30,
+        },
+      },
+    }),
+  ]);
+  const actions = selectBotSquadRefreshActions({
+    freePlayers: freePlayers.map((player) => ({
+      age: player.age,
+      id: player.id,
+      overall: player.overallCurrent,
+      position: player.position,
+      potential: player.potential,
+    })),
+    now: new Date(),
+    squad: squad.map((player) => ({
+      age: player.age,
+      contractExpiresAt: player.contract?.expiresAt ?? null,
+      id: player.id,
+      overall: player.overallCurrent,
+      position: player.position,
+      potential: player.potential,
+    })),
+  });
+
+  if (actions.renewPlayerIds.length) {
+    for (const player of squad.filter((item) => actions.renewPlayerIds.includes(item.id))) {
+      await tx.playerContract.updateMany({
+        data: {
+          expiresAt: buildPlayerContractExpiryDate(player.id, player.age, 'BOT', new Date().getUTCFullYear()),
+        },
+        where: {
+          playerId: player.id,
+        },
+      });
+    }
+  }
+
+  if (actions.releasePlayerIds.length) {
+    await tx.playerContract.deleteMany({
+      where: {
+        playerId: {
+          in: actions.releasePlayerIds,
+        },
+      },
+    });
+    await tx.player.updateMany({
+      data: {
+        askingPriceMinor: null,
+        clubId: null,
+        isTransferListed: false,
+        jerseyNumber: null,
+        transferListedAt: null,
+      },
+      where: {
+        id: {
+          in: actions.releasePlayerIds,
+        },
+      },
+    });
+  }
+
+  for (const freePlayer of freePlayers.filter((player) => actions.signFreePlayerIds.includes(player.id))) {
+    const assigned = {
+      ...mapFreePlayer(freePlayer),
+      clubId: club.clubId,
+      jerseyNumber: 99,
+    };
+    const contract = buildContractForAssignedPlayer(assigned, club.divisionLevel, 'BOT');
+    await tx.player.update({
+      data: {
+        clubId: club.clubId,
+        contract: {
+          upsert: {
+            create: contract,
+            update: contract,
+          },
+        },
+      },
+      where: {
+        id: freePlayer.id,
+      },
+    });
   }
 }
 
@@ -710,7 +827,11 @@ function mapFreePlayer(player: Player): AssignablePoolPlayer {
   };
 }
 
-function buildContractForAssignedPlayer(player: AssignedSquadPlayer, divisionLevel: DivisionLevelCode) {
+function buildContractForAssignedPlayer(
+  player: AssignedSquadPlayer,
+  divisionLevel: DivisionLevelCode,
+  clubKind: 'BOT' | 'HUMAN',
+) {
   const rawOverall = calculatePlayerOverall(player.position, player.attributes);
   const ratings = normalizePlayerRatings({
     divisionLevel,
@@ -734,7 +855,7 @@ function buildContractForAssignedPlayer(player: AssignedSquadPlayer, divisionLev
   });
 
   return {
-    expiresAt: new Date(Date.UTC(2030, 5, 30)),
+    expiresAt: buildPlayerContractExpiryDate(player.id, player.age, clubKind),
     releaseClauseMinor: Math.round(valueMinor * 1.7),
     salaryMinor,
     valueMinor,
@@ -743,7 +864,7 @@ function buildContractForAssignedPlayer(player: AssignedSquadPlayer, divisionLev
 
 async function normalizeExistingContractsForClub(
   tx: TransactionClient,
-  club: { clubId: string; divisionLevel: DivisionLevelCode },
+  club: { clubId: string; clubKind: 'BOT' | 'HUMAN'; divisionLevel: DivisionLevelCode },
 ) {
   const players = await tx.player.findMany({
     include: {
@@ -798,23 +919,27 @@ async function normalizeExistingContractsForClub(
       });
     }
 
+    const normalizedExpiry = normalizeContractExpiryDate(player.id, player.age, club.clubKind, player.contract?.expiresAt ?? null);
+
     if (
       player.contract &&
       player.contract.valueMinor === valueMinor &&
-      player.contract.releaseClauseMinor === releaseClauseMinor
+      player.contract.releaseClauseMinor === releaseClauseMinor &&
+      player.contract.expiresAt.getTime() === normalizedExpiry.getTime()
     ) {
       continue;
     }
 
     await tx.playerContract.upsert({
       create: {
-        expiresAt: new Date(Date.UTC(2030, 5, 30)),
+        expiresAt: normalizedExpiry,
         playerId: player.id,
         releaseClauseMinor,
         salaryMinor,
         valueMinor,
       },
       update: {
+        expiresAt: normalizedExpiry,
         releaseClauseMinor,
         salaryMinor,
         valueMinor,
@@ -824,6 +949,18 @@ async function normalizeExistingContractsForClub(
       },
     });
   }
+}
+
+function normalizeContractExpiryDate(
+  playerId: string,
+  age: number,
+  clubKind: 'BOT' | 'HUMAN',
+  currentExpiry: Date | null,
+) {
+  if (currentExpiry && currentExpiry.getUTCFullYear() < 2030) {
+    return currentExpiry;
+  }
+  return buildPlayerContractExpiryDate(playerId, age, clubKind);
 }
 
 async function ensureJerseyNumbersForClub(tx: TransactionClient, clubId: string) {

@@ -7,6 +7,7 @@ import type {
   SquadPreferredFoot,
 } from './squad.types.js';
 import { calculatePlayerValueMinor } from './player-valuation.js';
+import { buildPlayerContractExpiryDate } from './player-contract-expiry.js';
 
 type GenerateInitialSquadInput = {
   clubId: string;
@@ -106,7 +107,7 @@ export function generateInitialSquad(input: GenerateInitialSquadInput): Generate
       age,
       attributes,
       contract: {
-        expiresAt: new Date(Date.UTC(numberFromSeed(`${seed}:year`, 2027, 2030), 5, 30)),
+        expiresAt: buildPlayerContractExpiryDate(seed, age, input.clubKind),
         releaseClauseMinor,
         salaryMinor,
         valueMinor,

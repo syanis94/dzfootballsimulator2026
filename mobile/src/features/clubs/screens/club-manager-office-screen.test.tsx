@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import type { PropsWithChildren } from 'react';
+import { Children, type PropsWithChildren } from 'react';
 import * as ReactNative from 'react-native';
 
 import { getMyClub } from '@/features/clubs/api/clubs-api';
@@ -141,6 +141,69 @@ describe('ClubManagerOfficeScreen', () => {
     expect(screen.getAllByText('Réalisations').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Statistiques').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('manager-office-focus-panel')).toBeNull();
+  });
+
+  it('keeps the manager office command grid fully visible without scrolling on compact Android layouts', async () => {
+    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
+      fontScale: 1,
+      height: 360,
+      scale: 1,
+      width: 760,
+    });
+
+    render(<ClubManagerOfficeScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Bureau de manager')).toBeTruthy();
+    expect(screen.queryByTestId('manager-office-command-scroll')).toBeNull();
+    expect(screen.getByTestId('manager-office-command-grid')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Statistiques' })).toBeTruthy();
+  });
+
+  it('forces four manager office cards per row on compact Android layouts', async () => {
+    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
+      fontScale: 1,
+      height: 360,
+      scale: 1,
+      width: 760,
+    });
+
+    render(<ClubManagerOfficeScreen />, { wrapper: TestProviders });
+
+    const financeCard = await screen.findByRole('button', { name: 'Finance' });
+    const rowStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('manager-office-command-row-0').props.style);
+    const cardStyle = ReactNative.StyleSheet.flatten(financeCard.props.style);
+
+    expect(rowStyle.flexDirection).toBe('row');
+    expect(cardStyle.flex).toBe(1);
+    expect(cardStyle.height).toBeGreaterThanOrEqual(82);
+    expect(cardStyle.height).toBeLessThanOrEqual(92);
+    expect(cardStyle.width).toBeUndefined();
+    expect(cardStyle.flexBasis).toBeUndefined();
+  });
+
+  it('does not reserve tab-bar padding below the manager office grid', async () => {
+    render(<ClubManagerOfficeScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Bureau de manager')).toBeTruthy();
+    const screenStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('manager-office-safe-area').props.style);
+
+    expect(screenStyle.paddingBottom).toBeLessThanOrEqual(2);
+  });
+
+  it('renders manager office modules as exactly two rows of four cards', async () => {
+    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
+      fontScale: 1,
+      height: 360,
+      scale: 1,
+      width: 760,
+    });
+
+    render(<ClubManagerOfficeScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Bureau de manager')).toBeTruthy();
+    expect(Children.count(screen.getByTestId('manager-office-command-row-0').props.children)).toBe(4);
+    expect(Children.count(screen.getByTestId('manager-office-command-row-1').props.children)).toBe(4);
+    expect(screen.queryByTestId('manager-office-command-row-2')).toBeNull();
   });
 
   it.each([

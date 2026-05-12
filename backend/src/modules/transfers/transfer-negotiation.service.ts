@@ -153,6 +153,7 @@ export type TransferNegotiationRepository = {
     playerId: string,
     exchangePlayerId?: string | null,
   ) => Promise<NegotiationStartContext | null>;
+  findBlockingNegotiationForPlayer: (userId: string, playerId: string) => Promise<TransferNegotiationRecord | null>;
   listNegotiationsForUser: (userId: string) => Promise<TransferNegotiationRecord[]>;
   notifyNegotiationInbox: (input: NegotiationInboxNotificationInput) => Promise<void>;
   applyAcceptedNegotiation?: (negotiationId: string, now: Date) => Promise<TransferNegotiationRecord>;
@@ -177,18 +178,25 @@ export class TransferNegotiationService {
     const kind = resolveNegotiationKind(context);
     validateNegotiationStart(context, kind, input.terms);
     const now = this.nowProvider();
+    const blockingNegotiation = await this.repository.findBlockingNegotiationForPlayer(userId, input.playerId);
+    if (blockingNegotiation) {
+      throw new AppError(
+        'Ce joueur est déjà en négociation ou sous accord. Ouvrez le dossier existant au lieu de relancer une offre.',
+        409,
+        'NEGOTIATION_ALREADY_EXISTS',
+      );
+    }
     const terms = normalizeOfferTerms(input.terms, context);
     const initial = buildInitialNegotiationRecord(context, kind, terms, now);
     const negotiation = await this.repository.createNegotiation(initial);
     await this.addManagerOffer(negotiation, terms, now);
+    await this.notifyBuyerClub(negotiation, now, 'Négociation lancée');
 
     if (kind === 'TRANSFER') {
       await this.notifySellerClub(negotiation, now);
-      return this.mapView(negotiation);
     }
 
-    const resolved = await this.applyPlayerResponse(negotiation, now);
-    return this.mapView(resolved);
+    return this.mapView(negotiation);
   }
 
   async getNegotiation(userId: string, negotiationId: string) {
@@ -214,6 +222,9 @@ export class TransferNegotiationService {
     }
     if (negotiation.status === 'WAITING_CLUB') {
       throw new AppError('Le club vendeur réfléchit encore à votre offre.', 409, 'NEGOTIATION_WAITING_RESPONSE');
+    }
+    if (negotiation.status === 'WAITING_PLAYER') {
+      throw new AppError('Le joueur et son agent étudient encore votre proposition.', 409, 'NEGOTIATION_WAITING_RESPONSE');
     }
 
     const terms = normalizeOfferTerms(termsInput, {
@@ -254,8 +265,8 @@ export class TransferNegotiationService {
       return this.mapView(waiting);
     }
 
-    const resolved = await this.applyPlayerResponse(updated, now);
-    return this.mapView(resolved);
+    const waiting = await this.schedulePlayerResponse(updated, now);
+    return this.mapView(waiting);
   }
 
   async respondAsSellerClub(userId: string, negotiationId: string, input: SellerNegotiationResponseInput) {
@@ -270,6 +281,13 @@ export class TransferNegotiationService {
     if (isTerminalStatus(negotiation.status)) {
       throw new AppError('Cette négociation est terminée.', 400, 'NEGOTIATION_CLOSED');
     }
+    if (negotiation.status !== 'WAITING_CLUB') {
+      throw new AppError(
+        'Vous avez déjà répondu à cette offre. Attendez la réponse du club acheteur avant une nouvelle action.',
+        409,
+        'NEGOTIATION_WAITING_RESPONSE',
+      );
+    }
 
     if (input.decision === 'ACCEPT') {
       await this.repository.addOffer(negotiation.id, buildOfferRecord({
@@ -282,7 +300,7 @@ export class TransferNegotiationService {
       const playerStage = await this.repository.updateNegotiation(negotiation.id, {
         responseDueAt: null,
         stage: 'PLAYER',
-        status: 'WAITING_PLAYER',
+        status: 'PLAYER_COUNTERED',
         updatedAt: now,
       });
       await this.notifyBuyerClub(playerStage, now, 'Réponse positive du club vendeur');
@@ -371,6 +389,13 @@ export class TransferNegotiationService {
       return this.repository.applyAcceptedNegotiation?.(negotiation.id, now) ?? negotiation;
     }
 
+    if (negotiation.status === 'WAITING_PLAYER') {
+      if (negotiation.responseDueAt && negotiation.responseDueAt.getTime() > now.getTime()) {
+        return negotiation;
+      }
+      return this.applyPlayerResponse(negotiation, now);
+    }
+
     if (
       negotiation.kind !== 'TRANSFER' ||
       negotiation.status !== 'WAITING_CLUB' ||
@@ -404,30 +429,36 @@ export class TransferNegotiationService {
     }));
 
     if (response.decision === 'ACCEPT') {
-      return this.repository.updateNegotiation(negotiation.id, {
+      const accepted = await this.repository.updateNegotiation(negotiation.id, {
         responseDueAt: null,
         stage: 'PLAYER',
-        status: 'WAITING_PLAYER',
+        status: 'PLAYER_COUNTERED',
         updatedAt: now,
       });
+      await this.notifyBuyerClub(accepted, now, 'Accord du club vendeur');
+      return accepted;
     }
 
     if (response.decision === 'COUNTER' && response.counterOffer) {
-      return this.repository.updateNegotiation(negotiation.id, {
+      const countered = await this.repository.updateNegotiation(negotiation.id, {
         cashAddonMinor: response.counterOffer.cashAddonMinor,
         responseDueAt: null,
         status: 'CLUB_COUNTERED',
         transferFeeMinor: response.counterOffer.transferFeeMinor,
         updatedAt: now,
       });
+      await this.notifyBuyerClub(countered, now, 'Contre-proposition du club vendeur');
+      return countered;
     }
 
-    return this.repository.updateNegotiation(negotiation.id, {
+    const rejected = await this.repository.updateNegotiation(negotiation.id, {
       responseDueAt: null,
       stage: 'COMPLETED',
       status: 'REJECTED',
       updatedAt: now,
     });
+    await this.notifyBuyerClub(rejected, now, 'Offre refusée par le club vendeur');
+    return rejected;
   }
 
   private async applyPlayerResponse(negotiation: TransferNegotiationRecord, now: Date) {
@@ -468,11 +499,13 @@ export class TransferNegotiationService {
         status: 'ACCEPTED',
         updatedAt: now,
       });
-      return this.repository.applyAcceptedNegotiation?.(accepted.id, now) ?? accepted;
+      const applied = await (this.repository.applyAcceptedNegotiation?.(accepted.id, now) ?? Promise.resolve(accepted));
+      await this.notifyBuyerClub(applied, now, 'Accord trouvé');
+      return applied;
     }
 
     if (response.decision === 'COUNTER' && response.counterOffer) {
-      return this.repository.updateNegotiation(negotiation.id, {
+      const countered = await this.repository.updateNegotiation(negotiation.id, {
         patience,
         releaseClauseMinor: response.counterOffer.releaseClauseMinor,
         responseDueAt: null,
@@ -484,15 +517,19 @@ export class TransferNegotiationService {
         updatedAt: now,
         years: response.counterOffer.years,
       });
+      await this.notifyBuyerClub(countered, now, 'Contre-proposition du joueur');
+      return countered;
     }
 
-    return this.repository.updateNegotiation(negotiation.id, {
+    const rejected = await this.repository.updateNegotiation(negotiation.id, {
       patience,
       responseDueAt: null,
       stage: 'COMPLETED',
       status: 'REJECTED',
       updatedAt: now,
     });
+    await this.notifyBuyerClub(rejected, now, 'Négociation refusée');
+    return rejected;
   }
 
   private async addManagerOffer(negotiation: TransferNegotiationRecord, terms: NormalizedNegotiationTerms, now: Date) {
@@ -506,6 +543,24 @@ export class TransferNegotiationService {
       },
       now,
     }));
+  }
+
+  private resolvePlayerResponseDueAt(negotiation: TransferNegotiationRecord, now: Date) {
+    const response = evaluatePlayerContractOffer({
+      currentRound: Math.max(1, negotiation.round),
+      offer: toContractOfferTerms(negotiation),
+      player: negotiation.player,
+    });
+    return addHours(now, response.responseDelayHours);
+  }
+
+  private async schedulePlayerResponse(negotiation: TransferNegotiationRecord, now: Date) {
+    return this.repository.updateNegotiation(negotiation.id, {
+      responseDueAt: this.resolvePlayerResponseDueAt(negotiation, now),
+      stage: 'PLAYER',
+      status: 'WAITING_PLAYER',
+      updatedAt: now,
+    });
   }
 
   private async notifySellerClub(negotiation: TransferNegotiationRecord, now: Date) {
@@ -533,7 +588,7 @@ export class TransferNegotiationService {
   private async notifyBuyerClub(negotiation: TransferNegotiationRecord, now: Date, title: string) {
     await this.repository.notifyNegotiationInbox({
       actionLabel: 'Ouvrir négociation',
-      body: `${negotiation.sellerClub?.name ?? 'Le club vendeur'} a répondu pour ${negotiation.player.displayName}. Statut actuel: ${formatNegotiationStatus(negotiation.status)}.`,
+      body: buildBuyerNotificationBody(negotiation),
       clubId: negotiation.buyerClubId,
       createdAt: now,
       fingerprint: `transfer-negotiation:${negotiation.id}:buyer:${negotiation.status}`,
@@ -611,18 +666,30 @@ function buildInitialNegotiationRecord(
 ): Omit<TransferNegotiationRecord, 'id' | 'offers'> {
   const status = kind === 'TRANSFER' ? 'WAITING_CLUB' : 'WAITING_PLAYER';
   const stage = kind === 'TRANSFER' ? 'CLUB' : 'PLAYER';
-  const responseDueAt = kind === 'TRANSFER' && context.sellerClub?.kind !== 'HUMAN'
-    ? addHours(now, evaluateBotClubTransferOffer({
+  const responseDueAt = kind === 'TRANSFER'
+    ? context.sellerClub?.kind !== 'HUMAN'
+      ? addHours(now, evaluateBotClubTransferOffer({
+          currentRound: 1,
+          offer: {
+            cashAddonMinor: terms.cashAddonMinor,
+            exchangePlayer: context.exchangePlayer,
+            transferFeeMinor: terms.transferFeeMinor,
+          },
+          player: context.player,
+          sellerClub: context.sellerClub ?? context.buyerClub,
+        }).responseDelayHours)
+      : null
+    : addHours(now, evaluatePlayerContractOffer({
         currentRound: 1,
         offer: {
-          cashAddonMinor: terms.cashAddonMinor,
-          exchangePlayer: context.exchangePlayer,
-          transferFeeMinor: terms.transferFeeMinor,
+          releaseClauseMinor: terms.releaseClauseMinor,
+          role: terms.role,
+          salaryMinor: terms.salaryMinor,
+          signingBonusMinor: terms.signingBonusMinor,
+          years: terms.years,
         },
         player: context.player,
-        sellerClub: context.sellerClub ?? context.buyerClub,
-      }).responseDelayHours)
-    : null;
+      }).responseDelayHours);
 
   return {
     acceptedAt: null,
@@ -718,6 +785,10 @@ function isTerminalStatus(status: TransferNegotiationStatus) {
   return status === 'ACCEPTED' || status === 'CANCELLED' || status === 'EXPIRED' || status === 'REJECTED';
 }
 
+export function isBlockingNegotiationStatus(status: TransferNegotiationStatus) {
+  return status === 'ACCEPTED' || status === 'CLUB_COUNTERED' || status === 'PLAYER_COUNTERED' || status === 'WAITING_CLUB' || status === 'WAITING_PLAYER';
+}
+
 function addHours(date: Date, hours: number) {
   return new Date(date.getTime() + hours * hourMs);
 }
@@ -746,4 +817,30 @@ function formatNegotiationStatus(status: TransferNegotiationStatus) {
     WAITING_PLAYER: 'attente joueur',
   };
   return labels[status];
+}
+
+function buildBuyerNotificationBody(negotiation: TransferNegotiationRecord) {
+  if (negotiation.status === 'WAITING_CLUB') {
+    return `Votre offre pour ${negotiation.player.displayName} est envoyée à ${negotiation.sellerClub?.name ?? 'son club'}. Vous serez prévenu dès la réponse.`;
+  }
+  if (needsInitialPlayerContractOffer(negotiation)) {
+    return `${negotiation.sellerClub?.name ?? 'Le club vendeur'} accepte de vendre ${negotiation.player.displayName}. Ouvrez la négociation pour proposer le salaire, la durée, le rôle et la prime au joueur.`;
+  }
+  if (negotiation.status === 'WAITING_PLAYER') {
+    return `Votre proposition pour ${negotiation.player.displayName} est transmise au joueur et à son agent. Réponse attendue dans quelques heures.`;
+  }
+  if (negotiation.status === 'ACCEPTED') {
+    return `${negotiation.player.displayName} a accepté. Le dossier est en accord trouvé et le joueur ne doit plus être relancé depuis le marché.`;
+  }
+  if (negotiation.status === 'CLUB_COUNTERED' || negotiation.status === 'PLAYER_COUNTERED') {
+    return `${negotiation.player.displayName} attend votre réponse. Statut actuel: ${formatNegotiationStatus(negotiation.status)}.`;
+  }
+  return `${negotiation.player.displayName}: ${formatNegotiationStatus(negotiation.status)}.`;
+}
+
+function needsInitialPlayerContractOffer(negotiation: TransferNegotiationRecord) {
+  return negotiation.kind === 'TRANSFER' &&
+    negotiation.stage === 'PLAYER' &&
+    negotiation.status === 'PLAYER_COUNTERED' &&
+    !negotiation.offers.some((offer) => offer.actor === 'PLAYER_AGENT');
 }

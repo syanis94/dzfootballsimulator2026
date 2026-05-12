@@ -466,7 +466,7 @@ describe('club manager module screens', () => {
         playerName: 'Nadir Aouali',
         sellerClubId: null,
         sellerClubName: null,
-        status: 'ACCEPTED',
+        status: 'WAITING_PLAYER',
       }),
     });
     jest.mocked(sendTransferNegotiationOffer).mockResolvedValue({
@@ -790,6 +790,82 @@ describe('club manager module screens', () => {
     });
   });
 
+  it('opens a transfer negotiation email without duplicate action key warnings', async () => {
+    jest.mocked(getManagerInbox).mockResolvedValue({
+      inbox: {
+        items: [
+          inboxItemFixture('message-transfer', 'transfer-negotiation:neg-1:buyer:WAITING_PLAYER', 'Accord vendeur pour Fares Bellil', 'CONTRACT', 'HIGH', 'Marché des transferts', '2026-05-04T12:00:00.000Z'),
+        ],
+        playerCount: 0,
+        socialCount: 0,
+        unreadCount: 0,
+        urgentCount: 0,
+      },
+    });
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const invalidateSpy = jest.spyOn(QueryClient.prototype, 'invalidateQueries');
+
+    try {
+      render(<ClubManagerMailScreen />, { wrapper: TestProviders });
+
+      fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir mail Accord vendeur pour Fares Bellil' }));
+
+      expect(await screen.findByTestId('manager-inbox-message-modal')).toBeTruthy();
+      await waitFor(() => {
+        const logs = [...consoleErrorSpy.mock.calls, ...consoleWarnSpy.mock.calls]
+          .map((args) => args.map(String).join(' '))
+          .join('\n');
+        expect(logs).not.toMatch(/same key.*ARCHIVE|ARCHIVE.*same key/i);
+      });
+      fireEvent.press(screen.getByRole('button', { name: 'Ouvrir négo' }));
+
+      await waitFor(() => {
+        expect(router.push).toHaveBeenCalledWith('/club/manager-office/transfers');
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['transfer-negotiations'] });
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['transfer-market'] });
+      });
+    } finally {
+      consoleErrorSpy.mockRestore();
+      consoleWarnSpy.mockRestore();
+      invalidateSpy.mockRestore();
+    }
+  });
+
+  it('renders repeated contract inbox titles without duplicate row key warnings', async () => {
+    const repeatedItems = [
+      inboxItemFixture('message-transfer-1', 'transfer-negotiation:neg-1:buyer:WAITING_CLUB', 'Négociation lancée', 'CONTRACT', 'HIGH', 'Contrats', '2026-05-04T12:00:00.000Z'),
+      inboxItemFixture('message-transfer-2', 'transfer-negotiation:neg-2:buyer:WAITING_CLUB', 'Négociation lancée', 'CONTRACT', 'MEDIUM', 'Contrats', '2026-05-04T12:00:00.000Z'),
+    ];
+    jest.mocked(getManagerInbox).mockResolvedValue({
+      inbox: {
+        items: repeatedItems,
+        playerCount: 0,
+        socialCount: 0,
+        unreadCount: 0,
+        urgentCount: 0,
+      },
+    });
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    try {
+      render(<ClubManagerMailScreen />, { wrapper: TestProviders });
+
+      expect((await screen.findAllByRole('button', { name: 'Ouvrir mail Négociation lancée' })).length).toBe(2);
+
+      await waitFor(() => {
+        const logs = [...consoleErrorSpy.mock.calls, ...consoleWarnSpy.mock.calls]
+          .map((args) => args.map(String).join(' '))
+          .join('\n');
+        expect(logs).not.toMatch(/same key.*Négociation lancée|Négociation lancée.*same key/i);
+      });
+    } finally {
+      consoleErrorSpy.mockRestore();
+      consoleWarnSpy.mockRestore();
+    }
+  });
+
   it('opens a finance adviser email and sends the manager to the finance office', async () => {
     jest.mocked(getManagerInbox).mockResolvedValue({
       inbox: {
@@ -905,10 +981,14 @@ describe('club manager module screens', () => {
     expect(await screen.findByTestId('transfer-market-dashboard')).toBeTruthy();
     expect(screen.getByText('Marché des joueurs')).toBeTruthy();
     expect(screen.getByText('Mercato fermé')).toBeTruthy();
+    expect(screen.getByText('Budget net')).toBeTruthy();
+    expect((await screen.findAllByText('42,5 M DZD')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Dossiers')).toBeTruthy();
+    expect(screen.getByText('0 actifs')).toBeTruthy();
     expect(await screen.findByText('Nadir Aouali')).toBeTruthy();
     expect(screen.getByText('Mercato hivernal le 19/05')).toBeTruthy();
     expect(screen.getAllByText('Négociation possible').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Arrivée au prochain mercato').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Arrivée au prochain mercato/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Joueur libre').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Mis en vente').length).toBeGreaterThan(0);
     expect(screen.getByText('Salaire approx.')).toBeTruthy();
@@ -917,10 +997,7 @@ describe('club manager module screens', () => {
     expect(screen.getByText('Fares Bellil')).toBeTruthy();
     expect(screen.getByText('Page 1 / 1')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Négocier Nadir Aouali' })).toBeNull();
-    expect(screen.queryByPlaceholderText('GEN min')).toBeNull();
-
-    fireEvent.press(screen.getByRole('button', { name: 'Afficher filtres transfert' }));
-
+    expect(screen.getByPlaceholderText('GEN min')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Changer situation joueur transfert' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Changer poste transfert' })).toBeTruthy();
     fireEvent.changeText(screen.getByPlaceholderText('Prix max (M)'), '100');
@@ -947,14 +1024,24 @@ describe('club manager module screens', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Réinitialiser les filtres transfert' }));
     fireEvent.press(screen.getByRole('button', { name: 'Ouvrir fiche Nadir Aouali' }));
 
+    expect(await screen.findByTestId('transfer-player-profile-modal')).toBeTruthy();
     expect(await screen.findByTestId('transfer-player-sheet')).toBeTruthy();
+    expect(screen.getByTestId('transfer-player-hero-card')).toBeTruthy();
+    expect(screen.getByTestId('transfer-player-summary-grid')).toBeTruthy();
+    expect(screen.getByTestId('transfer-player-contract-grid')).toBeTruthy();
+    expect(screen.getByTestId('transfer-player-profile-grid')).toBeTruthy();
+    expect(screen.getByTestId('transfer-player-attributes-grid')).toBeTruthy();
+    expect(screen.getByTestId('transfer-player-action-bar')).toBeTruthy();
+    expect(screen.getByText('Vue recrutement')).toBeTruthy();
+    expect(screen.getAllByText('Potentiel').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Fiche rapide')).toBeNull();
+    expect(screen.queryByTestId('transfer-scout-column')).toBeNull();
+    expect(screen.queryByTestId('transfer-inline-player-sheet')).toBeNull();
     expect(screen.getByText('ATTRIBUTS CLÉS')).toBeTruthy();
-    expect(screen.getByText('Fin de contrat')).toBeTruthy();
-    expect(screen.getByText('Valeur')).toBeTruthy();
+    expect(screen.getAllByText('Situation').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Prix').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Technique').length).toBeGreaterThan(0);
-    expect(screen.getByText('Physique')).toBeTruthy();
     expect(screen.getByText('Mental')).toBeTruthy();
-    expect(screen.getByText('Gardien')).toBeTruthy();
     expect(screen.getByText('Gauche')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Négocier Nadir Aouali' })).toBeTruthy();
 
@@ -976,15 +1063,145 @@ describe('club manager module screens', () => {
         }),
       });
     });
-    expect((await screen.findAllByText('Accord trouvé')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Attente joueur')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Proposition transmise au joueur/i)).toBeTruthy();
 
-    fireEvent.press(screen.getByRole('button', { name: 'Fermer fiche joueur' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Fermer négociation transfert' }));
   });
 
-  it('shows incoming human-manager transfer offers and lets the seller counter', async () => {
+  it('renders a clean transfer player profile sheet with aligned scouting sections', async () => {
+    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Nadir Aouali')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir fiche Nadir Aouali' }));
+
+    expect(await screen.findByTestId('transfer-player-profile-modal')).toBeTruthy();
+    const modalStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-player-profile-modal').props.style);
+    const heroStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-player-hero-card').props.style);
+    const actionStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-player-action-bar').props.style);
+
+    expect(modalStyle.maxWidth).toBeGreaterThanOrEqual(680);
+    expect(heroStyle.flexDirection).toBe('row');
+    expect(actionStyle.borderTopWidth).toBe(1);
+    expect(screen.getByText('Résumé marché')).toBeTruthy();
+    expect(screen.getByText('Contrat')).toBeTruthy();
+    expect(screen.getByText('Profil')).toBeTruthy();
+    expect(screen.queryByTestId('transfer-player-old-jersey')).toBeNull();
+  });
+
+  it('organizes transfers into filters and a full-width player list', async () => {
+    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByTestId('transfer-market-dashboard')).toBeTruthy();
+    expect(await screen.findByText('Nadir Aouali')).toBeTruthy();
+    expect(screen.getByText('Transfert')).toBeTruthy();
+    expect(screen.getByText('Prochain mercato')).toBeTruthy();
+    expect(screen.getByText('19/05')).toBeTruthy();
+
+    const negotiationsButton = screen.getByRole('button', { name: 'Aller vers négociations transfert' });
+    fireEvent.press(negotiationsButton);
+
+    expect(router.push).toHaveBeenCalledWith('/club/manager-office/contracts');
+
+    const workspace = screen.getByTestId('transfer-workspace');
+    const filtersColumn = screen.getByTestId('transfer-filters-column');
+    const playersColumn = screen.getByTestId('transfer-players-column');
+
+    expect(workspace).toBeTruthy();
+    expect(ReactNative.StyleSheet.flatten(filtersColumn.props.style).flex).toBe(0.85);
+    expect(ReactNative.StyleSheet.flatten(playersColumn.props.style).flex).toBe(3.15);
+    expect(screen.getByText('Filtres')).toBeTruthy();
+    expect(screen.getByText('Liste des joueurs')).toBeTruthy();
+    expect(screen.queryByText('Fiche rapide')).toBeNull();
+    expect(screen.queryByTestId('transfer-scout-column')).toBeNull();
+    expect(screen.getByText('Joueur')).toBeTruthy();
+    expect(screen.getByText('Situation')).toBeTruthy();
+    expect(screen.getAllByText('Poste').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Âge').length).toBeGreaterThan(0);
+    expect(screen.getByText('GEN')).toBeTruthy();
+    expect(screen.getByText('POT')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir fiche Nadir Aouali' }));
+
+    expect(await screen.findByTestId('transfer-player-sheet')).toBeTruthy();
+    expect(screen.getAllByText('Nadir Aouali').length).toBeGreaterThan(0);
+    expect(screen.getByText('ATTRIBUTS CLÉS')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Négocier Nadir Aouali' })).toBeTruthy();
+  });
+
+  it('keeps transfer cards at screen height and scrolls each card independently', async () => {
+    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
+      fontScale: 1,
+      height: 360,
+      scale: 1,
+      width: 760,
+    });
+
+    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Nadir Aouali')).toBeTruthy();
+
+    const dashboardStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-market-dashboard').props.style);
+    const workspaceStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-workspace').props.style);
+    const filtersStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-filters-column').props.style);
+    const playersStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-players-column').props.style);
+    const filtersScroll = screen.getByTestId('transfer-filters-scroll');
+    const playersScroll = screen.getByTestId('transfer-players-scroll');
+    const playersScrollStyle = ReactNative.StyleSheet.flatten(playersScroll.props.style);
+    const playersScrollContentStyle = ReactNative.StyleSheet.flatten(playersScroll.props.contentContainerStyle);
+    const filtersScrollContentStyle = ReactNative.StyleSheet.flatten(filtersScroll.props.contentContainerStyle);
+    const firstPlayerRowStyle = ReactNative.StyleSheet.flatten(screen.getByRole('button', { name: 'Ouvrir fiche Nadir Aouali' }).props.style);
+    const firstPlayerStatusStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-player-status-free-1').props.style);
+
+    expect(screen.getByTestId('transfer-market-dashboard').props.contentContainerStyle).toBeUndefined();
+    expect(dashboardStyle.flex).toBe(1);
+    expect(dashboardStyle.minHeight).toBe(0);
+    expect(workspaceStyle.flex).toBe(1);
+    expect(workspaceStyle.minHeight).toBe(0);
+    expect(filtersStyle.minHeight).toBe(0);
+    expect(playersStyle.minHeight).toBe(0);
+    expect(screen.queryByTestId('transfer-scout-column')).toBeNull();
+    expect(filtersScroll.props.nestedScrollEnabled).toBe(true);
+    expect(playersScroll.props.nestedScrollEnabled).toBe(true);
+    expect(playersScrollStyle.flex).toBe(1);
+    expect(playersScrollStyle.minHeight).toBe(0);
+    expect(filtersScrollContentStyle.paddingBottom).toBeGreaterThanOrEqual(24);
+    expect(playersScrollContentStyle.paddingBottom).toBeGreaterThanOrEqual(24);
+    expect(firstPlayerRowStyle.minHeight).toBeLessThanOrEqual(40);
+    expect(firstPlayerStatusStyle.width).toBeGreaterThanOrEqual(76);
+  });
+
+  it('lets managers find a transfer target from the simple search before opening advanced filters', async () => {
+    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Marché des joueurs')).toBeTruthy();
+    expect(await screen.findByText('Nadir Aouali')).toBeTruthy();
+    expect(screen.getByText('Recherche rapide')).toBeTruthy();
+    expect(screen.getByPlaceholderText('GEN min')).toBeTruthy();
+
+    fireEvent.changeText(screen.getByPlaceholderText('Nom ou club'), 'bordj');
+
+    await waitFor(() => {
+      expect(screen.getByText('Fares Bellil')).toBeTruthy();
+      expect(screen.queryByText('Nadir Aouali')).toBeNull();
+      expect(screen.queryByText('Islam Cherifi')).toBeNull();
+    });
+  });
+
+  it('keeps the transfer market focused when there are no active or archived negotiations', async () => {
+    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Nadir Aouali')).toBeTruthy();
+    expect(screen.queryByTestId('transfer-active-negotiations-panel')).toBeNull();
+    expect(screen.queryByTestId('transfer-history-panel')).toBeNull();
+  });
+
+  it('shows incoming human-manager transfer offers in negotiations and lets the seller counter', async () => {
     jest.mocked(listTransferNegotiations).mockResolvedValue({
       negotiations: [
         transferNegotiationFixture({
+          buyerClubId: 'club-2',
+          buyerClubName: 'JS Bordj',
           id: 'incoming-neg',
           playerId: 'listed-1',
           playerName: 'Fares Bellil',
@@ -995,7 +1212,7 @@ describe('club manager module screens', () => {
       ],
     });
 
-    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+    render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
 
     expect(await screen.findByText('Négociations en cours')).toBeTruthy();
     expect(await screen.findByText('Offre reçue')).toBeTruthy();
@@ -1004,8 +1221,9 @@ describe('club manager module screens', () => {
 
     expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
     expect(screen.getByText('Réponse club vendeur')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirmer la contre-proposition Fares Bellil' })).toBeTruthy();
     fireEvent.changeText(screen.getByPlaceholderText('Prix transfert'), '3');
-    fireEvent.press(screen.getByRole('button', { name: 'Contre-proposer pour Fares Bellil' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Confirmer la contre-proposition Fares Bellil' }));
 
     await waitFor(() => {
       expect(respondTransferNegotiationAsSeller).toHaveBeenCalled();
@@ -1014,6 +1232,171 @@ describe('club manager module screens', () => {
         negotiationId: 'incoming-neg',
         terms: expect.objectContaining({
           transferFeeMinor: 3_000_000,
+        }),
+      });
+    });
+  });
+
+  it('locks seller actions after a club counter until the buyer replies', async () => {
+    jest.mocked(listTransferNegotiations).mockResolvedValue({
+      negotiations: [
+        transferNegotiationFixture({
+          buyerClubId: 'club-2',
+          buyerClubName: 'JS Bordj',
+          id: 'incoming-countered-neg',
+          playerId: 'listed-1',
+          playerName: 'Fares Bellil',
+          sellerClubId: 'club-1',
+          sellerClubName: 'Bejaia FC',
+          status: 'CLUB_COUNTERED',
+          transferFeeMinor: 3_000_000,
+        }),
+      ],
+    });
+
+    render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Négociations en cours')).toBeTruthy();
+    expect(await screen.findByText('Offre reçue')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir négociation Fares Bellil' }));
+
+    expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    expect(screen.getByText('Attente réponse acheteur')).toBeTruthy();
+    expect(screen.getByText(/Votre contre-proposition est envoyée/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirmer la contre-proposition Fares Bellil' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Accepter Fares Bellil' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refuser Fares Bellil' })).toBeNull();
+  });
+
+  it('keeps the player negotiation with the buyer after the seller club accepts', async () => {
+    jest.mocked(listTransferNegotiations).mockResolvedValue({
+      negotiations: [
+        transferNegotiationFixture({
+          buyerClubId: 'club-2',
+          buyerClubName: 'JS Bordj',
+          id: 'incoming-accepted-club-neg',
+          playerId: 'listed-1',
+          playerName: 'Fares Bellil',
+          sellerClubId: 'club-1',
+          sellerClubName: 'Bejaia FC',
+          status: 'WAITING_CLUB',
+        }),
+      ],
+    });
+    jest.mocked(respondTransferNegotiationAsSeller).mockResolvedValueOnce({
+      negotiation: transferNegotiationFixture({
+        buyerClubId: 'club-2',
+        buyerClubName: 'JS Bordj',
+        id: 'incoming-accepted-club-neg',
+        playerId: 'listed-1',
+        playerName: 'Fares Bellil',
+        sellerClubId: 'club-1',
+        sellerClubName: 'Bejaia FC',
+        status: 'PLAYER_COUNTERED',
+      }),
+    });
+
+    render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Négociations en cours')).toBeTruthy();
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir négociation Fares Bellil' }));
+    expect(await screen.findByText('Réponse club vendeur')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Accepter Fares Bellil' }));
+
+    await waitFor(() => {
+      expect(respondTransferNegotiationAsSeller).toHaveBeenCalled();
+      expect(jest.mocked(respondTransferNegotiationAsSeller).mock.calls[0][0]).toEqual(expect.objectContaining({
+        decision: 'ACCEPT',
+        negotiationId: 'incoming-accepted-club-neg',
+      }));
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('transfer-negotiation-modal')).toBeNull();
+      expect(screen.queryByText('Négociation joueur')).toBeNull();
+    });
+    expect(await screen.findByText('Joueur vendu')).toBeTruthy();
+    expect(await screen.findByText('Accord club donné')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir négociation Fares Bellil' }));
+
+    expect(screen.queryByTestId('transfer-negotiation-modal')).toBeNull();
+  });
+
+  it('shows sold players in the seller history with the player contract status', async () => {
+    jest.mocked(listTransferNegotiations).mockResolvedValue({
+      negotiations: [
+        transferNegotiationFixture({
+          buyerClubId: 'club-2',
+          buyerClubName: 'JS Amizour',
+          id: 'sold-player-waiting',
+          playerId: 'listed-1',
+          playerName: 'Meziane Nabila',
+          sellerClubId: 'club-1',
+          sellerClubName: 'Bejaia FC',
+          status: 'WAITING_PLAYER',
+        }),
+        transferNegotiationFixture({
+          buyerClubId: 'club-3',
+          buyerClubName: 'US Akbou',
+          id: 'sold-player-accepted',
+          playerId: 'listed-2',
+          playerName: 'Karim Abdou',
+          sellerClubId: 'club-1',
+          sellerClubName: 'Bejaia FC',
+          status: 'ACCEPTED',
+        }),
+      ],
+    });
+
+    render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Historique')).toBeTruthy();
+    expect(await screen.findByText('Meziane Nabila')).toBeTruthy();
+    expect(await screen.findByText('Karim Abdou')).toBeTruthy();
+    expect(screen.getAllByText('Joueur vendu').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('En attente du joueur')).toBeTruthy();
+    expect(screen.getByText("Joueur a accepté l'offre")).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir négociation Meziane Nabila' }));
+
+    expect(screen.queryByTestId('transfer-negotiation-modal')).toBeNull();
+  });
+
+  it('lets the buyer send the first player contract offer after the seller club accepts', async () => {
+    jest.mocked(listTransferNegotiations).mockResolvedValue({
+      negotiations: [
+        transferNegotiationFixture({
+          id: 'buyer-player-stage-neg',
+          playerId: 'listed-1',
+          playerName: 'Fares Bellil',
+          sellerClubId: 'seller-club-1',
+          sellerClubName: 'NC Bordj',
+          status: 'PLAYER_COUNTERED',
+          transferFeeMinor: 2_700_000,
+        }),
+      ],
+    });
+
+    render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByText('Négociations en cours')).toBeTruthy();
+    expect(await screen.findByText('Offre joueur à envoyer')).toBeTruthy();
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir négociation Fares Bellil' }));
+
+    expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    expect(screen.getByText('Négociation joueur')).toBeTruthy();
+    expect(screen.getByText(/Accord club obtenu/i)).toBeTruthy();
+    expect(screen.getByPlaceholderText('Salaire')).toBeTruthy();
+    fireEvent.changeText(screen.getByPlaceholderText('Salaire'), '260000');
+    fireEvent.press(screen.getByRole('button', { name: 'Envoyer offre au joueur de Fares Bellil' }));
+
+    await waitFor(() => {
+      expect(sendTransferNegotiationOffer).toHaveBeenCalled();
+      expect(jest.mocked(sendTransferNegotiationOffer).mock.calls[0][0]).toEqual({
+        negotiationId: 'buyer-player-stage-neg',
+        terms: expect.objectContaining({
+          salaryMinor: 260_000,
         }),
       });
     });
@@ -1039,11 +1422,25 @@ describe('club manager module screens', () => {
     fireEvent.press(await screen.findByRole('button', { name: 'Négocier Fares Bellil' }));
 
     expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    const modalStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('transfer-negotiation-modal').props.style);
+    expect(modalStyle.maxWidth).toBeGreaterThanOrEqual(700);
     expect(screen.getByText('Négociation club vendeur')).toBeTruthy();
+    expect(screen.getByTestId('transfer-negotiation-club-shell')).toBeTruthy();
+    expect(screen.getByTestId('transfer-negotiation-deal-card')).toBeTruthy();
+    expect(screen.getByTestId('transfer-negotiation-club-parties')).toBeTruthy();
+    expect(screen.getByTestId('transfer-negotiation-offer-grid')).toBeTruthy();
+    expect(screen.getByTestId('transfer-negotiation-action-dock')).toBeTruthy();
+    expect(screen.getByText('Accord club')).toBeTruthy();
+    expect(screen.getByText('Joueur concerné')).toBeTruthy();
+    expect(screen.getAllByText('Indemnité proposée').length).toBeGreaterThan(0);
+    expect(screen.getByText('Acheteur')).toBeTruthy();
+    expect(screen.getByText('Vendeur')).toBeTruthy();
+    expect(screen.getByText('NC Bordj')).toBeTruthy();
     expect(screen.getByText(/D'abord l'accord du club vendeur/i)).toBeTruthy();
     expect(screen.queryByPlaceholderText('Salaire')).toBeNull();
 
-    fireEvent.changeText(screen.getByPlaceholderText('Prix transfert'), '2.5');
+    fireEvent.changeText(screen.getByPlaceholderText('Prix transfert'), '2,5');
+    expect(screen.getByPlaceholderText('Prix transfert').props.value).toBe('2.5');
     fireEvent.press(screen.getByRole('button', { name: 'Envoyer offre au club de Fares Bellil' }));
 
     await waitFor(() => {
@@ -1060,8 +1457,47 @@ describe('club manager module screens', () => {
 
     fireEvent.press(screen.getByRole('button', { name: 'Fermer négociation transfert' }));
 
-    expect(await screen.findByText('Offre envoyée')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Ouvrir négociation Fares Bellil' })).toBeTruthy();
+    expect(await screen.findByText(/1 dossier\(s\) en cours/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Aller vers négociations transfert' })).toBeTruthy();
+    expect((await screen.findAllByText('Déjà en négociation')).length).toBeGreaterThan(0);
+  });
+
+  it('does not create a duplicate transfer negotiation for an already active or accepted player', async () => {
+    jest.mocked(listTransferNegotiations).mockResolvedValue({
+      negotiations: [
+        transferNegotiationFixture({
+          id: 'active-listed',
+          playerId: 'listed-1',
+          playerName: 'Fares Bellil',
+          sellerClubId: 'seller-club-1',
+          sellerClubName: 'NC Bordj',
+          status: 'WAITING_CLUB',
+        }),
+        transferNegotiationFixture({
+          id: 'accepted-free',
+          playerId: 'free-1',
+          playerName: 'Nadir Aouali',
+          sellerClubId: null,
+          sellerClubName: null,
+          status: 'ACCEPTED',
+        }),
+      ],
+    });
+
+    render(<ClubManagerTransfersScreen />, { wrapper: TestProviders });
+
+    expect((await screen.findAllByText('Fares Bellil')).length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Ouvrir fiche Nadir Aouali' })).toBeNull();
+    });
+    expect((await screen.findAllByText('Déjà en négociation')).length).toBeGreaterThan(0);
+
+    fireEvent.press(screen.getByRole('button', { name: 'Ouvrir fiche Fares Bellil' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Négocier Fares Bellil' }));
+
+    expect(await screen.findByTestId('transfer-negotiation-modal')).toBeTruthy();
+    expect(screen.getByText('Offre envoyée par le manager.')).toBeTruthy();
+    expect(createTransferNegotiation).not.toHaveBeenCalled();
   });
 
   it('renders a detailed contract office', async () => {
@@ -1069,8 +1505,17 @@ describe('club manager module screens', () => {
 
     expect((await screen.findAllByText('Négociations')).length).toBeGreaterThan(0);
     expect(await screen.findByTestId('contract-negotiation-dashboard')).toBeTruthy();
+    expect(await screen.findByTestId('contract-negotiation-workspace')).toBeTruthy();
+    expect(screen.getByTestId('contract-active-column')).toBeTruthy();
+    expect(screen.getByTestId('contract-renewals-column')).toBeTruthy();
+    expect(screen.getByTestId('contract-history-column')).toBeTruthy();
     expect(screen.getByText('Contrats à 1 saison')).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Renouveler Samir Amrane' })).toBeTruthy();
+    expect(screen.getByText('Joueur')).toBeTruthy();
+    expect(screen.getAllByText('Poste').length).toBeGreaterThan(0);
+    expect(screen.getByText('Fin')).toBeTruthy();
+    expect(screen.getAllByText('Salaire').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Négociation contrat')).toBeNull();
     expect(screen.getAllByText('Masse salariale').length).toBeGreaterThan(0);
     expect((await screen.findAllByText('1,4 M DZD')).length).toBeGreaterThan(0);
 
@@ -1090,6 +1535,47 @@ describe('club manager module screens', () => {
         }),
       });
     });
+  });
+
+  it('keeps negotiation sections compact and scrollable like the transfer office', async () => {
+    jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
+      fontScale: 1,
+      height: 360,
+      scale: 1,
+      width: 760,
+    });
+
+    render(<ClubManagerContractsScreen />, { wrapper: TestProviders });
+
+    expect(await screen.findByTestId('contract-negotiation-dashboard')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Renouveler Samir Amrane' })).toBeTruthy();
+
+    const dashboardStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('contract-negotiation-dashboard').props.style);
+    const workspaceStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('contract-negotiation-workspace').props.style);
+    const activeColumnStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('contract-active-column').props.style);
+    const renewalsColumnStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('contract-renewals-column').props.style);
+    const historyColumnStyle = ReactNative.StyleSheet.flatten(screen.getByTestId('contract-history-column').props.style);
+    const activeScroll = screen.getByTestId('contract-active-scroll');
+    const renewalsScroll = screen.getByTestId('contract-renewals-scroll');
+    const historyScroll = screen.getByTestId('contract-history-scroll');
+    const renewalRowStyle = ReactNative.StyleSheet.flatten(screen.getByRole('button', { name: 'Renouveler Samir Amrane' }).props.style);
+
+    expect(screen.getByTestId('contract-negotiation-dashboard').props.contentContainerStyle).toBeUndefined();
+    expect(dashboardStyle.flex).toBe(1);
+    expect(dashboardStyle.minHeight).toBe(0);
+    expect(workspaceStyle.flex).toBe(1);
+    expect(workspaceStyle.minHeight).toBe(0);
+    expect(activeColumnStyle.minHeight).toBe(0);
+    expect(renewalsColumnStyle.minHeight).toBe(0);
+    expect(historyColumnStyle.minHeight).toBe(0);
+    expect(activeColumnStyle.flex).toBe(1.15);
+    expect(renewalsColumnStyle.flex).toBe(1.35);
+    expect(historyColumnStyle.flex).toBe(1);
+    expect(activeScroll.props.nestedScrollEnabled).toBe(true);
+    expect(renewalsScroll.props.nestedScrollEnabled).toBe(true);
+    expect(historyScroll.props.nestedScrollEnabled).toBe(true);
+    expect(ReactNative.StyleSheet.flatten(renewalsScroll.props.contentContainerStyle).paddingBottom).toBeGreaterThanOrEqual(24);
+    expect(renewalRowStyle.minHeight).toBeLessThanOrEqual(42);
   });
 
   it('updates the squad contract and closes the renewal modal after accepted renewal', async () => {
@@ -1335,6 +1821,8 @@ function playerFixture(
 }
 
 function transferNegotiationFixture({
+  buyerClubId,
+  buyerClubName,
   id,
   kind,
   playerId,
@@ -1347,6 +1835,8 @@ function transferNegotiationFixture({
   transferFeeMinor,
   years,
 }: {
+  buyerClubId?: string;
+  buyerClubName?: string;
   id: string;
   kind?: 'CONTRACT_RENEWAL' | 'FREE_AGENT' | 'TRANSFER';
   playerId: string;
@@ -1355,7 +1845,7 @@ function transferNegotiationFixture({
   salaryMinor?: number;
   sellerClubId: string | null;
   sellerClubName: string | null;
-  status: 'ACCEPTED' | 'CLUB_COUNTERED' | 'PLAYER_COUNTERED' | 'WAITING_CLUB';
+  status: 'ACCEPTED' | 'CLUB_COUNTERED' | 'PLAYER_COUNTERED' | 'WAITING_CLUB' | 'WAITING_PLAYER';
   transferFeeMinor?: number;
   years?: number;
 }) {
@@ -1381,14 +1871,14 @@ function transferNegotiationFixture({
       acceptedAt: status === 'ACCEPTED' ? '2026-05-06T11:00:00.000Z' : null,
       buyerClub: {
         budgetMinor: 42_500_000,
-        id: 'club-1',
+        id: buyerClubId ?? 'club-1',
         kind: 'HUMAN' as const,
-        name: 'Bejaia FC',
+        name: buyerClubName ?? 'Bejaia FC',
         reputation: 24,
         seasonId: 'season-1',
         squadStrength: 58,
       },
-      buyerClubId: 'club-1',
+      buyerClubId: buyerClubId ?? 'club-1',
       cashAddonMinor: 0,
       createdAt: '2026-05-06T10:00:00.000Z',
       exchangePlayer: null,
@@ -1422,7 +1912,11 @@ function transferNegotiationFixture({
       sellerClub,
       sellerClubId,
       signingBonusMinor: 180_000,
-      stage: status === 'ACCEPTED' ? ('COMPLETED' as const) : negotiationKind === 'TRANSFER' ? ('CLUB' as const) : ('PLAYER' as const),
+      stage: status === 'ACCEPTED'
+        ? ('COMPLETED' as const)
+        : negotiationKind === 'TRANSFER' && (status === 'WAITING_CLUB' || status === 'CLUB_COUNTERED')
+          ? ('CLUB' as const)
+          : ('PLAYER' as const),
       status,
       transferFeeMinor: nextTransferFeeMinor,
       updatedAt: '2026-05-06T10:00:00.000Z',

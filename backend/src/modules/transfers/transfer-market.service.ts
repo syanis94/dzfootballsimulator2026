@@ -1,5 +1,5 @@
 import { AppError } from '../../http/app-error.js';
-import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
+import { getDivisionRank, type DivisionLevelCode } from '../gameplay/gameplay.constants.js';
 import {
   calculatePlayerValueMinor,
   normalizePlayerReleaseClauseMinor,
@@ -33,6 +33,7 @@ export type TransferPlayerPosition =
   | 'LW'
   | 'ST';
 export type TransferPreferredFoot = 'BOTH' | 'LEFT' | 'RIGHT';
+export type TransferMarketSector = 'EST' | 'NORD' | 'OUEST' | 'SUD';
 
 export type TransferPlayerAttributes = {
   agility: number;
@@ -63,14 +64,18 @@ export type TransferSeasonRecord = {
 
 export type TransferMarketClubRecord = {
   budgetMinor: number;
+  divisionId: string | null;
   divisionLevel: DivisionLevelCode;
   id: string;
   name: string;
+  regionId: string | null;
   season: TransferSeasonRecord & {
     id: string;
     name: string;
   };
+  sector: TransferMarketSector | null;
   transferPressure: number;
+  wilayaId: string | null;
 };
 
 export type TransferMarketPlayerRecord = {
@@ -78,8 +83,13 @@ export type TransferMarketPlayerRecord = {
   age: number;
   clubId: string | null;
   clubCrestUrl?: string | null;
+  clubDivisionId?: string | null;
+  clubDivisionLevel?: DivisionLevelCode | null;
   clubKind: TransferClubKind;
   clubName: string | null;
+  clubRegionId?: string | null;
+  clubSector?: TransferMarketSector | null;
+  clubWilayaId?: string | null;
   contract: {
     expiresAt: Date;
     releaseClauseMinor: number | null;
@@ -94,6 +104,7 @@ export type TransferMarketPlayerRecord = {
   preferredFoot: TransferPreferredFoot;
   potential: number;
   isTransferListed?: boolean;
+  negotiationStatus?: 'ACTIVE' | 'AGREEMENT' | null;
 };
 
 export type TransferMarketPlayer = {
@@ -174,7 +185,7 @@ export type TransferMarketOffice = {
 
 export type TransferMarketRepository = {
   findClubByOwnerId: (userId: string) => Promise<TransferMarketClubRecord | null>;
-  listMarketPlayers: (clubId: string) => Promise<TransferMarketPlayerRecord[]>;
+  listMarketPlayers: (club: TransferMarketClubRecord) => Promise<TransferMarketPlayerRecord[]>;
 };
 
 export class TransferMarketService {
@@ -189,7 +200,7 @@ export class TransferMarketService {
       throw new AppError('Aucun club trouvé pour afficher le mercato.', 404, 'CLUB_NOT_FOUND');
     }
 
-    const players = await this.repository.listMarketPlayers(club.id);
+    const players = await this.repository.listMarketPlayers(club);
     return buildTransferMarketOffice({
       club,
       now: this.nowProvider(),
@@ -201,7 +212,11 @@ export class TransferMarketService {
 
 export function buildTransferMarketOffice(input: {
   club: Pick<TransferMarketClubRecord, 'budgetMinor' | 'id' | 'name' | 'transferPressure'> & {
+    divisionId?: string | null;
     divisionLevel?: DivisionLevelCode | null;
+    regionId?: string | null;
+    sector?: TransferMarketSector | null;
+    wilayaId?: string | null;
   };
   now: Date;
   players: TransferMarketPlayerRecord[];
@@ -211,13 +226,19 @@ export function buildTransferMarketOffice(input: {
   const marketDivisionLevel = input.club.divisionLevel ?? 'WILAYA';
   const retiredFiltered = input.players.filter((player) => player.age > retirementAge).length;
   const safeTransferBudgetMinor = Math.round(Math.max(0, input.club.budgetMinor) * 0.35);
-  const players = input.players
+  const playerEntries = input.players
     .filter((player) => player.age <= retirementAge)
     .filter((player) => player.clubId !== input.club.id)
     .filter((player) => player.clubId === null || player.clubKind === 'BOT' || player.isTransferListed)
-    .map((player) => mapMarketPlayer(player, window, safeTransferBudgetMinor, marketDivisionLevel))
-    .sort(compareMarketPlayers)
+    .filter((player) => isPlayerInTransferMarketScope(input.club, player))
+    .filter((player) => player.negotiationStatus !== 'AGREEMENT')
+    .map((record) => ({
+      player: mapMarketPlayer(record, window, safeTransferBudgetMinor, marketDivisionLevel),
+      record,
+    }))
+    .sort(compareMarketPlayerEntries)
     .slice(0, 48);
+  const players = playerEntries.map((entry) => entry.player);
 
   const values = players.map((player) => player.valueMinor);
   const overalls = players.map((player) => player.overall);
@@ -254,6 +275,51 @@ export function buildTransferMarketOffice(input: {
     },
     window,
   };
+}
+
+export function isPlayerInTransferMarketScope(
+  club: Pick<TransferMarketClubRecord, 'id' | 'transferPressure'> & {
+    divisionId?: string | null;
+    divisionLevel?: DivisionLevelCode | null;
+    regionId?: string | null;
+    sector?: TransferMarketSector | null;
+    wilayaId?: string | null;
+  },
+  player: TransferMarketPlayerRecord,
+) {
+  if (!player.clubId) return true;
+
+  const hasSellerScope = Boolean(
+    player.clubDivisionId ||
+    player.clubDivisionLevel ||
+    player.clubRegionId ||
+    player.clubSector ||
+    player.clubWilayaId
+  );
+  if (!hasSellerScope) return true;
+
+  const buyerLevel = club.divisionLevel ?? 'WILAYA';
+  const sellerLevel = player.clubDivisionLevel ?? 'WILAYA';
+  const buyerRank = getDivisionRank(buyerLevel);
+  const sellerRank = getDivisionRank(sellerLevel);
+  const sameDivision = Boolean(club.divisionId && player.clubDivisionId === club.divisionId);
+  const sameWilaya = Boolean(club.wilayaId && player.clubWilayaId === club.wilayaId);
+  const sameRegion = Boolean(club.regionId && player.clubRegionId === club.regionId);
+  const sameSector = Boolean(club.sector && player.clubSector === club.sector);
+
+  if (buyerRank <= getDivisionRank('WILAYA')) {
+    return (sameDivision || sameWilaya || sameRegion) && sellerRank <= getDivisionRank('REGIONAL');
+  }
+
+  if (buyerRank <= getDivisionRank('REGIONAL')) {
+    return (sameRegion || sameSector) && sellerRank <= getDivisionRank('SECTOR');
+  }
+
+  if (buyerRank <= getDivisionRank('NATIONAL3')) {
+    return sameSector || sellerRank >= getDivisionRank('NATIONAL3');
+  }
+
+  return true;
 }
 
 export function resolveTransferWindow(season: TransferSeasonRecord, now: Date): TransferWindowStatus {
@@ -341,7 +407,7 @@ function mapMarketPlayer(
     contractExpiresAt: player.contract?.expiresAt.toISOString() ?? null,
     displayName: player.displayName,
     id: player.id,
-    negotiationStatusLabel: 'Négociation possible',
+    negotiationStatusLabel: player.negotiationStatus === 'ACTIVE' ? 'Déjà en négociation' : 'Négociation possible',
     overall: ratings.overallCurrent,
     position: player.position,
     preferredFoot: player.preferredFoot,
@@ -372,6 +438,22 @@ function compareMarketPlayers(left: TransferMarketPlayer, right: TransferMarketP
     left.valueMinor - right.valueMinor ||
     left.displayName.localeCompare(right.displayName)
   );
+}
+
+function compareMarketPlayerEntries(
+  left: { player: TransferMarketPlayer; record: TransferMarketPlayerRecord },
+  right: { player: TransferMarketPlayer; record: TransferMarketPlayerRecord },
+) {
+  return (
+    marketAvailabilityPriority(left) - marketAvailabilityPriority(right) ||
+    compareMarketPlayers(left.player, right.player)
+  );
+}
+
+function marketAvailabilityPriority(entry: { player: TransferMarketPlayer; record: TransferMarketPlayerRecord }) {
+  if (entry.record.clubId && entry.record.isTransferListed) return 0;
+  if (entry.player.source === 'FREE_AGENT') return 1;
+  return 2;
 }
 
 function sourcePriority(source: TransferMarketSource) {

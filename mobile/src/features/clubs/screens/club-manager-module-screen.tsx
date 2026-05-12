@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
@@ -20,7 +20,6 @@ import {
   Save,
   Send,
   ShieldCheck,
-  Shirt,
   Smile,
   Sparkles,
   Search,
@@ -377,6 +376,7 @@ function ManagerModuleScreen({ kind }: { kind: ManagerModuleKind }) {
     if (item.category === 'PRESS') {
       router.push('/(tabs)/match');
     } else if (isTransferNegotiationInboxItem(item)) {
+      invalidateTransferNegotiationQueries(queryClient);
       router.push('/club/manager-office/transfers');
     } else if (isFinanceInboxItem(item)) {
       router.push('/club/manager-office/finance');
@@ -390,27 +390,29 @@ function ManagerModuleScreen({ kind }: { kind: ManagerModuleKind }) {
         <View style={[styles.content, { gap: scale.s(8), paddingHorizontal: scale.sx(34), paddingTop: scale.sy(8) }]}>
           <ManagerHeader config={config} scale={scale} />
 
-          <View style={[styles.heroPanel, { borderColor: config.accent, minHeight: scale.s(70), padding: scale.s(10) }]}>
-            <View style={[styles.heroIcon, { borderColor: config.accent, height: scale.s(42), width: scale.s(42) }]}>
-              <config.icon color={config.accent} size={scale.s(23)} strokeWidth={2.8} />
+          {kind === 'transfers' || kind === 'contracts' ? null : (
+            <View style={[styles.heroPanel, { borderColor: config.accent, minHeight: scale.s(70), padding: scale.s(10) }]}>
+              <View style={[styles.heroIcon, { borderColor: config.accent, height: scale.s(42), width: scale.s(42) }]}>
+                <config.icon color={config.accent} size={scale.s(23)} strokeWidth={2.8} />
+              </View>
+              <View style={styles.heroText}>
+                <AppText style={[styles.eyebrow, { color: config.accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                  {config.eyebrow}
+                </AppText>
+                <AppText numberOfLines={1} style={[styles.heroTitle, { fontSize: scale.fs(20), lineHeight: scale.fs(24) }]}>
+                  {config.title}
+                </AppText>
+                <AppText numberOfLines={2} style={[styles.heroDescription, { fontSize: scale.fs(8), lineHeight: scale.fs(11) }]}>
+                  {config.description}
+                </AppText>
+              </View>
+              <View style={[styles.clubChip, { borderColor: config.accent, paddingHorizontal: scale.s(9), paddingVertical: scale.s(5) }]}>
+                <AppText numberOfLines={1} style={[styles.clubChipText, { color: config.accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                  {content.clubName}
+                </AppText>
+              </View>
             </View>
-            <View style={styles.heroText}>
-              <AppText style={[styles.eyebrow, { color: config.accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-                {config.eyebrow}
-              </AppText>
-              <AppText numberOfLines={1} style={[styles.heroTitle, { fontSize: scale.fs(20), lineHeight: scale.fs(24) }]}>
-                {config.title}
-              </AppText>
-              <AppText numberOfLines={2} style={[styles.heroDescription, { fontSize: scale.fs(8), lineHeight: scale.fs(11) }]}>
-                {config.description}
-              </AppText>
-            </View>
-            <View style={[styles.clubChip, { borderColor: config.accent, paddingHorizontal: scale.s(9), paddingVertical: scale.s(5) }]}>
-              <AppText numberOfLines={1} style={[styles.clubChipText, { color: config.accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-                {content.clubName}
-              </AppText>
-            </View>
-          </View>
+          )}
 
           {kind === 'finance' ? (
             <FinanceDashboard
@@ -578,7 +580,8 @@ function DetailSectionCard({
         </AppText>
       </View>
       <View style={[styles.rowList, { gap: scale.s(5) }]}>
-        {section.rows.map((row) => {
+        {section.rows.map((row, index) => {
+          const rowKey = `${section.title}-${row.mail?.id ?? row.mail?.fingerprint ?? `${row.label}-${row.value}`}-${index}`;
           const rowContent = (
             <>
               <View style={styles.detailText}>
@@ -602,7 +605,7 @@ function DetailSectionCard({
               <Pressable
                 accessibilityLabel={`Ouvrir mail ${row.label}`}
                 accessibilityRole="button"
-                key={`${section.title}-${row.label}`}
+                key={rowKey}
                 onPress={() => onMailOpen(row.mail!)}
                 style={({ pressed }) => [
                   styles.detailRow,
@@ -615,7 +618,7 @@ function DetailSectionCard({
           }
 
           return (
-            <View key={`${section.title}-${row.label}`} style={styles.detailRow}>
+            <View key={rowKey} style={styles.detailRow}>
               {rowContent}
             </View>
           );
@@ -980,6 +983,7 @@ function ContractNegotiationDashboard({
     .slice()
     .sort((left, right) => new Date(left.contract!.expiresAt).getTime() - new Date(right.contract!.expiresAt).getTime());
   const salaryTotal = finance?.accounting.seasonSalaryDueMinor ?? players.reduce((total, player) => total + (player.contract?.salaryMinor ?? 0), 0);
+  const managerClubId = club?.id ?? 'club';
   const [selectedPlayer, setSelectedPlayer] = useState<SquadPlayer | null>(null);
   const [selectedNegotiation, setSelectedNegotiation] = useState<TransferNegotiationView | null>(null);
   const [dismissedRequestedPlayerId, setDismissedRequestedPlayerId] = useState<string | null>(null);
@@ -1002,6 +1006,8 @@ function ContractNegotiationDashboard({
       queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
         negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
       }));
+      void queryClient.invalidateQueries({ queryKey: ['my-club-finance'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-club'] });
       void queryClient.invalidateQueries({ queryKey: ['my-squad'], refetchType: renewalApplied ? 'inactive' : 'active' });
     },
   });
@@ -1018,6 +1024,8 @@ function ContractNegotiationDashboard({
       queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
         negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
       }));
+      void queryClient.invalidateQueries({ queryKey: ['my-club-finance'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-club'] });
       void queryClient.invalidateQueries({ queryKey: ['my-squad'], refetchType: renewalApplied ? 'inactive' : 'active' });
     },
   });
@@ -1026,17 +1034,19 @@ function ContractNegotiationDashboard({
     onError: (error) => setNegotiationError(error instanceof Error ? error.message : 'Impossible de répondre à cette offre.'),
     onSuccess(response) {
       setNegotiationError(null);
-      setSelectedNegotiation(response.negotiation);
+      setSelectedNegotiation(isNegotiationOpenableForClub(response.negotiation, managerClubId) ? response.negotiation : null);
       queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
         negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
       }));
+      void queryClient.invalidateQueries({ queryKey: ['my-club-finance'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-club'] });
       void queryClient.invalidateQueries({ queryKey: ['manager-inbox'] });
       void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
     },
   });
-  const negotiations = negotiationsQuery.data?.negotiations ?? [];
-  const activeNegotiationCount = negotiations.filter((item) => !isTerminalNegotiationStatus(item.negotiation.status)).length;
-  const historyNegotiationCount = negotiations.filter((item) => isTerminalNegotiationStatus(item.negotiation.status)).length;
+  const negotiations = (negotiationsQuery.data?.negotiations ?? []).filter((item) => isNegotiationVisibleToClub(item, managerClubId));
+  const activeNegotiationCount = negotiations.filter((item) => isNegotiationActiveForClub(item, managerClubId)).length;
+  const historyNegotiationCount = negotiations.filter((item) => isNegotiationHistoryForClub(item, managerClubId)).length;
 
   useEffect(() => {
     if (!requestedPlayerId) {
@@ -1054,95 +1064,113 @@ function ContractNegotiationDashboard({
     }
   }, [dismissedRequestedPlayerId, players, renewalPlayers, requestedPlayerId, selectedNegotiation, selectedPlayer]);
 
+  const openNegotiation = (negotiation: TransferNegotiationView) => {
+    setDismissedRequestedPlayerId(null);
+    setSelectedPlayer(null);
+    setSelectedNegotiation(negotiation);
+  };
+  const openRenewal = (player: SquadPlayer) => {
+    setDismissedRequestedPlayerId(null);
+    setSelectedNegotiation(null);
+    setSelectedPlayer(player);
+  };
+
   return (
-    <ScrollView
-      contentContainerStyle={[styles.scrollContent, { gap: scale.s(8), paddingBottom: scale.s(12) }]}
-      showsVerticalScrollIndicator={false}
-      style={styles.scroll}
-      testID="contract-negotiation-dashboard">
-      <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
-        <MetricCard accent={accent} metric={{ detail: 'saison en cours', label: 'Masse salariale', value: formatCompactMoney(salaryTotal) }} scale={scale} />
-        <MetricCard accent={accent} metric={{ detail: '1 saison ou moins', label: 'À renouveler', value: String(renewalPlayers.length) }} scale={scale} />
-        <MetricCard accent={accent} metric={{ detail: `${historyNegotiationCount} dossier(s) terminés`, label: 'En cours', value: String(activeNegotiationCount) }} scale={scale} />
-      </View>
-
-      <TransferNegotiationsPanel
-        accent={accent}
-        myClubId={club?.id ?? 'club'}
-        negotiations={negotiations}
-        onOpen={(negotiation) => {
-          setDismissedRequestedPlayerId(null);
-          setSelectedPlayer(null);
-          setSelectedNegotiation(negotiation);
-        }}
-        scale={scale}
-      />
-
-      <View style={[styles.sectionCard, { minHeight: scale.s(120), padding: scale.s(8) }]}>
-        <View style={styles.sectionHeader}>
-          <View style={[styles.sectionMark, { backgroundColor: accent }]} />
-          <AppText numberOfLines={1} style={[styles.sectionTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
-            Contrats à 1 saison
-          </AppText>
-        </View>
-        <View style={[styles.transferNegotiationList, { gap: scale.s(6) }]}>
-          {renewalPlayers.length ? (
-            renewalPlayers.map((player) => (
-              <Pressable
-                accessibilityLabel={`Renouveler ${player.displayName}`}
-                accessibilityRole="button"
-                key={player.id}
-                onPress={() => {
-                  setDismissedRequestedPlayerId(null);
-                  setSelectedNegotiation(null);
-                  setSelectedPlayer(player);
-                }}
-                style={({ pressed }) => [
-                  styles.transferNegotiationRow,
-                  { minHeight: scale.s(44), padding: scale.s(7) },
-                  pressed && styles.pressedSoft,
-                ]}>
-                <View style={styles.transferNegotiationText}>
-                  <AppText numberOfLines={1} style={[styles.detailLabel, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-                    {player.displayName}
-                  </AppText>
-                  <AppText numberOfLines={1} style={[styles.detailSub, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
-                    {formatPosition(player.position)} - fin {formatShortDate(player.contract!.expiresAt)} - {formatContractSeasonWindow(player.contract!.expiresAt, season)}
-                  </AppText>
-                </View>
-                <View style={[styles.transferNegotiationStatus, { borderColor: accent }]}>
-                  <AppText style={[styles.detailValue, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-                    {formatCompactMoney(player.contract!.salaryMinor)}
-                  </AppText>
-                </View>
-              </Pressable>
-            ))
-          ) : (
-            <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
-              Aucun contrat à une saison ou moins.
+    <>
+      <View style={[styles.transferDashboard, { gap: scale.s(8) }]} testID="contract-negotiation-dashboard">
+        <View style={[styles.transferCompactHeader, { borderColor: accent, gap: scale.s(8), padding: scale.s(8) }]}>
+          <View style={styles.transferCompactTitleBlock}>
+            <AppText style={[styles.eyebrow, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+              Dossiers
             </AppText>
-          )}
+            <AppText style={[styles.transferCompactTitle, { fontSize: scale.fs(16), lineHeight: scale.fs(19) }]}>
+              Négociations
+            </AppText>
+            <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+              Contrats, offres et renouvellements
+            </AppText>
+          </View>
+          <View style={[styles.transferHeaderChipGroup, { gap: scale.s(6) }]}>
+            <View style={[styles.transferHeaderChip, { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) }]}>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                En cours
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipValue, { color: accent, fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                {activeNegotiationCount}
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                dossier(s) actif(s)
+              </AppText>
+            </View>
+            <View style={[styles.transferHeaderChip, { borderColor: 'rgba(145,185,225,0.26)', paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) }]}>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                À renouveler
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipValue, { color: '#EAF3FF', fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                {renewalPlayers.length}
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                1 saison ou moins
+              </AppText>
+            </View>
+            <View style={[styles.transferHeaderChip, { borderColor: 'rgba(145,185,225,0.26)', paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) }]}>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                Masse salariale
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipValue, { color: '#EAF3FF', fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                {formatCompactMoney(salaryTotal)}
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                saison en cours
+              </AppText>
+            </View>
+          </View>
+        </View>
+
+        <View testID="contract-negotiation-workspace" style={[styles.transferWorkspace, { gap: scale.s(8) }]}>
+          <ContractNegotiationColumn
+            accent={accent}
+            flex={1.15}
+            mode="active"
+            myClubId={managerClubId}
+            negotiations={negotiations}
+            onOpen={openNegotiation}
+            scale={scale}
+            scrollTestID="contract-active-scroll"
+            testID="contract-active-column"
+            title="Négociations en cours"
+          />
+
+          <ContractRenewalColumn
+            accent={accent}
+            flex={1.35}
+            onOpen={openRenewal}
+            players={renewalPlayers}
+            scale={scale}
+            scrollTestID="contract-renewals-scroll"
+            season={season}
+            testID="contract-renewals-column"
+          />
+
+          <ContractNegotiationColumn
+            accent={accent}
+            flex={1}
+            mode="history"
+            myClubId={managerClubId}
+            negotiations={negotiations}
+            onOpen={openNegotiation}
+            scale={scale}
+            scrollTestID="contract-history-scroll"
+            testID="contract-history-column"
+            title="Historique"
+          />
         </View>
       </View>
-
-      <TransferNegotiationsPanel
-        accent={accent}
-        myClubId={club?.id ?? 'club'}
-        negotiations={negotiations}
-        mode="history"
-        onOpen={(negotiation) => {
-          setDismissedRequestedPlayerId(null);
-          setSelectedPlayer(null);
-          setSelectedNegotiation(negotiation);
-        }}
-        scale={scale}
-        title="Historique"
-      />
 
       <TransferNegotiationModal
         accent={accent}
         error={negotiationError}
-        myClubId={club?.id ?? 'club'}
+        myClubId={managerClubId}
         negotiation={selectedNegotiation}
         onBuyerOffer={(negotiationId, terms) => sendOfferMutation.mutate({ negotiationId, terms })}
         onClose={() => {
@@ -1160,7 +1188,196 @@ function ContractNegotiationDashboard({
         scale={scale}
         squadPlayers={squad?.players ?? []}
       />
-    </ScrollView>
+    </>
+  );
+}
+
+function ContractNegotiationColumn({
+  accent,
+  flex,
+  mode,
+  myClubId,
+  negotiations,
+  onOpen,
+  scale,
+  scrollTestID,
+  testID,
+  title,
+}: {
+  accent: string;
+  flex: number;
+  mode: 'active' | 'history';
+  myClubId: string;
+  negotiations: TransferNegotiationView[];
+  onOpen: (negotiation: TransferNegotiationView) => void;
+  scale: GameScale;
+  scrollTestID: string;
+  testID: string;
+  title: string;
+}) {
+  const shownNegotiations = negotiations
+    .filter((item) => mode === 'history' ? isNegotiationHistoryForClub(item, myClubId) : isNegotiationActiveForClub(item, myClubId))
+    .slice(0, 8);
+  const emptyLabel = mode === 'history'
+    ? 'Aucun dossier terminé pour le moment.'
+    : 'Aucune négociation active pour le moment.';
+
+  return (
+    <View testID={testID} style={[styles.transferWorkspacePanel, { flex, padding: scale.s(8) }]}>
+      <View style={styles.transferPanelHeader}>
+        <View style={styles.financePanelTitleRow}>
+          <Handshake color={accent} size={scale.s(14)} strokeWidth={2.8} />
+          <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            {title}
+          </AppText>
+        </View>
+        <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+          {shownNegotiations.length}
+        </AppText>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={{ gap: scale.s(6), paddingBottom: scale.s(28), paddingTop: scale.s(7) }}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        style={styles.transferCardScroll}
+        testID={scrollTestID}>
+        {shownNegotiations.length ? (
+          shownNegotiations.map((item) => {
+            const readOnly = !isNegotiationOpenableForClub(item, myClubId);
+            const tone = getNegotiationStatusTone(item.negotiation.status, accent);
+            return (
+              <Pressable
+                accessibilityLabel={`Ouvrir négociation ${item.negotiation.player.displayName}`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: readOnly }}
+                disabled={readOnly}
+                key={item.negotiation.id}
+                onPress={readOnly ? undefined : () => onOpen(item)}
+                style={({ pressed }) => [
+                  styles.contractNegotiationRow,
+                  { borderColor: tone, minHeight: scale.s(40), paddingHorizontal: scale.s(7), paddingVertical: scale.s(5) },
+                  pressed && !readOnly && styles.pressedSoft,
+                ]}>
+                <View style={styles.transferNegotiationText}>
+                  <AppText numberOfLines={1} style={[styles.sponsorName, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                    {item.negotiation.player.displayName}
+                  </AppText>
+                  <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                    {formatNegotiationDirectionLabel(item, myClubId)}
+                  </AppText>
+                  <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                    {formatCompactMoney(item.negotiation.transferFeeMinor)}
+                  </AppText>
+                </View>
+                <AppText numberOfLines={1} style={[styles.contractNegotiationStatus, { color: tone, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                  {formatNegotiationStatusLabelForClub(item, myClubId)}
+                </AppText>
+              </Pressable>
+            );
+          })
+        ) : (
+          <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+            {emptyLabel}
+          </AppText>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+function ContractRenewalColumn({
+  accent,
+  flex,
+  onOpen,
+  players,
+  scale,
+  scrollTestID,
+  season,
+  testID,
+}: {
+  accent: string;
+  flex: number;
+  onOpen: (player: SquadPlayer) => void;
+  players: SquadPlayer[];
+  scale: GameScale;
+  scrollTestID: string;
+  season: MySeason | null;
+  testID: string;
+}) {
+  return (
+    <View testID={testID} style={[styles.transferWorkspacePanel, { flex, padding: scale.s(8) }]}>
+      <View style={styles.transferPanelHeader}>
+        <View style={styles.financePanelTitleRow}>
+          <FileSignature color={accent} size={scale.s(14)} strokeWidth={2.8} />
+          <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+            Contrats à 1 saison
+          </AppText>
+        </View>
+        <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+          {players.length}
+        </AppText>
+      </View>
+
+      <View style={[styles.contractRenewalHeader, { marginTop: scale.s(7) }]}>
+        <AppText style={[styles.contractRenewalPlayerColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          Joueur
+        </AppText>
+        <AppText style={[styles.contractRenewalSmallColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          Poste
+        </AppText>
+        <AppText style={[styles.contractRenewalDateColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          Fin
+        </AppText>
+        <AppText style={[styles.contractRenewalMoneyColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+          Salaire
+        </AppText>
+      </View>
+
+      <ScrollView
+        contentContainerStyle={{ gap: scale.s(5), paddingBottom: scale.s(28), paddingTop: scale.s(5) }}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        style={styles.transferCardScroll}
+        testID={scrollTestID}>
+        {players.length ? (
+          players.map((player) => (
+            <Pressable
+              accessibilityLabel={`Renouveler ${player.displayName}`}
+              accessibilityRole="button"
+              key={player.id}
+              onPress={() => onOpen(player)}
+              style={({ pressed }) => [
+                styles.contractRenewalRow,
+                { borderColor: 'rgba(145,185,225,0.18)', minHeight: scale.s(40), paddingHorizontal: scale.s(6), paddingVertical: scale.s(4) },
+                pressed && styles.pressedSoft,
+              ]}>
+              <View style={styles.contractRenewalPlayerCell}>
+                <AppText numberOfLines={1} style={[styles.sponsorName, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                  {player.displayName}
+                </AppText>
+                <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                  {formatContractSeasonWindow(player.contract!.expiresAt, season)}
+                </AppText>
+              </View>
+              <AppText style={[styles.contractRenewalSmallValue, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                {formatPosition(player.position)}
+              </AppText>
+              <AppText style={[styles.contractRenewalDateValue, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                {formatShortDate(player.contract!.expiresAt)}
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.contractRenewalMoneyValue, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                {formatCompactMoney(player.contract!.salaryMinor)}
+              </AppText>
+            </Pressable>
+          ))
+        ) : (
+          <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+            Aucun contrat à une saison ou moins.
+          </AppText>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -1180,8 +1397,9 @@ function TransferMarketDashboard({
   transferMarket: TransferMarketOffice | null;
 }) {
   const market = transferMarket ?? buildFallbackTransferMarketOffice(club, finance, squad);
+  const managerClubId = market.club.id;
   const queryClient = useQueryClient();
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
   const [sourceFilter, setSourceFilter] = useState<TransferMarketSourceFilter>('ALL');
   const [positionFilter, setPositionFilter] = useState<TransferPlayerPosition | 'ALL'>('ALL');
   const [minimumOverallText, setMinimumOverallText] = useState('');
@@ -1207,7 +1425,10 @@ function TransferMarketDashboard({
       queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
         negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
       }));
+      void queryClient.invalidateQueries({ queryKey: ['my-club-finance'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-club'] });
       void queryClient.invalidateQueries({ queryKey: ['manager-inbox'] });
+      void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
     },
   });
   const sendOfferMutation = useMutation({
@@ -1219,7 +1440,10 @@ function TransferMarketDashboard({
       queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
         negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
       }));
+      void queryClient.invalidateQueries({ queryKey: ['my-club-finance'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-club'] });
       void queryClient.invalidateQueries({ queryKey: ['manager-inbox'] });
+      void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
     },
   });
   const sellerResponseMutation = useMutation({
@@ -1227,11 +1451,14 @@ function TransferMarketDashboard({
     onError: (error) => setNegotiationError(error instanceof Error ? error.message : 'Impossible de répondre à cette offre.'),
     onSuccess: (response) => {
       setNegotiationError(null);
-      setSelectedNegotiation(response.negotiation);
+      setSelectedNegotiation(isNegotiationVisibleToClub(response.negotiation, managerClubId) ? response.negotiation : null);
       queryClient.setQueryData(['transfer-negotiations'], (current: { negotiations: TransferNegotiationView[] } | undefined) => ({
         negotiations: mergeNegotiationList(current?.negotiations ?? [], response.negotiation),
       }));
+      void queryClient.invalidateQueries({ queryKey: ['my-club-finance'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-club'] });
       void queryClient.invalidateQueries({ queryKey: ['manager-inbox'] });
+      void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
     },
   });
   const pageSize = 6;
@@ -1239,7 +1466,24 @@ function TransferMarketDashboard({
   const minimumPotential = parsePositiveInteger(minimumPotentialText) ?? 0;
   const ageFilter = parsePositiveInteger(maximumAgeText);
   const maximumPriceMinor = parseTransferPriceLimitMinor(maximumPriceText);
-  const visiblePlayers = market.players.filter((player) => {
+  const negotiations = (negotiationsQuery.data?.negotiations ?? []).filter((item) => isNegotiationVisibleToClub(item, managerClubId));
+  const searchQuery = normalizeTransferSearchText(searchText);
+  const marketPlayers = market.players
+    .filter((player) => !hasAcceptedNegotiationForPlayer(negotiations, player.id))
+    .map((player) => hasActiveNegotiationForPlayer(negotiations, player.id)
+      ? { ...player, negotiationStatusLabel: 'Déjà en négociation' }
+      : player);
+  const visiblePlayers = marketPlayers.filter((player) => {
+    if (searchQuery) {
+      const playerSearchText = normalizeTransferSearchText([
+        player.displayName,
+        player.clubName ?? 'Sans club',
+        formatPosition(player.position),
+        positionLongLabel(player.position),
+        player.sourceLabel,
+      ].join(' '));
+      if (!playerSearchText.includes(searchQuery)) return false;
+    }
     if (sourceFilter !== 'ALL' && player.source !== sourceFilter) return false;
     if (positionFilter !== 'ALL' && player.position !== positionFilter) return false;
     if (player.overall < minimumOverall) return false;
@@ -1255,257 +1499,339 @@ function TransferMarketDashboard({
     ? market.filters.sources
     : (['ALL', 'FREE_AGENT', 'LISTED_BY_CLUB'] as TransferMarketSourceFilter[]);
   const positionFilters: Array<TransferPlayerPosition | 'ALL'> = ['ALL', ...market.filters.positions];
-  const windowTitle = market.window.isOpen ? market.window.currentWindowLabel ?? 'Mercato ouvert' : 'Mercato fermé';
-  const windowDetail = market.window.isOpen
-    ? `Encore ${market.window.daysRemaining ?? 1} jour(s)`
-    : `${market.window.nextWindowLabel} le ${formatShortDate(market.window.nextWindowOpensAt)}`;
-  const negotiations = negotiationsQuery.data?.negotiations ?? [];
+  const windowTitle = market.window.isOpen ? market.window.currentWindowLabel ?? 'Mercato ouvert' : market.window.nextWindowLabel;
+  const windowDate = formatShortDate(market.window.isOpen ? market.window.closesAt ?? market.window.nextWindowClosesAt : market.window.nextWindowOpensAt);
+  const windowStatus = market.window.isOpen ? 'Mercato ouvert' : 'Mercato fermé';
+  const activeDealCount = negotiations.filter((item) => item.negotiation.buyerClubId === market.club.id && isActiveTransferNegotiationStatus(item.negotiation.status)).length;
+  const acceptedDealCount = negotiations.filter((item) => item.negotiation.buyerClubId === market.club.id && item.negotiation.status === 'ACCEPTED').length;
+  const visibleActiveNegotiationCount = negotiations.filter((item) => isNegotiationActiveForClub(item, managerClubId)).length;
+  const pendingCommitmentMinor = negotiations.reduce((total, item) => {
+    if (item.negotiation.buyerClubId !== market.club.id || !isActiveTransferNegotiationStatus(item.negotiation.status)) {
+      return total;
+    }
+    return total + estimateNegotiationCommitmentMinor(item);
+  }, 0);
+  const currentBudgetMinor = finance?.accounting.budgetMinor ?? club?.economySummary?.budgetMinor ?? club?.budgetMinor ?? market.summary.safeTransferBudgetMinor;
+  const netBudgetMinor = Math.max(0, currentBudgetMinor - pendingCommitmentMinor);
+  const openNegotiationForPlayer = (player: TransferMarketPlayer) => {
+    setNegotiationError(null);
+    setSelectedPlayer(null);
+    const existingNegotiation = findBlockingNegotiationForPlayer(negotiations, player.id);
+    setNegotiationPlayer(null);
+    setSelectedNegotiation(existingNegotiation ?? null);
+    if (!existingNegotiation) {
+      setNegotiationPlayer(player);
+    }
+  };
   useEffect(() => {
     setPage(1);
-  }, [maximumAgeText, maximumPriceText, minimumOverallText, minimumPotentialText, positionFilter, sourceFilter]);
+  }, [maximumAgeText, maximumPriceText, minimumOverallText, minimumPotentialText, positionFilter, searchText, sourceFilter]);
 
   return (
     <>
-      <ScrollView
-        contentContainerStyle={[styles.transferScrollContent, { gap: scale.s(8), paddingBottom: scale.s(12) }]}
-        showsVerticalScrollIndicator={false}
-        style={styles.scroll}
-        testID="transfer-market-dashboard">
-      <View style={[styles.metricGrid, { gap: scale.s(7) }]}>
-        <MetricCard accent={accent} metric={{ detail: windowDetail, label: 'Mercato', value: windowTitle }} scale={scale} />
-        <MetricCard accent={accent} metric={{ detail: 'budget conseillé', label: 'Enveloppe sûre', value: formatCompactMoney(market.summary.safeTransferBudgetMinor) }} scale={scale} />
-        <MetricCard accent={accent} metric={{ detail: 'cibles disponibles', label: 'Joueurs', value: String(market.summary.availablePlayers) }} scale={scale} />
-      </View>
-
-      <TransferNegotiationsPanel
-        accent={accent}
-        myClubId={market.club.id}
-        negotiations={negotiations}
-        onOpen={(negotiation) => {
-          setNegotiationError(null);
-          setNegotiationPlayer(null);
-          setSelectedNegotiation(negotiation);
-        }}
-        scale={scale}
-      />
-
-      <TransferNegotiationsPanel
-        accent={accent}
-        mode="history"
-        myClubId={market.club.id}
-        negotiations={negotiations}
-        onOpen={(negotiation) => {
-          setNegotiationError(null);
-          setNegotiationPlayer(null);
-          setSelectedNegotiation(negotiation);
-        }}
-        scale={scale}
-        title="Historique récent"
-      />
-
-      <View style={[styles.transferFilterPanel, { padding: scale.s(8) }]}>
-        <View style={styles.transferFilterHeader}>
-          <View style={styles.financePanelTitleRow}>
-            <SlidersHorizontal color={accent} size={scale.s(14)} strokeWidth={2.8} />
-            <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
-              Filtres
+      <View style={[styles.transferDashboard, { gap: scale.s(8) }]} testID="transfer-market-dashboard">
+        <View style={[styles.transferCompactHeader, { borderColor: accent, gap: scale.s(8), padding: scale.s(8) }]}>
+          <View style={styles.transferCompactTitleBlock}>
+            <AppText style={[styles.eyebrow, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+              Marché
+            </AppText>
+            <AppText style={[styles.transferCompactTitle, { fontSize: scale.fs(16), lineHeight: scale.fs(19) }]}>
+              Transfert
+            </AppText>
+            <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+              {windowStatus}
             </AppText>
           </View>
+          <View style={[styles.transferHeaderChipGroup, { gap: scale.s(6) }]}>
+            <View style={[styles.transferHeaderChip, { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) }]}>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                Prochain mercato
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipValue, { color: accent, fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                {windowDate}
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                {windowTitle} le {windowDate}
+              </AppText>
+            </View>
+            <View style={[styles.transferHeaderChip, { borderColor: 'rgba(145,185,225,0.26)', paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) }]}>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                Budget net
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipValue, { color: '#EAF3FF', fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                {formatCompactMoney(netBudgetMinor)}
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                prudent {formatCompactMoney(market.summary.safeTransferBudgetMinor)}
+              </AppText>
+            </View>
+            <View style={[styles.transferHeaderChip, { borderColor: 'rgba(145,185,225,0.26)', paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) }]}>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                Dossiers
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.transferHeaderChipValue, { color: accent, fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                {activeDealCount} actifs
+              </AppText>
+              <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                {acceptedDealCount} accord(s)
+              </AppText>
+            </View>
+          </View>
           <Pressable
-            accessibilityLabel={filtersOpen ? 'Masquer filtres transfert' : 'Afficher filtres transfert'}
+            accessibilityLabel="Aller vers négociations transfert"
             accessibilityRole="button"
-            onPress={() => setFiltersOpen((open) => !open)}
+            onPress={() => router.push('/club/manager-office/contracts')}
             style={({ pressed }) => [
-              styles.transferResetButton,
-              { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(4) },
+              styles.transferGoNegotiationsButton,
+              { backgroundColor: accent, minHeight: scale.s(34), paddingHorizontal: scale.s(10) },
               pressed && styles.pressedSoft,
             ]}>
-            <AppText style={[styles.transferResetText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-              {filtersOpen ? 'Masquer' : 'Afficher'}
+            <Handshake color="#061421" size={scale.s(13)} strokeWidth={2.8} />
+            <AppText style={[styles.transferGoNegotiationsText, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+              Négociations
             </AppText>
           </Pressable>
         </View>
 
-        {filtersOpen ? (
-          <View style={{ marginTop: scale.s(7), gap: scale.s(7) }}>
-            <View style={[styles.transferSelectRow, { gap: scale.s(7) }]}>
-              <TransferSelectButton
-                accessibilityLabel="Changer situation joueur transfert"
-                accent={accent}
-                label="Situation joueur"
-                onPress={() => setSourceFilter(nextTransferFilter(sourceFilters, sourceFilter))}
-                scale={scale}
-                value={formatTransferSourceFilter(sourceFilter)}
-              />
-              <TransferSelectButton
-                accessibilityLabel="Changer poste transfert"
-                accent={accent}
-                label="Poste"
-                onPress={() => setPositionFilter(nextTransferFilter(positionFilters, positionFilter))}
-                scale={scale}
-                value={positionFilter === 'ALL' ? 'Tous postes' : formatPosition(positionFilter)}
-              />
-            </View>
-            <View style={[styles.transferInputGrid, { gap: scale.s(7) }]}>
-              <TransferNumberFilterInput
-                label="GEN min"
-                onChangeText={setMinimumOverallText}
-                placeholder="GEN min"
-                scale={scale}
-                value={minimumOverallText}
-              />
-              <TransferNumberFilterInput
-                label="Âge"
-                onChangeText={setMaximumAgeText}
-                placeholder="Âge"
-                scale={scale}
-                value={maximumAgeText}
-              />
-              <TransferNumberFilterInput
-                label="Potentiel min"
-                onChangeText={setMinimumPotentialText}
-                placeholder="Pot. min"
-                scale={scale}
-                value={minimumPotentialText}
-              />
-              <TransferNumberFilterInput
-                label="Prix max (M)"
-                onChangeText={setMaximumPriceText}
-                placeholder="Prix max (M)"
-                scale={scale}
-                value={maximumPriceText}
-              />
-            </View>
-            <View style={styles.transferFilterFooter}>
-              <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
-                {visiblePlayers.length} joueur(s) affiché(s)
+        {visibleActiveNegotiationCount > 0 ? (
+          <View style={[styles.transferNoticeBar, { borderColor: accent, padding: scale.s(7) }]}>
+            <Handshake color={accent} size={scale.s(12)} strokeWidth={2.7} />
+            <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+              {visibleActiveNegotiationCount} dossier(s) en cours. Ouvre Négociations pour répondre ou suivre les offres.
+            </AppText>
+          </View>
+        ) : null}
+
+        <View testID="transfer-workspace" style={[styles.transferWorkspace, { gap: scale.s(8) }]}>
+          <View testID="transfer-filters-column" style={[styles.transferWorkspacePanel, styles.transferFiltersColumn, { flex: 0.85, padding: scale.s(8) }]}>
+            <View style={styles.transferPanelHeader}>
+              <View style={styles.financePanelTitleRow}>
+                <SlidersHorizontal color={accent} size={scale.s(14)} strokeWidth={2.8} />
+              <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                Filtres
               </AppText>
+              </View>
+              <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                {visiblePlayers.length}
+              </AppText>
+            </View>
+            <ScrollView
+              contentContainerStyle={{ gap: scale.s(7), paddingBottom: scale.s(28) }}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+              style={styles.transferCardScroll}
+              testID="transfer-filters-scroll">
+              <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                Recherche rapide
+              </AppText>
+
+              <View style={[styles.transferSearchInputWrap, { minHeight: scale.s(31), paddingHorizontal: scale.s(8) }]}>
+                <Search color="#7890A8" size={scale.s(12)} strokeWidth={2.5} />
+                <TextInput
+                  accessibilityLabel="Rechercher joueur transfert"
+                  onChangeText={setSearchText}
+                  placeholder="Nom ou club"
+                  placeholderTextColor="#7890A8"
+                  style={[styles.transferSearchInput, { fontSize: scale.fs(8), lineHeight: scale.fs(10), minHeight: scale.s(25) }]}
+                  value={searchText}
+                />
+                {searchText ? (
+                  <Pressable
+                    accessibilityLabel="Effacer recherche transfert"
+                    accessibilityRole="button"
+                    onPress={() => setSearchText('')}
+                    style={({ pressed }) => [styles.transferSearchClearButton, pressed && styles.pressedSoft]}>
+                    <X color="#EAF3FF" size={scale.s(11)} strokeWidth={2.6} />
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <View style={[styles.transferFilterStack, { gap: scale.s(7) }]}>
+                <TransferSelectButton
+                  accessibilityLabel="Changer situation joueur transfert"
+                  accent={accent}
+                  label="Situation joueur"
+                  onPress={() => setSourceFilter(nextTransferFilter(sourceFilters, sourceFilter))}
+                  scale={scale}
+                  value={formatTransferSourceFilter(sourceFilter)}
+                />
+                <TransferSelectButton
+                  accessibilityLabel="Changer poste transfert"
+                  accent={accent}
+                  label="Poste"
+                  onPress={() => setPositionFilter(nextTransferFilter(positionFilters, positionFilter))}
+                  scale={scale}
+                  value={positionFilter === 'ALL' ? 'Tous postes' : formatPosition(positionFilter)}
+                />
+                <TransferNumberFilterInput
+                  label="GEN min"
+                  onChangeText={setMinimumOverallText}
+                  placeholder="GEN min"
+                  scale={scale}
+                  value={minimumOverallText}
+                />
+                <TransferNumberFilterInput
+                  label="Âge"
+                  onChangeText={setMaximumAgeText}
+                  placeholder="Âge"
+                  scale={scale}
+                  value={maximumAgeText}
+                />
+                <TransferNumberFilterInput
+                  label="Potentiel min"
+                  onChangeText={setMinimumPotentialText}
+                  placeholder="Pot. min"
+                  scale={scale}
+                  value={minimumPotentialText}
+                />
+                <TransferNumberFilterInput
+                  allowDecimal
+                  label="Prix max (M)"
+                  onChangeText={setMaximumPriceText}
+                  placeholder="Prix max (M)"
+                  scale={scale}
+                  value={maximumPriceText}
+                />
+              </View>
+              <View style={styles.transferFilterFooter}>
+                <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                  {visiblePlayers.length} joueur(s) affiché(s)
+                </AppText>
+                <Pressable
+                  accessibilityLabel="Réinitialiser les filtres transfert"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSourceFilter('ALL');
+                    setPositionFilter('ALL');
+                    setMinimumOverallText('');
+                    setMinimumPotentialText('');
+                    setMaximumAgeText('');
+                    setMaximumPriceText('');
+                  }}
+                  style={({ pressed }) => [
+                    styles.transferResetButton,
+                    { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(4) },
+                    pressed && styles.pressedSoft,
+                  ]}>
+                  <AppText style={[styles.transferResetText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                    Reset
+                  </AppText>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+
+          <View testID="transfer-players-column" style={[styles.transferWorkspacePanel, styles.transferPlayersColumn, { flex: 3.15, padding: scale.s(8) }]}>
+            <View style={styles.transferPanelHeader}>
+              <View style={styles.financePanelTitleRow}>
+                <Search color={accent} size={scale.s(14)} strokeWidth={2.8} />
+                <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                  Liste des joueurs
+                </AppText>
+              </View>
+              <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                {visiblePlayers.length} cible(s)
+              </AppText>
+            </View>
+            <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10), marginTop: scale.s(4) }]}>
+              Marché des joueurs
+            </AppText>
+            <View testID="transfer-market-list" style={[styles.transferListHeader, { marginTop: scale.s(7) }]}>
+              <AppText style={[styles.transferListHeaderText, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                Joueur
+              </AppText>
+              <AppText style={[styles.transferListStatusColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                Situation
+              </AppText>
+              <AppText style={[styles.transferListPositionColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                Poste
+              </AppText>
+              <AppText style={[styles.transferListColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                Âge
+              </AppText>
+              <AppText style={[styles.transferListColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                GEN
+              </AppText>
+              <AppText style={[styles.transferListColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                POT
+              </AppText>
+              <AppText style={[styles.transferListWideColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                Prix
+              </AppText>
+              <AppText style={[styles.transferListWideColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                Salaire approx.
+              </AppText>
+            </View>
+            <ScrollView
+              contentContainerStyle={{ paddingBottom: scale.s(30) }}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+              style={styles.transferCardScroll}
+              testID="transfer-players-scroll">
+              {visiblePlayers.length ? (
+                paginatedPlayers.map((player) => (
+                  <TransferPlayerRow
+                    accent={accent}
+                    key={player.id}
+                    onPress={() => setSelectedPlayer(player)}
+                    player={player}
+                    scale={scale}
+                    selected={selectedPlayer?.id === player.id}
+                  />
+                ))
+              ) : (
+                <View style={[styles.transferEmptyState, { marginTop: scale.s(7), padding: scale.s(10) }]}>
+                  <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+                    Aucun joueur pour ces filtres
+                  </AppText>
+                  <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                    Relâche le poste, le GEN ou le potentiel pour élargir la liste.
+                  </AppText>
+                </View>
+              )}
+            </ScrollView>
+            <View style={[styles.transferPaginationRow, { marginTop: scale.s(8) }]}>
               <Pressable
-                accessibilityLabel="Réinitialiser les filtres transfert"
+                accessibilityLabel="Page précédente transferts"
                 accessibilityRole="button"
-                onPress={() => {
-                  setSourceFilter('ALL');
-                  setPositionFilter('ALL');
-                  setMinimumOverallText('');
-                  setMinimumPotentialText('');
-                  setMaximumAgeText('');
-                  setMaximumPriceText('');
-                }}
+                disabled={activePage <= 1}
+                onPress={() => setPage((current) => Math.max(1, current - 1))}
                 style={({ pressed }) => [
-                  styles.transferResetButton,
-                  { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(4) },
+                  styles.transferPageButton,
+                  { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) },
+                  activePage <= 1 && styles.disabledAction,
                   pressed && styles.pressedSoft,
                 ]}>
-                <AppText style={[styles.transferResetText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-                  Reset
+                <AppText style={[styles.transferPageButtonText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                  Préc.
+                </AppText>
+              </Pressable>
+              <AppText style={[styles.transferPageText, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                Page {activePage} / {totalPages}
+              </AppText>
+              <Pressable
+                accessibilityLabel="Page suivante transferts"
+                accessibilityRole="button"
+                disabled={activePage >= totalPages}
+                onPress={() => setPage((current) => Math.min(totalPages, current + 1))}
+                style={({ pressed }) => [
+                  styles.transferPageButton,
+                  { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) },
+                  activePage >= totalPages && styles.disabledAction,
+                  pressed && styles.pressedSoft,
+                ]}>
+                <AppText style={[styles.transferPageButtonText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                  Suiv.
                 </AppText>
               </Pressable>
             </View>
           </View>
-        ) : (
-          <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10), marginTop: scale.s(6) }]}>
-            {formatTransferSourceFilter(sourceFilter)} - {positionFilter === 'ALL' ? 'Tous postes' : formatPosition(positionFilter)}
-          </AppText>
-        )}
-      </View>
-
-      <View style={[styles.transferListPanel, { padding: scale.s(8) }]}>
-        <View style={styles.transferPanelHeader}>
-          <View style={styles.financePanelTitleRow}>
-            <Search color={accent} size={scale.s(14)} strokeWidth={2.8} />
-            <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
-              Marché des joueurs
-            </AppText>
-          </View>
-          <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
-            {visiblePlayers.length} cible(s)
-          </AppText>
-        </View>
-        <View style={styles.transferListHeader}>
-          <AppText style={[styles.transferListHeaderText, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-            Joueur
-          </AppText>
-          <AppText style={[styles.transferListColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-            GEN
-          </AppText>
-          <AppText style={[styles.transferListColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-            POT
-          </AppText>
-          <AppText style={[styles.transferListWideColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-            Prix
-          </AppText>
-          <AppText style={[styles.transferListWideColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-            Salaire approx.
-          </AppText>
-          <AppText style={[styles.transferListWideColumn, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-            Type
-          </AppText>
-        </View>
-        {visiblePlayers.length ? (
-          paginatedPlayers.map((player) => (
-            <TransferPlayerRow
-              accent={accent}
-              key={player.id}
-              onPress={() => setSelectedPlayer(player)}
-              player={player}
-              scale={scale}
-            />
-          ))
-        ) : (
-          <View style={[styles.transferEmptyState, { padding: scale.s(10) }]}>
-            <AppText style={[styles.financePanelTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
-              Aucun joueur pour ces filtres
-            </AppText>
-            <AppText style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
-              Relâche le poste, le GEN ou le potentiel pour élargir la liste.
-            </AppText>
-          </View>
-        )}
-        <View style={[styles.transferPaginationRow, { marginTop: scale.s(8) }]}>
-          <Pressable
-            accessibilityLabel="Page précédente transferts"
-            accessibilityRole="button"
-            disabled={activePage <= 1}
-            onPress={() => setPage((current) => Math.max(1, current - 1))}
-            style={({ pressed }) => [
-              styles.transferPageButton,
-              { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) },
-              activePage <= 1 && styles.disabledAction,
-              pressed && styles.pressedSoft,
-            ]}>
-            <AppText style={[styles.transferPageButtonText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-              Préc.
-            </AppText>
-          </Pressable>
-          <AppText style={[styles.transferPageText, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-            Page {activePage} / {totalPages}
-          </AppText>
-          <Pressable
-            accessibilityLabel="Page suivante transferts"
-            accessibilityRole="button"
-            disabled={activePage >= totalPages}
-            onPress={() => setPage((current) => Math.min(totalPages, current + 1))}
-            style={({ pressed }) => [
-              styles.transferPageButton,
-              { borderColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(5) },
-              activePage >= totalPages && styles.disabledAction,
-              pressed && styles.pressedSoft,
-            ]}>
-            <AppText style={[styles.transferPageButtonText, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-              Suiv.
-            </AppText>
-          </Pressable>
         </View>
       </View>
-      </ScrollView>
       <TransferPlayerDetailModal
         accent={accent}
         onClose={() => setSelectedPlayer(null)}
-        onNegotiate={(player) => {
-          setNegotiationError(null);
-          setSelectedNegotiation(null);
-          setNegotiationPlayer(player);
-        }}
+        onNegotiate={openNegotiationForPlayer}
         player={selectedPlayer}
         scale={scale}
       />
@@ -1554,6 +1880,41 @@ function TransferInfoPill({
   );
 }
 
+function TransferQuickFilterButton({
+  active,
+  accent,
+  label,
+  onPress,
+  scale,
+}: {
+  active: boolean;
+  accent: string;
+  label: string;
+  onPress: () => void;
+  scale: GameScale;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={`Filtre transfert ${label}`}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.transferQuickFilterButton,
+        {
+          backgroundColor: active ? accent : 'rgba(8,30,50,0.66)',
+          borderColor: active ? accent : 'rgba(145,185,225,0.28)',
+          minHeight: scale.s(28),
+          paddingHorizontal: scale.s(10),
+        },
+        pressed && styles.pressedSoft,
+      ]}>
+      <AppText style={[styles.transferQuickFilterText, { color: active ? '#061421' : '#EAF3FF', fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
 function TransferSelectButton({
   accessibilityLabel,
   accent,
@@ -1593,12 +1954,14 @@ function TransferSelectButton({
 }
 
 function TransferNumberFilterInput({
+  allowDecimal,
   label,
   onChangeText,
   placeholder,
   scale,
   value,
 }: {
+  allowDecimal?: boolean;
   label: string;
   onChangeText: (value: string) => void;
   placeholder: string;
@@ -1612,7 +1975,7 @@ function TransferNumberFilterInput({
       </AppText>
       <TextInput
         keyboardType="decimal-pad"
-        onChangeText={(text) => onChangeText(text.replace(/[^\d,.]/g, ''))}
+        onChangeText={(text) => onChangeText(normalizeTransferNumberInput(text, allowDecimal))}
         placeholder={placeholder}
         placeholderTextColor="#7890A8"
         style={[styles.transferNumberInput, { fontSize: scale.fs(8), lineHeight: scale.fs(10), minHeight: scale.s(21) }]}
@@ -1627,11 +1990,13 @@ function TransferPlayerRow({
   onPress,
   player,
   scale,
+  selected,
 }: {
   accent: string;
   onPress: () => void;
   player: TransferMarketPlayer;
   scale: GameScale;
+  selected?: boolean;
 }) {
   const expensive = player.affordability === 'EXPENSIVE';
 
@@ -1643,14 +2008,15 @@ function TransferPlayerRow({
       style={({ pressed }) => [
         styles.transferListRow,
         expensive && styles.transferPlayerCardExpensive,
-        { paddingHorizontal: scale.s(7), paddingVertical: scale.s(6) },
+        selected && { backgroundColor: 'rgba(249,200,64,0.12)', borderColor: accent },
+        { paddingHorizontal: scale.s(6), paddingVertical: scale.s(3) },
         pressed && styles.pressedSoft,
       ]}>
       <View style={styles.transferListMainCell}>
         <View style={styles.transferListIdentityCell}>
           <ClubAssetImage
             fallback={<ShieldCheck color="#AEBAD0" size={scale.s(10)} strokeWidth={2.5} />}
-            size={scale.s(20)}
+            size={scale.s(18)}
             style={styles.transferClubCrest}
             url={player.clubCrestUrl}
           />
@@ -1659,21 +2025,29 @@ function TransferPlayerRow({
               {player.displayName}
             </AppText>
             <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
-              {formatPosition(player.position)} - {player.age} ans - {player.clubName ?? 'Sans club'}
-            </AppText>
-            <AppText numberOfLines={1} style={[styles.financeMutedText, { color: accent, fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
-              {player.negotiationStatusLabel}
-            </AppText>
-            <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
-              {player.arrivalLabel}
+              {player.clubName ?? 'Sans club'} - {player.arrivalLabel}
             </AppText>
           </View>
         </View>
       </View>
+      <View testID={`transfer-player-status-${player.id}`} style={styles.transferListStatusValue}>
+        <AppText numberOfLines={1} style={[styles.transferListStatusSource, { color: accent, fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+          {player.sourceLabel}
+        </AppText>
+        <AppText numberOfLines={1} style={[styles.transferListStatusText, { fontSize: scale.fs(5), lineHeight: scale.fs(7) }]}>
+          {player.negotiationStatusLabel}
+        </AppText>
+      </View>
+      <AppText style={[styles.transferListPositionValue, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+        {formatPosition(player.position)}
+      </AppText>
+      <AppText style={[styles.transferListColumnValue, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+        {player.age}
+      </AppText>
       <AppText style={[styles.transferListColumnValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
         {player.overall}
       </AppText>
-      <AppText style={[styles.transferListColumnValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+      <AppText style={[styles.transferListColumnValue, { color: '#EAF3FF', fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
         {player.potential}
       </AppText>
       <AppText numberOfLines={1} style={[styles.transferListWideValue, { color: expensive ? '#FFB870' : '#EAF3FF', fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
@@ -1681,9 +2055,6 @@ function TransferPlayerRow({
       </AppText>
       <AppText numberOfLines={1} style={[styles.transferListWideValue, { color: '#EAF3FF', fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
         {formatCompactMoney(player.salaryMinor)}
-      </AppText>
-      <AppText numberOfLines={1} style={[styles.transferListWideValue, { color: accent, fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
-        {player.sourceLabel}
       </AppText>
     </Pressable>
   );
@@ -1708,11 +2079,11 @@ function TransferPlayerDetailModal({
     <Modal animationType="fade" transparent visible={Boolean(player)} onRequestClose={onClose}>
       <View style={styles.mailModalBackdrop}>
         {player ? (
-          <View style={[styles.transferDetailModal, { borderColor: accent, padding: scale.s(10) }]}>
+          <View testID="transfer-player-profile-modal" style={[styles.transferPlayerProfileModal, { borderColor: accent }]}>
             <View style={styles.mailModalHeader}>
               <View style={styles.mailModalTitleBlock}>
                 <AppText style={[styles.mailModalMeta, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-                  Fiche joueur
+                  Vue recrutement
                 </AppText>
                 <AppText numberOfLines={1} style={[styles.mailModalTitle, { fontSize: scale.fs(14), lineHeight: scale.fs(17) }]}>
                   {player.displayName}
@@ -1727,105 +2098,113 @@ function TransferPlayerDetailModal({
               </Pressable>
             </View>
 
-            <ScrollView contentContainerStyle={{ gap: scale.s(9), paddingBottom: scale.s(2) }} showsVerticalScrollIndicator={false}>
-              <View testID="transfer-player-sheet" style={[styles.transferPlayerSheetHero, { gap: scale.s(10), padding: scale.s(10) }]}>
-                <View style={[styles.transferJersey, { height: scale.s(86), width: scale.s(78) }]}>
-                  <Shirt color={accent} size={scale.s(54)} strokeWidth={1.8} />
-                  <View style={styles.transferJerseyTextLayer}>
-                    <AppText style={[styles.transferJerseyNumber, { fontSize: scale.fs(16), lineHeight: scale.fs(18) }]}>
-                      {player.overall}
-                    </AppText>
-                    <AppText style={[styles.transferJerseyPosition, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-                      {formatPosition(player.position)}
-                    </AppText>
-                  </View>
-                </View>
-
-                <View style={styles.transferPlayerIdentity}>
-                  <AppText numberOfLines={1} style={[styles.transferPlayerLastName, { fontSize: scale.fs(16), lineHeight: scale.fs(19) }]}>
-                    {player.displayName}
-                  </AppText>
-                  <AppText style={[styles.transferPlayerRoleLine, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-                    {positionLongLabel(player.position)} ({formatPosition(player.position)}) - {player.age} ans
-                  </AppText>
-
-                  <View style={[styles.transferRatingLine, { gap: scale.s(8), marginTop: scale.s(6) }]}>
-                    <View style={[styles.transferRatingCircle, { height: scale.s(42), width: scale.s(42) }]}>
-                      <AppText style={[styles.transferRatingValue, { fontSize: scale.fs(15), lineHeight: scale.fs(17) }]}>
+            <ScrollView
+              contentContainerStyle={{ gap: scale.s(8), paddingBottom: scale.s(8) }}
+              showsVerticalScrollIndicator={false}
+              style={styles.transferPlayerProfileScroll}>
+              <View testID="transfer-player-sheet" style={{ gap: scale.s(8) }}>
+                <View testID="transfer-player-hero-card" style={[styles.transferPlayerHeroCard, { borderColor: accent, gap: scale.s(10), padding: scale.s(10) }]}>
+                  <View style={[styles.transferPlayerRatingStack, { gap: scale.s(6) }]}>
+                    <View style={[styles.transferPlayerMainRating, { borderColor: accent, height: scale.s(62), width: scale.s(62) }]}>
+                      <AppText style={[styles.transferPlayerMainRatingValue, { fontSize: scale.fs(20), lineHeight: scale.fs(22) }]}>
                         {player.overall}
                       </AppText>
+                      <AppText style={[styles.transferPlayerRatingLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                        GEN
+                      </AppText>
                     </View>
-                    <View>
-                      <AppText style={[styles.transferPotentialValue, { color: accent, fontSize: scale.fs(14), lineHeight: scale.fs(16) }]}>
+                    <View style={[styles.transferPlayerMiniRating, { borderColor: 'rgba(145,185,225,0.28)', paddingHorizontal: scale.s(7), paddingVertical: scale.s(4) }]}>
+                      <AppText style={[styles.transferPlayerRatingLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                        Potentiel
+                      </AppText>
+                      <AppText style={[styles.transferPlayerMiniRatingValue, { color: accent, fontSize: scale.fs(11), lineHeight: scale.fs(13) }]}>
                         {player.potential}
                       </AppText>
-                      <AppText style={[styles.transferRatingCaption, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
-                        POTENTIEL
+                    </View>
+                  </View>
+
+                  <View style={styles.transferPlayerHeroBody}>
+                    <View style={styles.transferPlayerHeroTop}>
+                      <ClubAssetImage
+                        fallback={<ShieldCheck color="#AEBAD0" size={scale.s(16)} strokeWidth={2.5} />}
+                        size={scale.s(34)}
+                        style={styles.transferPlayerHeroCrest}
+                        url={player.clubCrestUrl}
+                      />
+                      <View style={styles.transferPlayerHeroIdentity}>
+                        <AppText numberOfLines={1} style={[styles.transferPlayerHeroName, { fontSize: scale.fs(18), lineHeight: scale.fs(21) }]}>
+                          {player.displayName}
+                        </AppText>
+                        <AppText numberOfLines={1} style={[styles.transferPlayerHeroRole, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+                          {positionLongLabel(player.position)} - {formatPosition(player.position)} - {player.age} ans
+                        </AppText>
+                      </View>
+                    </View>
+
+                    <View style={[styles.transferPlayerTagRow, { gap: scale.s(5), marginTop: scale.s(7) }]}>
+                      <AppText numberOfLines={1} style={[styles.transferPlayerTag, { borderColor: accent, color: accent, fontSize: scale.fs(6), lineHeight: scale.fs(8), paddingHorizontal: scale.s(7), paddingVertical: scale.s(3) }]}>
+                        {player.sourceLabel}
+                      </AppText>
+                      <AppText numberOfLines={1} style={[styles.transferPlayerTag, { borderColor: 'rgba(145,185,225,0.28)', color: '#EAF3FF', fontSize: scale.fs(6), lineHeight: scale.fs(8), paddingHorizontal: scale.s(7), paddingVertical: scale.s(3) }]}>
+                        {player.negotiationStatusLabel}
+                      </AppText>
+                      <AppText numberOfLines={1} style={[styles.transferPlayerTag, { borderColor: 'rgba(145,185,225,0.28)', color: '#C4D3E4', fontSize: scale.fs(6), lineHeight: scale.fs(8), paddingHorizontal: scale.s(7), paddingVertical: scale.s(3) }]}>
+                        {player.arrivalLabel}
                       </AppText>
                     </View>
                   </View>
                 </View>
 
-                <View style={[styles.transferStatusStack, { gap: scale.s(5) }]}>
-                  <TransferDetailMetric accent={accent} icon={BriefcaseBusiness} label="Situation" scale={scale} value={player.sourceLabel} />
-                  <TransferDetailMetric accent={accent} icon={Clock3} label="Arrivée" scale={scale} value={player.arrivalLabel} />
-                  <TransferDetailMetric accent={accent} icon={UserPlus} label="Négociation" scale={scale} value={player.negotiationStatusLabel} />
+                <View style={[styles.transferPlayerSection, { padding: scale.s(8) }]}>
+                  <TransferSectionTitle label="Résumé marché" scale={scale} />
+                  <View testID="transfer-player-summary-grid" style={[styles.transferPlayerInfoGrid, { gap: scale.s(6), marginTop: scale.s(7) }]}>
+                    <TransferProfileTile accent={accent} icon={BriefcaseBusiness} label="Situation" scale={scale} value={player.sourceLabel} />
+                    <TransferProfileTile accent={accent} icon={Clock3} label="Arrivée" scale={scale} value={player.arrivalLabel} />
+                    <TransferProfileTile accent={accent} icon={UserPlus} label="Négociation" scale={scale} value={player.negotiationStatusLabel} />
+                  </View>
                 </View>
-              </View>
 
-              <View style={[styles.transferProfileSection, { padding: scale.s(8) }]}>
-                <View style={styles.transferProfileRow}>
-                  <View style={styles.transferProfileLabelRow}>
-                    <Footprints color="#AEBAD0" size={scale.s(11)} strokeWidth={2.4} />
-                  <AppText style={[styles.transferProfileLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-                    Pied fort
-                  </AppText>
+                <View style={[styles.transferPlayerSection, { padding: scale.s(8) }]}>
+                  <TransferSectionTitle label="Contrat" scale={scale} />
+                  <View testID="transfer-player-contract-grid" style={[styles.transferContractGrid, { gap: scale.s(7), marginTop: scale.s(7) }]}>
+                    <TransferContractItem accent={accent} icon={CalendarDays} label="Fin de contrat" scale={scale} value={formatTransferContractDate(player.contractExpiresAt)} />
+                    <TransferContractItem accent={accent} icon={WalletCards} label="Salaire" scale={scale} value={formatCompactMoney(player.salaryMinor)} />
+                    <TransferContractItem accent={accent} icon={CircleDollarSign} label="Valeur" scale={scale} value={formatCompactMoney(player.valueMinor)} />
+                    <TransferContractItem accent={accent} icon={FileSignature} label="Clause" scale={scale} value={player.releaseClauseMinor ? formatCompactMoney(player.releaseClauseMinor) : 'Libre'} />
+                  </View>
                 </View>
-                <AppText style={[styles.transferProfileValue, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-                    {formatPreferredFoot(player.preferredFoot)}
-                </AppText>
-              </View>
-                <View style={styles.transferProfileRow}>
-                  <View style={styles.transferProfileLabelRow}>
-                    <ClubAssetImage
-                      fallback={<Smile color="#AEBAD0" size={scale.s(11)} strokeWidth={2.4} />}
-                      size={scale.s(18)}
-                      style={styles.transferClubCrest}
-                      url={player.clubCrestUrl}
-                    />
-                    <AppText style={[styles.transferProfileLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-                      Club actuel
+
+                <View style={[styles.transferPlayerSection, { padding: scale.s(8) }]}>
+                  <TransferSectionTitle label="Profil" scale={scale} />
+                  <View testID="transfer-player-profile-grid" style={[styles.transferPlayerInfoGrid, { gap: scale.s(6), marginTop: scale.s(7) }]}>
+                    <TransferProfileTile accent={accent} icon={Target} label="Poste" scale={scale} value={`${positionLongLabel(player.position)} (${formatPosition(player.position)})`} />
+                    <TransferProfileTile accent={accent} icon={UsersRound} label="Âge" scale={scale} value={`${player.age} ans`} />
+                    <TransferProfileTile accent={accent} icon={Footprints} label="Pied fort" scale={scale} value={formatPreferredFoot(player.preferredFoot)} />
+                    <TransferProfileTile accent={accent} icon={Smile} label="Club actuel" scale={scale} value={player.clubName ?? 'Sans club'} />
+                  </View>
+                </View>
+
+                <View style={[styles.transferAttributesSection, { padding: scale.s(8) }]}>
+                  <View style={styles.transferAttributesHeader}>
+                    <AppText style={[styles.transferAttributesTitle, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
+                      ATTRIBUTS CLÉS
+                    </AppText>
+                    <AppText style={[styles.transferAttributesMeta, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                      GEN {player.overall}
                     </AppText>
                   </View>
-                  <AppText numberOfLines={1} style={[styles.transferProfileValue, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-                    {player.clubName ?? 'Sans club'}
-                  </AppText>
+                  <View testID="transfer-player-attributes-grid" style={[styles.transferAttributesGrid, { gap: scale.s(7), marginTop: scale.s(7) }]}>
+                    {attributes.map((group) => (
+                      <TransferAttributeCard accent={accent} group={group} key={group.title} scale={scale} />
+                    ))}
+                  </View>
                 </View>
               </View>
-
-              <View style={[styles.transferContractGrid, { gap: scale.s(7) }]}>
-                <TransferContractItem accent={accent} icon={CalendarDays} label="Fin de contrat" scale={scale} value={formatTransferContractDate(player.contractExpiresAt)} />
-                <TransferContractItem accent={accent} icon={WalletCards} label="Salaire" scale={scale} value={formatCompactMoney(player.salaryMinor)} />
-                <TransferContractItem accent={accent} icon={CircleDollarSign} label="Valeur" scale={scale} value={formatCompactMoney(player.valueMinor)} />
-                <TransferContractItem accent={accent} icon={FileSignature} label="Clause" scale={scale} value={player.releaseClauseMinor ? formatCompactMoney(player.releaseClauseMinor) : 'Libre'} />
-              </View>
-
-              <View style={styles.transferAttributesSection}>
-                <View style={styles.transferAttributesHeader}>
-                  <AppText style={[styles.transferAttributesTitle, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
-                    ATTRIBUTS CLÉS
-                  </AppText>
-                  <AppText style={[styles.transferAttributesMeta, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-                    GEN {player.overall}
-                  </AppText>
-                </View>
-                <View style={[styles.transferAttributesGrid, { gap: scale.s(7), marginTop: scale.s(7) }]}>
-                  {attributes.map((group) => (
-                    <TransferAttributeCard accent={accent} group={group} key={group.title} scale={scale} />
-                  ))}
-                </View>
-              </View>
-
+            </ScrollView>
+            <View testID="transfer-player-action-bar" style={[styles.transferPlayerActionBar, { borderTopColor: 'rgba(145,185,225,0.18)', gap: scale.s(8), padding: scale.s(10) }]}>
+              <AppText numberOfLines={1} style={[styles.financeMutedText, { flex: 1, fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                Vérifie le coût avant de lancer la discussion.
+              </AppText>
               <Pressable
                 accessibilityLabel={`Négocier ${player.displayName}`}
                 accessibilityRole="button"
@@ -1840,7 +2219,7 @@ function TransferPlayerDetailModal({
                   Négocier
                 </AppText>
               </Pressable>
-            </ScrollView>
+            </View>
           </View>
         ) : null}
       </View>
@@ -1855,6 +2234,7 @@ function TransferNegotiationsPanel({
   negotiations,
   onOpen,
   scale,
+  testID,
   title = 'Négociations en cours',
 }: {
   accent: string;
@@ -1863,17 +2243,18 @@ function TransferNegotiationsPanel({
   negotiations: TransferNegotiationView[];
   onOpen: (negotiation: TransferNegotiationView) => void;
   scale: GameScale;
+  testID?: string;
   title?: string;
 }) {
   const shownNegotiations = negotiations
-    .filter((item) => mode === 'history' ? isTerminalNegotiationStatus(item.negotiation.status) : !isTerminalNegotiationStatus(item.negotiation.status))
+    .filter((item) => mode === 'history' ? isNegotiationHistoryForClub(item, myClubId) : isNegotiationActiveForClub(item, myClubId))
     .slice(0, 4);
   const emptyLabel = mode === 'history'
     ? 'Aucun dossier terminé pour le moment.'
     : 'Aucune négociation active pour le moment.';
 
   return (
-    <View style={[styles.transferNegotiationPanel, { padding: scale.s(8) }]}>
+    <View testID={testID} style={[styles.transferNegotiationPanel, { padding: scale.s(8) }]}>
       <View style={styles.transferPanelHeader}>
         <View style={styles.financePanelTitleRow}>
           <Handshake color={accent} size={scale.s(14)} strokeWidth={2.8} />
@@ -1889,32 +2270,34 @@ function TransferNegotiationsPanel({
       {shownNegotiations.length ? (
         <View style={[styles.transferNegotiationList, { gap: scale.s(6), marginTop: scale.s(7) }]}>
           {shownNegotiations.map((item) => {
-            const incoming = item.negotiation.sellerClubId === myClubId;
+            const readOnly = !isNegotiationOpenableForClub(item, myClubId);
             const tone = getNegotiationStatusTone(item.negotiation.status, accent);
             return (
               <Pressable
                 accessibilityLabel={`Ouvrir négociation ${item.negotiation.player.displayName}`}
                 accessibilityRole="button"
+                accessibilityState={{ disabled: readOnly }}
+                disabled={readOnly}
                 key={item.negotiation.id}
-                onPress={() => onOpen(item)}
+                onPress={readOnly ? undefined : () => onOpen(item)}
                 style={({ pressed }) => [
                   styles.transferNegotiationRow,
                   { borderColor: tone, padding: scale.s(7) },
-                  pressed && styles.pressedSoft,
+                  pressed && !readOnly && styles.pressedSoft,
                 ]}>
                 <View style={styles.transferNegotiationText}>
                   <AppText numberOfLines={1} style={[styles.sponsorName, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
                     {item.negotiation.player.displayName}
                   </AppText>
                   <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
-                    {incoming ? 'Offre reçue' : 'Offre envoyée'}
+                    {formatNegotiationDirectionLabel(item, myClubId)}
                   </AppText>
                   <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
                     {formatCompactMoney(item.negotiation.transferFeeMinor)}
                   </AppText>
                 </View>
                 <AppText numberOfLines={1} style={[styles.transferNegotiationStatus, { color: tone, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
-                  {formatNegotiationStatusLabel(item.negotiation.status)}
+                  {formatNegotiationStatusLabelForClub(item, myClubId)}
                 </AppText>
               </Pressable>
             );
@@ -1959,16 +2342,33 @@ function TransferNegotiationModal({
   const active = negotiation?.negotiation ?? null;
   const targetName = player?.displayName ?? active?.player.displayName ?? 'Joueur';
   const isTransfer = player?.source === 'LISTED_BY_CLUB' || active?.kind === 'TRANSFER';
-  const sellerTurn = Boolean(active && active.sellerClubId === myClubId && active.status === 'WAITING_CLUB');
   const isClubPhase = isTransfer && (!active || active.stage === 'CLUB');
   const isPlayerPhase = !isClubPhase;
   const waitingForClub = Boolean(active && active.buyerClubId === myClubId && active.status === 'WAITING_CLUB');
   const terminalStatus = Boolean(active && isTerminalNegotiationStatus(active.status));
+  const sellerTurn = Boolean(
+    active &&
+    active.sellerClubId === myClubId &&
+    active.kind === 'TRANSFER' &&
+    active.stage === 'CLUB' &&
+    active.status === 'WAITING_CLUB' &&
+    !terminalStatus,
+  );
+  const sellerWaitingForBuyer = Boolean(
+    active &&
+    active.sellerClubId === myClubId &&
+    active.kind === 'TRANSFER' &&
+    active.stage === 'CLUB' &&
+    active.status === 'CLUB_COUNTERED',
+  );
+  const waitingForPlayer = Boolean(active && active.buyerClubId === myClubId && active.status === 'WAITING_PLAYER');
   const buyerCanReply = Boolean(
     active &&
     active.buyerClubId === myClubId &&
-    (['CLUB_COUNTERED', 'PLAYER_COUNTERED'].includes(active.status) || (active.stage === 'PLAYER' && active.status === 'WAITING_PLAYER')),
+    ['CLUB_COUNTERED', 'PLAYER_COUNTERED'].includes(active.status),
   );
+  const needsPlayerContractOffer = Boolean(negotiation && isInitialPlayerContractOfferNeeded(negotiation));
+  const activeStatusLabel = negotiation ? formatNegotiationStatusLabelForView(negotiation) : 'Nouvelle offre';
   const visible = Boolean(player || negotiation);
   const resetKey = player ? `player:${player.id}` : active ? `negotiation:${active.id}:${active.updatedAt}` : 'closed';
   const exchangeOptions = squadPlayers.filter((item) => item.id !== active?.playerId);
@@ -2003,15 +2403,25 @@ function TransferNegotiationModal({
     yearsText,
   });
   const canSendBuyerOffer = Boolean((player && !waitingForClub) || buyerCanReply);
-  const modalTitle = sellerTurn ? 'Réponse club vendeur' : isClubPhase ? 'Négociation club vendeur' : 'Négociation joueur';
+  const modalTitle = sellerTurn
+    ? 'Réponse club vendeur'
+    : sellerWaitingForBuyer
+      ? 'Attente réponse acheteur'
+      : isClubPhase
+        ? 'Négociation club vendeur'
+        : 'Négociation joueur';
   const phaseHint = sellerTurn
     ? 'Répondez à l’offre reçue: accepter, refuser ou demander mieux.'
+    : sellerWaitingForBuyer
+      ? 'Votre contre-proposition est envoyée. Attendez la réponse du club acheteur avant toute nouvelle action.'
     : terminalStatus && active
       ? `${formatNegotiationStatusLabel(active.status)}. Le dossier reste consultable dans l’historique.`
     : waitingForClub
       ? 'Offre envoyée au club vendeur. Elle apparaît maintenant dans les négociations en cours.'
-    : active?.stage === 'PLAYER' && active.status === 'WAITING_PLAYER'
-      ? 'Le club vendeur a donné son accord. Envoyez maintenant le contrat au joueur.'
+    : waitingForPlayer
+      ? `Proposition transmise au joueur. Réponse attendue ${formatNegotiationResponseDue(active?.responseDueAt ?? null)}.`
+    : needsPlayerContractOffer
+      ? 'Accord club obtenu. Proposez maintenant le salaire, la durée, le rôle, la prime et la clause au joueur.'
     : isClubPhase
       ? "D'abord l'accord du club vendeur: prix, échange et indemnité. Le contrat joueur arrive ensuite."
       : 'Discussion avec le joueur: salaire, rôle, durée, prime et clause.';
@@ -2022,6 +2432,55 @@ function TransferNegotiationModal({
     : isClubPhase
       ? `Répondre au club de ${targetName}`
       : `Envoyer offre au joueur de ${targetName}`;
+  const negotiationPlayer = player
+    ? {
+        age: player.age,
+        displayName: player.displayName,
+        marketValueMinor: player.valueMinor,
+        overall: player.overall,
+        position: player.position,
+        potential: player.potential,
+      }
+    : active?.player ?? null;
+  const sellerClubName = active?.sellerClub?.name ?? player?.clubName ?? 'Libre';
+  const buyerClubName = active?.buyerClub.name ?? 'Votre club';
+  const buyerClubMeta = active?.buyerClub
+    ? `Budget ${formatCompactMoney(active.buyerClub.budgetMinor)}`
+    : 'Club demandeur';
+  const sellerClubMeta = active?.sellerClub
+    ? `Effectif ${active.sellerClub.squadStrength} GEN`
+    : player?.clubName
+      ? 'Club vendeur'
+      : 'Joueur libre';
+  const transferOfferMinor = terms.transferFeeMinor && terms.transferFeeMinor > 0
+    ? terms.transferFeeMinor
+    : active?.transferFeeMinor ?? (player?.source === 'LISTED_BY_CLUB' ? player.valueMinor : 0);
+  const exchangeLabel = exchangePlayer?.displayName ?? active?.exchangePlayer?.displayName ?? 'Aucun échange';
+  const handleSellerCounter = () => {
+    if (active) {
+      onSellerResponse(active.id, 'COUNTER', terms);
+    }
+  };
+  const actionContent = sellerTurn && active ? (
+    <>
+      <NegotiationActionButton accent={accent} disabled={pending} label={`Accepter ${targetName}`} onPress={() => onSellerResponse(active.id, 'ACCEPT')} scale={scale} />
+      <NegotiationActionButton accent="#FF7F7F" disabled={pending} label={`Refuser ${targetName}`} onPress={() => onSellerResponse(active.id, 'REJECT')} scale={scale} secondary />
+    </>
+  ) : canSendBuyerOffer ? (
+    <NegotiationActionButton
+      accent={accent}
+      disabled={pending}
+      label={buyerActionLabel}
+      onPress={() => {
+        if (player) {
+          onCreate(player.id, terms);
+        } else if (active) {
+          onBuyerOffer(active.id, terms);
+        }
+      }}
+      scale={scale}
+    />
+  ) : null;
 
   return (
     <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose}>
@@ -2042,53 +2501,133 @@ function TransferNegotiationModal({
               </Pressable>
             </View>
 
-            <ScrollView contentContainerStyle={{ gap: scale.s(8), paddingBottom: scale.s(2) }} showsVerticalScrollIndicator={false}>
-              <View style={[styles.transferNegotiationSummary, { padding: scale.s(8) }]}>
-                <TransferInfoPill accent={accent} label="Statut" scale={scale} value={active ? formatNegotiationStatusLabel(active.status) : 'Nouvelle offre'} />
-                <TransferInfoPill accent={accent} label="Club" scale={scale} value={player?.clubName ?? active?.sellerClub?.name ?? 'Libre'} />
-                <TransferInfoPill accent={accent} label="Valeur" scale={scale} value={formatCompactMoney(player?.valueMinor ?? active?.player.marketValueMinor ?? 0)} />
-              </View>
-              <AppText style={[styles.transferNegotiationHint, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
-                {phaseHint}
-              </AppText>
+            <ScrollView contentContainerStyle={{ gap: scale.s(8), paddingBottom: scale.s(6) }} showsVerticalScrollIndicator={false} style={styles.transferNegotiationScroll}>
+              {isClubPhase ? (
+                <View testID="transfer-negotiation-club-shell" style={[styles.transferNegotiationClubShell, { gap: scale.s(8) }]}>
+                  <View testID="transfer-negotiation-deal-card" style={[styles.transferNegotiationDealCard, { borderColor: accent, padding: scale.s(9) }]}>
+                    <View style={styles.transferNegotiationDealHeader}>
+                      <View style={[styles.transferNegotiationStageBadge, { backgroundColor: accent, paddingHorizontal: scale.s(8), paddingVertical: scale.s(4) }]}>
+                        <AppText style={[styles.transferNegotiationStageBadgeText, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+                          Accord club
+                        </AppText>
+                      </View>
+                      <AppText numberOfLines={1} style={[styles.transferNegotiationHint, { color: '#C4D3E4', fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                          {activeStatusLabel}
+                      </AppText>
+                    </View>
+                    <View style={styles.transferNegotiationDealBody}>
+                      <View style={[styles.transferNegotiationPlayerRating, { borderColor: accent, height: scale.s(52), width: scale.s(52) }]}>
+                        <AppText style={[styles.transferNegotiationRatingValue, { color: accent, fontSize: scale.fs(15), lineHeight: scale.fs(17) }]}>
+                          {negotiationPlayer?.overall ?? '-'}
+                        </AppText>
+                        <AppText style={[styles.transferNegotiationRatingLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                          GEN
+                        </AppText>
+                      </View>
+                      <View style={styles.transferNegotiationPlayerInfo}>
+                        <AppText numberOfLines={1} style={[styles.transferNegotiationPlayerName, { fontSize: scale.fs(14), lineHeight: scale.fs(17) }]}>
+                          {targetName}
+                        </AppText>
+                        <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                          {formatPosition(negotiationPlayer?.position ?? player?.position ?? 'CM')} - {negotiationPlayer?.age ?? player?.age ?? '-'} ans - POT {negotiationPlayer?.potential ?? player?.potential ?? '-'}
+                        </AppText>
+                      </View>
+                      <View style={styles.transferNegotiationFeeBlock}>
+                        <AppText style={[styles.transferProfileTileLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+                          Indemnité proposée
+                        </AppText>
+                        <AppText numberOfLines={1} style={[styles.transferNegotiationFeeValue, { color: accent, fontSize: scale.fs(11), lineHeight: scale.fs(13) }]}>
+                          {transferOfferMinor > 0 ? formatCompactMoney(transferOfferMinor) : 'A définir'}
+                        </AppText>
+                      </View>
+                    </View>
+                  </View>
 
-              <View style={[styles.transferNegotiationFormGrid, { gap: scale.s(7) }]}>
-                {isTransfer ? (
-                  <TransferNumberFilterInput
-                    label="Prix transfert"
-                    onChangeText={setTransferFeeText}
-                    placeholder="Prix transfert"
-                    scale={scale}
-                    value={transferFeeText}
-                  />
-                ) : null}
-                {isPlayerPhase ? (
-                  <>
-                    <TransferNumberFilterInput label="Salaire saison" onChangeText={setSalaryText} placeholder="Salaire" scale={scale} value={salaryText} />
-                    <TransferNumberFilterInput label="Prime signature" onChangeText={setSigningBonusText} placeholder="Prime" scale={scale} value={signingBonusText} />
-                    <TransferNumberFilterInput label="Clause" onChangeText={setReleaseClauseText} placeholder="Clause" scale={scale} value={releaseClauseText} />
-                    <TransferNumberFilterInput label="Années" onChangeText={setYearsText} placeholder="Années" scale={scale} value={yearsText} />
-                    <TransferSelectButton
-                      accessibilityLabel="Changer rôle négociation"
-                      accent={accent}
-                      label="Rôle"
-                      onPress={() => setRole(nextTransferFilter(negotiationRoleOptions, role))}
-                      scale={scale}
-                      value={formatNegotiationRole(role)}
-                    />
-                  </>
-                ) : null}
-                {isTransfer && exchangeOptions.length ? (
-                  <TransferSelectButton
-                    accessibilityLabel="Changer joueur échange"
-                    accent={accent}
-                    label="Échange"
-                    onPress={() => setExchangePlayerId(nextExchangePlayerId(exchangeOptions, exchangePlayerId))}
-                    scale={scale}
-                    value={exchangePlayer?.displayName ?? 'Aucun échange'}
-                  />
-                ) : null}
-              </View>
+                  <View testID="transfer-negotiation-club-parties" style={[styles.transferNegotiationClubParties, { gap: scale.s(7) }]}>
+                    <NegotiationClubPartyCard accent={accent} label="Acheteur" name={buyerClubName} note={buyerClubMeta} scale={scale} />
+                    <View style={[styles.transferNegotiationHandshakeMark, { borderColor: accent, height: scale.s(30), width: scale.s(30) }]}>
+                      <Handshake color={accent} size={scale.s(15)} strokeWidth={2.6} />
+                    </View>
+                    <NegotiationClubPartyCard accent={accent} label="Vendeur" name={sellerClubName} note={sellerClubMeta} scale={scale} />
+                  </View>
+
+                  <AppText style={[styles.transferNegotiationHint, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                    {phaseHint}
+                  </AppText>
+
+                  <View testID="transfer-negotiation-offer-grid" style={[styles.transferNegotiationOfferGrid, { gap: scale.s(7) }]}>
+                    <NegotiationOfferTile accent={accent} icon={UsersRound} label="Joueur concerné" scale={scale} value={targetName} />
+                    <NegotiationOfferTile accent={accent} icon={CircleDollarSign} label="Valeur estimée" scale={scale} value={formatCompactMoney(negotiationPlayer?.marketValueMinor ?? player?.valueMinor ?? 0)} />
+                    <NegotiationOfferTile accent={accent} icon={WalletCards} label="Indemnité proposée" scale={scale} value={transferOfferMinor > 0 ? formatCompactMoney(transferOfferMinor) : 'A définir'} />
+                    <NegotiationOfferTile accent={accent} icon={Handshake} label="Échange" scale={scale} value={exchangeLabel} />
+                  </View>
+
+                  <View style={[styles.transferNegotiationFormCard, { padding: scale.s(8) }]}>
+                    <TransferSectionTitle label="Proposition au club" scale={scale} />
+                    <View style={[styles.transferNegotiationFormGrid, { gap: scale.s(7), marginTop: scale.s(7) }]}>
+                      <TransferNumberFilterInput
+                        allowDecimal
+                        label="Prix transfert"
+                        onChangeText={setTransferFeeText}
+                        placeholder="Prix transfert"
+                        scale={scale}
+                        value={transferFeeText}
+                      />
+                      {exchangeOptions.length ? (
+                        <TransferSelectButton
+                          accessibilityLabel="Changer joueur échange"
+                          accent={accent}
+                          label="Échange"
+                          onPress={() => setExchangePlayerId(nextExchangePlayerId(exchangeOptions, exchangePlayerId))}
+                          scale={scale}
+                          value={exchangePlayer?.displayName ?? 'Aucun échange'}
+                        />
+                      ) : null}
+                    </View>
+                    {sellerTurn ? (
+                      <View style={[styles.transferNegotiationInlineAction, { marginTop: scale.s(8) }]}>
+                        <NegotiationActionButton
+                          accent={accent}
+                          disabled={pending}
+                          label={`Confirmer la contre-proposition ${targetName}`}
+                          onPress={handleSellerCounter}
+                          scale={scale}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              ) : (
+                <>
+                  <View style={[styles.transferNegotiationSummary, { padding: scale.s(8) }]}>
+                    <TransferInfoPill accent={accent} label="Statut" scale={scale} value={activeStatusLabel} />
+                    <TransferInfoPill accent={accent} label="Club" scale={scale} value={player?.clubName ?? active?.sellerClub?.name ?? 'Libre'} />
+                    <TransferInfoPill accent={accent} label="Valeur" scale={scale} value={formatCompactMoney(player?.valueMinor ?? active?.player.marketValueMinor ?? 0)} />
+                  </View>
+                  <AppText style={[styles.transferNegotiationHint, { color: accent, fontSize: scale.fs(7), lineHeight: scale.fs(10) }]}>
+                    {phaseHint}
+                  </AppText>
+
+                  <View style={[styles.transferNegotiationFormGrid, { gap: scale.s(7) }]}>
+                    {isPlayerPhase && !waitingForPlayer && !terminalStatus ? (
+                      <>
+                        <TransferNumberFilterInput label="Salaire saison" onChangeText={setSalaryText} placeholder="Salaire" scale={scale} value={salaryText} />
+                        <TransferNumberFilterInput label="Prime signature" onChangeText={setSigningBonusText} placeholder="Prime" scale={scale} value={signingBonusText} />
+                        <TransferNumberFilterInput label="Clause" onChangeText={setReleaseClauseText} placeholder="Clause" scale={scale} value={releaseClauseText} />
+                        <TransferNumberFilterInput label="Années" onChangeText={setYearsText} placeholder="Années" scale={scale} value={yearsText} />
+                        <TransferSelectButton
+                          accessibilityLabel="Changer rôle négociation"
+                          accent={accent}
+                          label="Rôle"
+                          onPress={() => setRole(nextTransferFilter(negotiationRoleOptions, role))}
+                          scale={scale}
+                          value={formatNegotiationRole(role)}
+                        />
+                      </>
+                    ) : null}
+                  </View>
+                </>
+              )}
 
               {exchangePlayer ? (
                 <View style={[styles.transferExchangeBox, { padding: scale.s(8) }]}>
@@ -2121,42 +2660,72 @@ function TransferNegotiationModal({
                   {error}
                 </AppText>
               ) : null}
-
-              <View style={[styles.transferNegotiationActionRow, { gap: scale.s(7) }]}>
-                {sellerTurn && active ? (
-                  <>
-                    <NegotiationActionButton accent={accent} disabled={pending} label={`Accepter ${targetName}`} onPress={() => onSellerResponse(active.id, 'ACCEPT')} scale={scale} />
-                    <NegotiationActionButton
-                      accent={accent}
-                      disabled={pending}
-                      label={`Contre-proposer pour ${targetName}`}
-                      onPress={() => onSellerResponse(active.id, 'COUNTER', terms)}
-                      scale={scale}
-                      secondary
-                    />
-                    <NegotiationActionButton accent="#FF7F7F" disabled={pending} label={`Refuser ${targetName}`} onPress={() => onSellerResponse(active.id, 'REJECT')} scale={scale} secondary />
-                  </>
-                ) : canSendBuyerOffer ? (
-                    <NegotiationActionButton
-                      accent={accent}
-                      disabled={pending}
-                    label={buyerActionLabel}
-                    onPress={() => {
-                      if (player) {
-                        onCreate(player.id, terms);
-                      } else if (active) {
-                        onBuyerOffer(active.id, terms);
-                      }
-                    }}
-                    scale={scale}
-                  />
-                ) : null}
-              </View>
             </ScrollView>
+            {actionContent ? (
+              <View testID="transfer-negotiation-action-dock" style={[styles.transferNegotiationActionDock, { borderTopColor: `${accent}55`, gap: scale.s(7), paddingTop: scale.s(8) }]}>
+                {actionContent}
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
     </Modal>
+  );
+}
+
+function NegotiationClubPartyCard({
+  accent,
+  label,
+  name,
+  note,
+  scale,
+}: {
+  accent: string;
+  label: string;
+  name: string;
+  note: string;
+  scale: GameScale;
+}) {
+  return (
+    <View style={[styles.transferNegotiationClubParty, { padding: scale.s(8) }]}>
+      <AppText style={[styles.transferProfileTileLabel, { color: accent, fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+        {label}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.transferNegotiationClubName, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+        {name}
+      </AppText>
+      <AppText numberOfLines={1} style={[styles.financeMutedText, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+        {note}
+      </AppText>
+    </View>
+  );
+}
+
+function NegotiationOfferTile({
+  accent,
+  icon: Icon,
+  label,
+  scale,
+  value,
+}: {
+  accent: string;
+  icon: TransferIcon;
+  label: string;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <View style={[styles.transferNegotiationOfferTile, { padding: scale.s(7) }]}>
+      <View style={styles.transferProfileTileLabelRow}>
+        <Icon color="#AEBAD0" size={scale.s(11)} strokeWidth={2.4} />
+        <AppText numberOfLines={1} style={[styles.transferProfileTileLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+          {label}
+        </AppText>
+      </View>
+      <AppText numberOfLines={1} style={[styles.transferNegotiationOfferValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        {value}
+      </AppText>
+    </View>
   );
 }
 
@@ -2208,6 +2777,45 @@ type TransferAttributeGroup = {
   lines: Array<{ label: string; value: number }>;
   title: string;
 };
+
+function TransferSectionTitle({ label, scale }: { label: string; scale: GameScale }) {
+  return (
+    <View style={styles.transferPlayerSectionTitleRow}>
+      <View style={styles.transferPlayerSectionMark} />
+      <AppText style={[styles.transferAttributesTitle, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
+        {label}
+      </AppText>
+    </View>
+  );
+}
+
+function TransferProfileTile({
+  accent,
+  icon: Icon,
+  label,
+  scale,
+  value,
+}: {
+  accent: string;
+  icon: TransferIcon;
+  label: string;
+  scale: GameScale;
+  value: string;
+}) {
+  return (
+    <View style={[styles.transferProfileTile, { padding: scale.s(7) }]}>
+      <View style={styles.transferProfileTileLabelRow}>
+        <Icon color="#AEBAD0" size={scale.s(12)} strokeWidth={2.4} />
+        <AppText numberOfLines={1} style={[styles.transferProfileTileLabel, { fontSize: scale.fs(6), lineHeight: scale.fs(8) }]}>
+          {label}
+        </AppText>
+      </View>
+      <AppText numberOfLines={1} style={[styles.transferProfileTileValue, { color: accent, fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
+        {value}
+      </AppText>
+    </View>
+  );
+}
 
 function TransferDetailMetric({
   accent,
@@ -3044,7 +3652,7 @@ function InboxMessageModal({
                     accessibilityLabel={choice.label}
                     accessibilityRole="button"
                     disabled={responding}
-                    key={choice.action}
+                    key={`${choice.action}-${choice.label}-${index}`}
                     onPress={() => {
                       if (!item) return;
                       if (choice.navigate && onNavigate) {
@@ -4232,6 +4840,11 @@ function isTransferNegotiationInboxItem(item: ManagerInboxItem) {
     Boolean(metadata && typeof metadata === 'object' && 'source' in metadata && metadata.source === 'TRANSFER_NEGOTIATION');
 }
 
+function invalidateTransferNegotiationQueries(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ['transfer-negotiations'] });
+  void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
+}
+
 function needsFinance(kind: ManagerModuleKind) {
   return ['achievements', 'contracts', 'finance', 'statistics', 'transfers'].includes(kind);
 }
@@ -4411,6 +5024,53 @@ function mergeNegotiationList(current: TransferNegotiationView[], next: Transfer
   return [next, ...current.filter((item) => item.negotiation.id !== next.negotiation.id)];
 }
 
+function findBlockingNegotiationForPlayer(negotiations: TransferNegotiationView[], playerId: string) {
+  return negotiations.find((item) => item.negotiation.playerId === playerId && isBlockingTransferNegotiationStatus(item.negotiation.status)) ?? null;
+}
+
+function hasActiveNegotiationForPlayer(negotiations: TransferNegotiationView[], playerId: string) {
+  return negotiations.some((item) => item.negotiation.playerId === playerId && isActiveTransferNegotiationStatus(item.negotiation.status));
+}
+
+function isNegotiationVisibleToClub(view: TransferNegotiationView, clubId: string) {
+  const negotiation = view.negotiation;
+  if (negotiation.buyerClubId === clubId) return true;
+  if (negotiation.sellerClubId === clubId) return true;
+  return true;
+}
+
+function isSellerSaleFollowUpForClub(view: TransferNegotiationView, clubId: string) {
+  const negotiation = view.negotiation;
+  return negotiation.kind === 'TRANSFER' &&
+    negotiation.sellerClubId === clubId &&
+    negotiation.buyerClubId !== clubId &&
+    (negotiation.stage === 'PLAYER' || negotiation.status === 'ACCEPTED');
+}
+
+function isNegotiationHistoryForClub(view: TransferNegotiationView, clubId: string) {
+  return isTerminalNegotiationStatus(view.negotiation.status) || isSellerSaleFollowUpForClub(view, clubId);
+}
+
+function isNegotiationActiveForClub(view: TransferNegotiationView, clubId: string) {
+  return !isNegotiationHistoryForClub(view, clubId);
+}
+
+function isNegotiationOpenableForClub(view: TransferNegotiationView, clubId: string) {
+  return !isSellerSaleFollowUpForClub(view, clubId);
+}
+
+function hasAcceptedNegotiationForPlayer(negotiations: TransferNegotiationView[], playerId: string) {
+  return negotiations.some((item) => item.negotiation.playerId === playerId && item.negotiation.status === 'ACCEPTED');
+}
+
+function estimateNegotiationCommitmentMinor(view: TransferNegotiationView) {
+  const negotiation = view.negotiation;
+  const transferCostMinor = negotiation.kind === 'TRANSFER'
+    ? negotiation.transferFeeMinor + negotiation.cashAddonMinor
+    : 0;
+  return Math.max(0, transferCostMinor) + Math.max(0, negotiation.signingBonusMinor);
+}
+
 function isAcceptedContractRenewal(view: TransferNegotiationView) {
   return view.negotiation.kind === 'CONTRACT_RENEWAL' && view.negotiation.status === 'ACCEPTED';
 }
@@ -4481,6 +5141,32 @@ function formatNegotiationStatusLabel(status: TransferNegotiationView['negotiati
   return labels[status];
 }
 
+function formatNegotiationStatusLabelForView(view: TransferNegotiationView) {
+  if (isInitialPlayerContractOfferNeeded(view)) return 'Offre joueur à envoyer';
+  return formatNegotiationStatusLabel(view.negotiation.status);
+}
+
+function formatNegotiationStatusLabelForClub(view: TransferNegotiationView, clubId: string) {
+  const negotiation = view.negotiation;
+  const sellerSaleFollowUp = isSellerSaleFollowUpForClub(view, clubId);
+  if (sellerSaleFollowUp && negotiation.status === 'WAITING_PLAYER') return 'En attente du joueur';
+  if (sellerSaleFollowUp && negotiation.status === 'ACCEPTED') return "Joueur a accepté l'offre";
+  if (sellerSaleFollowUp && negotiation.status === 'PLAYER_COUNTERED') return 'Accord club donné';
+  return formatNegotiationStatusLabelForView(view);
+}
+
+function formatNegotiationDirectionLabel(view: TransferNegotiationView, clubId: string) {
+  if (isSellerSaleFollowUpForClub(view, clubId)) return 'Joueur vendu';
+  return view.negotiation.sellerClubId === clubId ? 'Offre reçue' : 'Offre envoyée';
+}
+
+function isInitialPlayerContractOfferNeeded(view: TransferNegotiationView) {
+  return view.negotiation.kind === 'TRANSFER' &&
+    view.negotiation.stage === 'PLAYER' &&
+    view.negotiation.status === 'PLAYER_COUNTERED' &&
+    !view.timeline.some((item) => item.actor === 'PLAYER_AGENT');
+}
+
 function getNegotiationStatusTone(status: TransferNegotiationView['negotiation']['status'], accent: string) {
   if (status === 'ACCEPTED') return '#99E600';
   if (status === 'REJECTED' || status === 'CANCELLED' || status === 'EXPIRED') return '#FF7F7F';
@@ -4490,6 +5176,14 @@ function getNegotiationStatusTone(status: TransferNegotiationView['negotiation']
 
 function isTerminalNegotiationStatus(status: TransferNegotiationView['negotiation']['status']) {
   return status === 'ACCEPTED' || status === 'CANCELLED' || status === 'EXPIRED' || status === 'REJECTED';
+}
+
+function isActiveTransferNegotiationStatus(status: TransferNegotiationView['negotiation']['status']) {
+  return status === 'CLUB_COUNTERED' || status === 'PLAYER_COUNTERED' || status === 'WAITING_CLUB' || status === 'WAITING_PLAYER';
+}
+
+function isBlockingTransferNegotiationStatus(status: TransferNegotiationView['negotiation']['status']) {
+  return status === 'ACCEPTED' || isActiveTransferNegotiationStatus(status);
 }
 
 function formatNegotiationActor(actor: TransferNegotiationView['timeline'][number]['actor']) {
@@ -4508,6 +5202,13 @@ function formatNegotiationDecision(decision: TransferNegotiationView['timeline']
   return 'offre';
 }
 
+function formatNegotiationResponseDue(value: string | null) {
+  if (!value) return 'dans quelques heures';
+  const dueAt = new Date(value);
+  if (Number.isNaN(dueAt.getTime())) return 'dans quelques heures';
+  return `vers ${dueAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
 function formatTransferContractDate(value: string | null) {
   return value ? formatShortDate(value) : 'Libre';
 }
@@ -4523,9 +5224,30 @@ function nextTransferFilter<T>(items: T[], current: T): T {
   return items[(index + 1) % items.length] ?? items[0] ?? current;
 }
 
+function normalizeTransferSearchText(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
 function parsePositiveInteger(value: string) {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function normalizeTransferNumberInput(value: string, allowDecimal = false) {
+  if (!allowDecimal) {
+    return value.replace(/\D/g, '');
+  }
+
+  const normalized = value.replace(/[^\d,.]/g, '').replace(/,/g, '.');
+  const [whole = '', ...decimalParts] = normalized.split('.');
+  if (!decimalParts.length) {
+    return whole;
+  }
+  return `${whole}.${decimalParts.join('')}`;
 }
 
 function parseTransferPriceLimitMinor(value: string) {
@@ -4750,6 +5472,40 @@ const styles = StyleSheet.create({
   clubChip: { backgroundColor: 'rgba(4,20,34,0.78)', borderRadius: 999, borderWidth: 1, maxWidth: 170 },
   clubChipText: { fontWeight: '900' },
   content: { flex: 1, width: '100%' },
+  contractNegotiationRow: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 7,
+    justifyContent: 'space-between',
+  },
+  contractNegotiationStatus: { fontWeight: '900', maxWidth: 96, textAlign: 'right' },
+  contractRenewalDateColumn: { color: '#AFC0D0', fontWeight: '900', textAlign: 'center', textTransform: 'uppercase', width: 42 },
+  contractRenewalDateValue: { color: '#EAF3FF', fontWeight: '900', textAlign: 'center', width: 42 },
+  contractRenewalHeader: {
+    alignItems: 'center',
+    borderBottomColor: 'rgba(145,185,225,0.18)',
+    borderBottomWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+    paddingBottom: 5,
+  },
+  contractRenewalMoneyColumn: { color: '#AFC0D0', fontWeight: '900', textAlign: 'right', textTransform: 'uppercase', width: 72 },
+  contractRenewalMoneyValue: { fontWeight: '900', textAlign: 'right', width: 72 },
+  contractRenewalPlayerCell: { flex: 1, minWidth: 0 },
+  contractRenewalPlayerColumn: { color: '#AFC0D0', flex: 1, fontWeight: '900', textTransform: 'uppercase' },
+  contractRenewalRow: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  contractRenewalSmallColumn: { color: '#AFC0D0', fontWeight: '900', textAlign: 'center', textTransform: 'uppercase', width: 34 },
+  contractRenewalSmallValue: { color: '#EAF3FF', fontWeight: '900', textAlign: 'center', width: 34 },
   detailLabel: { color: '#FFFFFF', fontWeight: '900' },
   detailRow: { alignItems: 'center', borderBottomColor: 'rgba(145,185,225,0.12)', borderBottomWidth: 1, flexDirection: 'row', gap: 8, minHeight: 25, paddingBottom: 4 },
   detailRowPressable: { borderColor: 'rgba(99,214,255,0.26)', borderRadius: 6, borderWidth: 1, paddingHorizontal: 5, paddingTop: 4 },
@@ -4915,6 +5671,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexShrink: 0,
   },
+  transferCardScroll: { flex: 1, minHeight: 0 },
+  transferCompactHeader: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(4,20,34,0.92)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexShrink: 0,
+    flexDirection: 'row',
+  },
+  transferCompactTitle: { color: '#FFFFFF', fontWeight: '900' },
+  transferCompactTitleBlock: { minWidth: 118 },
+  transferDashboard: { flex: 1, minHeight: 0 },
   transferDetailModal: {
     backgroundColor: 'rgba(3,19,34,0.98)',
     borderRadius: 10,
@@ -4933,6 +5701,26 @@ const styles = StyleSheet.create({
   },
   transferDetailMetricLabel: { color: '#AFC0D0', fontWeight: '900', marginTop: 2, textTransform: 'uppercase' },
   transferDetailMetricValue: { fontWeight: '900', marginTop: 1 },
+  transferFilterStack: {},
+  transferFiltersColumn: { minWidth: 0 },
+  transferGoNegotiationsButton: {
+    alignItems: 'center',
+    borderRadius: 7,
+    flexDirection: 'row',
+    gap: 5,
+    justifyContent: 'center',
+  },
+  transferGoNegotiationsText: { color: '#061421', fontWeight: '900', textTransform: 'uppercase' },
+  transferHeaderChip: {
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flex: 1,
+    minWidth: 100,
+  },
+  transferHeaderChipGroup: { flex: 1, flexDirection: 'row', minWidth: 0 },
+  transferHeaderChipLabel: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
+  transferHeaderChipValue: { fontWeight: '900' },
   transferJersey: {
     alignItems: 'center',
     backgroundColor: 'rgba(3,18,30,0.72)',
@@ -4949,19 +5737,19 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     textAlign: 'center',
     textTransform: 'uppercase',
-    width: 34,
+    width: 30,
   },
   transferListColumnValue: {
     fontWeight: '900',
     textAlign: 'center',
-    width: 34,
+    width: 30,
   },
   transferListHeader: {
     alignItems: 'center',
     borderBottomColor: 'rgba(145,185,225,0.18)',
     borderBottomWidth: 1,
     flexDirection: 'row',
-    gap: 6,
+    gap: 7,
     paddingBottom: 5,
   },
   transferListHeaderText: {
@@ -4970,6 +5758,13 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     textTransform: 'uppercase',
   },
+  transferListBadge: {
+    borderRadius: 999,
+    borderWidth: 1,
+    fontWeight: '900',
+    overflow: 'hidden',
+  },
+  transferListBadgeRow: { flexDirection: 'row', flexWrap: 'wrap' },
   transferListIdentityCell: { alignItems: 'center', flexDirection: 'row', gap: 6, minWidth: 0 },
   transferListMainCell: { flex: 1, minWidth: 0 },
   transferListNameBlock: { flex: 1, minWidth: 0 },
@@ -4979,25 +5774,73 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
   },
+  transferListPositionColumn: {
+    color: '#AFC0D0',
+    fontWeight: '900',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    width: 34,
+  },
+  transferListPositionValue: {
+    color: '#EAF3FF',
+    fontWeight: '900',
+    textAlign: 'center',
+    width: 34,
+  },
   transferListRow: {
     alignItems: 'center',
     borderBottomColor: 'rgba(145,185,225,0.12)',
     borderBottomWidth: 1,
     flexDirection: 'row',
+    gap: 7,
+    minHeight: 38,
+  },
+  transferNoticeBar: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.72)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexShrink: 0,
+    flexDirection: 'row',
     gap: 6,
-    minHeight: 42,
+  },
+  transferListRatingColumn: {
+    color: '#AFC0D0',
+    fontWeight: '900',
+    textAlign: 'center',
+    textTransform: 'uppercase',
+    width: 52,
+  },
+  transferListRatingValue: {
+    fontWeight: '900',
+    textAlign: 'center',
+    width: 52,
   },
   transferListWideColumn: {
     color: '#AFC0D0',
     fontWeight: '900',
     textAlign: 'right',
     textTransform: 'uppercase',
-    width: 82,
+    width: 78,
   },
   transferListWideValue: {
     fontWeight: '900',
     textAlign: 'right',
-    width: 82,
+    width: 78,
+  },
+  transferListStatusColumn: {
+    color: '#AFC0D0',
+    fontWeight: '900',
+    textAlign: 'left',
+    textTransform: 'uppercase',
+    width: 84,
+  },
+  transferListStatusSource: { fontWeight: '900', textTransform: 'uppercase' },
+  transferListStatusText: { color: '#C4D3E4', fontWeight: '800' },
+  transferListStatusValue: {
+    justifyContent: 'center',
+    minWidth: 0,
+    width: 84,
   },
   transferMarketPanel: {
     backgroundColor: 'rgba(4,20,34,0.9)',
@@ -5011,24 +5854,100 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: 5,
   },
+  transferNegotiationActionDock: {
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
   transferNegotiationActionRow: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferNegotiationClubName: { color: '#FFFFFF', fontWeight: '900' },
+  transferNegotiationClubParties: { alignItems: 'stretch', flexDirection: 'row' },
+  transferNegotiationClubParty: {
+    backgroundColor: 'rgba(8,30,50,0.66)',
+    borderColor: 'rgba(145,185,225,0.22)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flex: 1,
+    gap: 2,
+    minWidth: 0,
+  },
+  transferNegotiationClubShell: {},
+  transferNegotiationDealBody: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 9,
+  },
+  transferNegotiationDealCard: {
+    backgroundColor: 'rgba(8,30,50,0.72)',
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 8,
+  },
+  transferNegotiationDealHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'space-between',
+  },
+  transferNegotiationFeeBlock: {
+    alignItems: 'flex-end',
+    minWidth: 120,
+  },
+  transferNegotiationFeeValue: { fontWeight: '900', textAlign: 'right' },
   transferNegotiationFormGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferNegotiationFormCard: {
+    backgroundColor: 'rgba(3,18,30,0.66)',
+    borderColor: 'rgba(145,185,225,0.22)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferNegotiationHandshakeMark: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    backgroundColor: 'rgba(249,200,64,0.1)',
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
   transferNegotiationHint: { fontWeight: '800' },
+  transferNegotiationInlineAction: { alignItems: 'stretch' },
   transferNegotiationList: {},
   transferNegotiationModal: {
     backgroundColor: 'rgba(4,20,34,0.98)',
     borderRadius: 8,
     borderWidth: 1,
-    maxHeight: '88%',
-    maxWidth: 620,
-    width: '92%',
+    maxHeight: '92%',
+    maxWidth: 720,
+    width: '94%',
   },
+  transferNegotiationOfferGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferNegotiationOfferTile: {
+    backgroundColor: 'rgba(8,30,50,0.58)',
+    borderColor: 'rgba(145,185,225,0.2)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexBasis: '23%',
+    flexGrow: 1,
+    minWidth: 116,
+  },
+  transferNegotiationOfferValue: { fontWeight: '900', marginTop: 4 },
   transferNegotiationPanel: {
     backgroundColor: 'rgba(4,20,34,0.9)',
     borderColor: 'rgba(145,185,225,0.32)',
     borderRadius: 8,
     borderWidth: 1,
   },
+  transferNegotiationPlayerInfo: { flex: 1, minWidth: 0 },
+  transferNegotiationPlayerName: { color: '#FFFFFF', fontWeight: '900' },
+  transferNegotiationPlayerRating: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(3,18,30,0.86)',
+    borderRadius: 999,
+    borderWidth: 2,
+    justifyContent: 'center',
+  },
+  transferNegotiationRatingLabel: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
+  transferNegotiationRatingValue: { fontWeight: '900' },
   transferNegotiationRow: {
     alignItems: 'center',
     backgroundColor: 'rgba(8,30,50,0.62)',
@@ -5038,6 +5957,11 @@ const styles = StyleSheet.create({
     gap: 8,
     justifyContent: 'space-between',
   },
+  transferNegotiationScroll: { flexShrink: 1, minHeight: 0 },
+  transferNegotiationStageBadge: {
+    borderRadius: 999,
+  },
+  transferNegotiationStageBadgeText: { color: '#061421', fontWeight: '900', textTransform: 'uppercase' },
   transferNegotiationStatus: { fontWeight: '900', maxWidth: 150, textAlign: 'right' },
   transferNegotiationSummary: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   transferNegotiationText: { flex: 1, minWidth: 0 },
@@ -5088,6 +6012,71 @@ const styles = StyleSheet.create({
   transferPlayerIdentity: { flex: 1, minWidth: 0 },
   transferPlayerLastName: { color: '#FFFFFF', fontWeight: '900' },
   transferPlayerRoleLine: { color: '#C4D3E4', fontWeight: '800' },
+  transferPlayersColumn: { minWidth: 0 },
+  transferPlayerActionBar: {
+    alignItems: 'center',
+    borderTopWidth: 1,
+    flexDirection: 'row',
+  },
+  transferPlayerHeroBody: { flex: 1, minWidth: 0 },
+  transferPlayerHeroCard: {
+    backgroundColor: 'rgba(8,30,50,0.66)',
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+  },
+  transferPlayerHeroCrest: {
+    backgroundColor: 'rgba(234,243,255,0.08)',
+    borderColor: 'rgba(234,243,255,0.18)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferPlayerHeroIdentity: { flex: 1, minWidth: 0 },
+  transferPlayerHeroName: { color: '#FFFFFF', fontWeight: '900' },
+  transferPlayerHeroRole: { color: '#C4D3E4', fontWeight: '800' },
+  transferPlayerHeroTop: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  transferPlayerInfoGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferPlayerMainRating: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(141,235,47,0.13)',
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  transferPlayerMainRatingValue: { color: '#FFFFFF', fontWeight: '900', textAlign: 'center' },
+  transferPlayerMiniRating: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferPlayerMiniRatingValue: { fontWeight: '900', textAlign: 'center' },
+  transferPlayerProfileModal: {
+    backgroundColor: 'rgba(3,19,34,0.98)',
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 9,
+    maxHeight: '92%',
+    maxWidth: 720,
+    padding: 10,
+    width: '92%',
+  },
+  transferPlayerProfileScroll: { flexGrow: 0 },
+  transferPlayerRatingLabel: { color: '#AFC0D0', fontWeight: '900', textAlign: 'center', textTransform: 'uppercase' },
+  transferPlayerRatingStack: { alignItems: 'stretch', flexShrink: 0 },
+  transferPlayerSection: {
+    backgroundColor: 'rgba(8,30,50,0.5)',
+    borderColor: 'rgba(145,185,225,0.18)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferPlayerSectionMark: {
+    backgroundColor: '#8DEB2F',
+    borderRadius: 999,
+    height: 8,
+    width: 3,
+  },
+  transferPlayerSectionTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 6 },
   transferPlayerSheetHero: {
     backgroundColor: 'rgba(8,30,50,0.58)',
     borderColor: 'rgba(145,185,225,0.22)',
@@ -5095,6 +6084,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: 'row',
   },
+  transferPlayerTag: {
+    borderRadius: 999,
+    borderWidth: 1,
+    fontWeight: '900',
+    overflow: 'hidden',
+    textTransform: 'uppercase',
+  },
+  transferPlayerTagRow: { flexDirection: 'row', flexWrap: 'wrap' },
   transferPlayerCardExpensive: { borderColor: 'rgba(255,184,112,0.55)' },
   transferPotentialValue: { fontWeight: '900' },
   transferProfileLabel: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
@@ -5107,6 +6104,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: 7,
   },
+  transferProfileTile: {
+    backgroundColor: 'rgba(8,30,50,0.62)',
+    borderColor: 'rgba(145,185,225,0.18)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexBasis: '31%',
+    flexGrow: 1,
+    minWidth: 116,
+  },
+  transferProfileTileLabel: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
+  transferProfileTileLabelRow: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+  transferProfileTileValue: { fontWeight: '900', marginTop: 4 },
   transferProfileValue: { color: '#FFFFFF', fontWeight: '900', maxWidth: '55%', textAlign: 'right' },
   transferRatingCaption: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
   transferRatingCircle: {
@@ -5126,6 +6135,38 @@ const styles = StyleSheet.create({
   },
   transferResetText: { fontWeight: '900', textTransform: 'uppercase' },
   transferScrollContent: { paddingBottom: 12 },
+  transferQuickFilterButton: {
+    alignItems: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  transferQuickFilterRow: { flexDirection: 'row', flexWrap: 'wrap' },
+  transferQuickFilterText: { fontWeight: '900', textTransform: 'uppercase' },
+  transferQuickPanel: {
+    backgroundColor: 'rgba(4,20,34,0.9)',
+    borderColor: 'rgba(145,185,225,0.32)',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  transferSearchClearButton: {
+    alignItems: 'center',
+    borderRadius: 999,
+    height: 22,
+    justifyContent: 'center',
+    width: 22,
+  },
+  transferSearchInput: { color: '#EAF3FF', flex: 1, fontWeight: '900', padding: 0 },
+  transferSearchInputWrap: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(8,30,50,0.7)',
+    borderColor: 'rgba(145,185,225,0.26)',
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+  },
   transferSelectButton: {
     alignItems: 'center',
     backgroundColor: 'rgba(8,30,50,0.7)',
@@ -5150,6 +6191,16 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   transferWindowBadgeText: { fontWeight: '900', textTransform: 'uppercase' },
+  transferWorkspace: { flex: 1, flexDirection: 'row', minHeight: 0 },
+  transferWorkspacePanel: {
+    backgroundColor: 'rgba(4,20,34,0.9)',
+    borderColor: 'rgba(145,185,225,0.32)',
+    borderRadius: 8,
+    borderWidth: 1,
+    minWidth: 0,
+    minHeight: 0,
+    overflow: 'hidden',
+  },
   trophyGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   trophyIconFrame: { alignItems: 'center', backgroundColor: 'rgba(232,243,255,0.08)', borderColor: 'rgba(234,203,118,0.38)', borderRadius: 8, borderWidth: 1, justifyContent: 'center' },
   trophyIconImage: { height: '100%', width: '100%' },

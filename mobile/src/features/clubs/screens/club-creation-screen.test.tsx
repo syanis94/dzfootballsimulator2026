@@ -117,7 +117,7 @@ describe('ClubCreationScreen', () => {
     expect(screen.getByTestId('club-create-background')).toBeTruthy();
     expect(screen.getByTestId('club-create-fixed-layout')).toBeTruthy();
     expect(screen.getByText('Création du club')).toBeTruthy();
-    expect(screen.getByText('Étape 1 sur 5')).toBeTruthy();
+    expect(screen.getByText('Étape 1 sur 6')).toBeTruthy();
     expect(screen.getByLabelText('Nom du club')).toBeTruthy();
     expect(screen.getByLabelText('Nom du stade')).toBeTruthy();
     expect(screen.getByLabelText('Nom des ultras')).toBeTruthy();
@@ -173,6 +173,7 @@ describe('ClubCreationScreen', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
 
     fireEvent.press(screen.getByRole('button', { name: 'Maillot 01' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
     fireEvent.press(screen.getByRole('button', { name: 'Maillot 11' }));
     fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
 
@@ -211,8 +212,30 @@ describe('ClubCreationScreen', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
 
     expect(screen.getByTestId('club-create-home-kit-scroller').props.horizontal).toBe(true);
-    expect(screen.getByTestId('club-create-away-kit-scroller').props.horizontal).toBe(true);
+    expect(screen.queryByTestId('club-create-away-kit-scroller')).toBeNull();
     expect(screen.getByTestId('club-create-actions')).toBeTruthy();
+  });
+
+  it('advances from home kit choice to away kit choice after selecting only the home kit', async () => {
+    render(<ClubCreationScreen />, { wrapper: TestProviders });
+
+    fireEvent.changeText(screen.getByLabelText('Nom du club'), 'JS Akbou');
+    fireEvent.changeText(screen.getByLabelText('Nom du stade'), 'Stade Akbou');
+    fireEvent.changeText(screen.getByLabelText('Nom des ultras'), 'Ultras Akbou');
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Béjaïa' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Akbou' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Logo 01' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+
+    expect(screen.getByText('Maillot domicile')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Maillot 01' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
+
+    expect(await screen.findByText('Maillot extérieur')).toBeTruthy();
+    expect(screen.getByTestId('club-create-away-kit-scroller').props.horizontal).toBe(true);
+    expect(screen.queryByText('Choisis un maillot domicile et un maillot extérieur.')).toBeNull();
   });
 
   it('renders logo and kit image assets instead of drawn placeholders', async () => {
@@ -232,6 +255,8 @@ describe('ClubCreationScreen', () => {
     fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
 
     expect(screen.getByTestId('club-choice-image-home-01')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Maillot 01' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
     expect(screen.getByTestId('club-choice-image-away-01')).toBeTruthy();
   });
 
@@ -256,6 +281,8 @@ describe('ClubCreationScreen', () => {
     expect(screen.getByTestId('club-choice-image-home-01').props.source).toEqual({
       uri: 'https://cdn.test/thumbs/maillot1.png',
     });
+    fireEvent.press(screen.getByRole('button', { name: 'Maillot 01' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Étape suivante' }));
     expect(screen.getByTestId('club-choice-image-away-01').props.source).toEqual({
       uri: 'https://cdn.test/thumbs/maillot11.png',
     });

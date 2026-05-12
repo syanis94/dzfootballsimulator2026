@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import type { PropsWithChildren } from 'react';
 
 import {
@@ -11,6 +12,12 @@ import {
 import { createGameScale } from '@/shared/layout/game-scale';
 
 import { ManagerNotificationsButton } from './manager-notifications-button';
+
+jest.mock('expo-router', () => ({
+  router: {
+    push: jest.fn(),
+  },
+}));
 
 jest.mock('@/features/notifications/manager-inbox-api', () => {
   const actual = jest.requireActual('@/features/notifications/manager-inbox-api');
@@ -137,5 +144,127 @@ describe('ManagerNotificationsButton', () => {
         messageId: 'message-1',
       });
     });
+  });
+
+  it('opens generated boost emails directly on the installation detail screen', async () => {
+    const scale = createGameScale(844, 390);
+    const boostInboxResponse: ManagerInboxResponse = {
+      inbox: {
+        items: [
+          {
+            actionLabel: 'Voir',
+            body: "Boost soins +3 est prêt dans l'infirmerie.",
+            category: 'TEAM_MORALE',
+            createdAt: '2026-05-07T09:00:00.000Z',
+            fingerprint: 'facility-boost:CARE:2026-05-07',
+            id: 'boost-mail-1',
+            metadata: {
+              boostType: 'CARE',
+              route: '/club/installations/infirmary',
+              source: 'FACILITY_BOOST',
+            },
+            priority: 'MEDIUM',
+            readAt: null,
+            resolvedAt: null,
+            source: 'Installations',
+            summary: "Boost soins +3 généré. Récupération disponible dans l'infirmerie.",
+            title: 'Boost soins disponible',
+            updatedAt: '2026-05-07T09:00:00.000Z',
+          },
+        ],
+        playerCount: 0,
+        socialCount: 0,
+        unreadCount: 1,
+        urgentCount: 0,
+      },
+    };
+    jest.mocked(getManagerInbox).mockResolvedValue(boostInboxResponse);
+    jest.mocked(markManagerInboxRead).mockResolvedValue({
+      inbox: {
+        ...boostInboxResponse.inbox,
+        items: boostInboxResponse.inbox.items.map((item) => ({
+          ...item,
+          readAt: '2026-05-07T09:02:00.000Z',
+        })),
+        unreadCount: 0,
+      },
+    });
+
+    render(<ManagerNotificationsButton scale={scale} />, { wrapper: TestProviders });
+
+    fireEvent.press(await screen.findByRole('button', { name: 'Notifications (1)' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir mail Boost soins disponible' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Voir' }));
+
+    await waitFor(() => {
+      expect(respondToManagerInboxMessage).toHaveBeenCalledWith({
+        action: 'ARCHIVE',
+        messageId: 'boost-mail-1',
+      });
+      expect(router.push).toHaveBeenCalledWith('/club/installations/infirmary');
+    });
+  });
+
+  it('opens transfer negotiation emails on the transfer office with fresh negotiation data', async () => {
+    const scale = createGameScale(844, 390);
+    const transferInboxResponse: ManagerInboxResponse = {
+      inbox: {
+        items: [
+          {
+            actionLabel: 'Ouvrir négociation',
+            body: 'Le club vendeur accepte. Passez à la négociation joueur.',
+            category: 'CONTRACT',
+            createdAt: '2026-05-07T12:00:00.000Z',
+            fingerprint: 'transfer-negotiation:neg-1:buyer:WAITING_PLAYER',
+            id: 'transfer-mail-1',
+            metadata: {
+              negotiationId: 'neg-1',
+              playerId: 'player-1',
+              source: 'TRANSFER_NEGOTIATION',
+            },
+            priority: 'HIGH',
+            readAt: null,
+            resolvedAt: null,
+            source: 'Marché des transferts',
+            summary: 'Accord du club vendeur.',
+            title: 'Accord vendeur pour Fares Bellil',
+            updatedAt: '2026-05-07T12:00:00.000Z',
+          },
+        ],
+        playerCount: 0,
+        socialCount: 0,
+        unreadCount: 1,
+        urgentCount: 1,
+      },
+    };
+    jest.mocked(getManagerInbox).mockResolvedValue(transferInboxResponse);
+    jest.mocked(markManagerInboxRead).mockResolvedValue({
+      inbox: {
+        ...transferInboxResponse.inbox,
+        items: transferInboxResponse.inbox.items.map((item) => ({
+          ...item,
+          readAt: '2026-05-07T12:05:00.000Z',
+        })),
+        unreadCount: 0,
+        urgentCount: 0,
+      },
+    });
+    const invalidateSpy = jest.spyOn(QueryClient.prototype, 'invalidateQueries');
+
+    try {
+      render(<ManagerNotificationsButton scale={scale} />, { wrapper: TestProviders });
+
+      fireEvent.press(await screen.findByRole('button', { name: 'Notifications (1)' }));
+      fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir mail Accord vendeur pour Fares Bellil' }));
+      fireEvent.press(await screen.findByRole('button', { name: 'Ouvrir négociation' }));
+
+      await waitFor(() => {
+        expect(router.push).toHaveBeenCalledWith('/club/manager-office/transfers');
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['transfer-negotiations'] });
+        expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['transfer-market'] });
+      });
+    } finally {
+      invalidateSpy.mockRestore();
+    }
   });
 });

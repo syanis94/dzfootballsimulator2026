@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
 import {
   Building2,
   Dumbbell,
+  Eye,
   GraduationCap,
   HeartPulse,
   Home,
@@ -14,13 +15,11 @@ import {
   Wrench,
 } from 'lucide-react-native';
 import { ActivityIndicator, Image, ImageBackground, Pressable, StyleSheet, View } from 'react-native';
-import type { ImageSourcePropType } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ClubAssetImage } from '@/features/clubs/components/club-asset-image';
 import { getMyClub, type Club } from '@/features/clubs/api/clubs-api';
 import {
-  claimGeneratedBoost,
   getMyClubFacilities,
   type FacilitiesOffice,
   type FacilityBoostType,
@@ -40,10 +39,6 @@ const BOOST_DAILY_CAP = 12;
 const CONDITION_RECOVERY_POINTS = 30;
 const CONDITION_RECOVERY_BASE_INTERVAL_HOURS = 5;
 const CONDITION_RECOVERY_MIN_INTERVAL_HOURS = 2;
-const boostAttributeImage = require('../../../assets/images/boosts/boost-attribute.png');
-const boostCareImage = require('../../../assets/images/boosts/boost-care.png');
-const boostFatigueImage = require('../../../assets/images/boosts/boost-fatigue.png');
-const boostMoraleImage = require('../../../assets/images/boosts/boost-morale.png');
 const clubCustomizeRoute = '/club/customize' as Href;
 const managerOfficeRoute = '/club/manager-office' as Href;
 
@@ -89,20 +84,12 @@ const facilityPresentationByType: Record<FacilityType, { icon: ClubIcon; id: Ins
   },
 };
 
-const boostImageByType: Record<FacilityBoostType, ImageSourcePropType> = {
-  ATTRIBUTE: boostAttributeImage,
-  CARE: boostCareImage,
-  FATIGUE: boostFatigueImage,
-  MORALE: boostMoraleImage,
-};
-
 function installationRoute(id: InstallationId) {
   return `/club/installations/${id}` as Href;
 }
 
 export default function ClubTabScreen() {
   const scale = useGameScale();
-  const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({
     queryFn: getMyClub,
     queryKey: ['my-club'],
@@ -120,12 +107,6 @@ export default function ClubTabScreen() {
     enabled: Boolean(club),
     queryFn: getMyClubFinance,
     queryKey: ['my-club-finance'],
-  });
-  const claimBoostMutation = useMutation({
-    mutationFn: claimGeneratedBoost,
-    onSuccess: (response) => {
-      queryClient.setQueryData(['my-club-facilities'], response);
-    },
   });
   const facilitiesOffice = facilitiesData?.facilities;
   const financeOffice = financeData?.finance;
@@ -179,13 +160,6 @@ export default function ClubTabScreen() {
                 <AppText style={[styles.sectionTitle, { fontSize: scale.fs(12), lineHeight: scale.fs(15) }]}>Installations du club</AppText>
                 <AppText style={[styles.sectionHint, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>Niveaux, revenus et ressources générées.</AppText>
               </View>
-
-              <GeneratedBoostsBar
-                boosts={facilitiesOffice?.boostBalances ?? []}
-                isClaiming={claimBoostMutation.isPending}
-                onClaim={(type) => claimBoostMutation.mutate(type)}
-                scale={scale}
-              />
 
               <View testID="club-installation-buttons" style={[styles.buttonGrid, { gap: scale.s(7) }]}>
                 <ManagerOfficeGridCard key="manager-office" scale={scale} testID="club-manager-office-grid-card" />
@@ -515,82 +489,6 @@ function formatStarRating(progress: number) {
   return `${'★'.repeat(filledStars)}${'☆'.repeat(5 - filledStars)}`;
 }
 
-function GeneratedBoostsBar({
-  boosts,
-  isClaiming,
-  onClaim,
-  scale,
-}: {
-  boosts: FacilityBoostBalance[];
-  isClaiming: boolean;
-  onClaim: (type: FacilityBoostType) => void;
-  scale: GameScale;
-}) {
-  const generatedBoosts = boosts.filter((boost) => boost.pending > 0);
-
-  if (generatedBoosts.length === 0) {
-    return null;
-  }
-
-  return (
-    <View testID="club-generated-boosts" style={[styles.generatedBoostsBar, { gap: scale.s(6), minHeight: scale.s(28), padding: scale.s(5) }]}>
-      <AppText numberOfLines={1} style={[styles.generatedBoostsTitle, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-        Boosts générés
-      </AppText>
-      <View style={[styles.generatedBoostsList, { gap: scale.s(5) }]}>
-        {generatedBoosts.map((boost) => (
-          <GeneratedBoostButton
-            boost={boost}
-            disabled={isClaiming}
-            key={boost.type}
-            onClaim={onClaim}
-            scale={scale}
-          />
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function GeneratedBoostButton({
-  boost,
-  disabled,
-  onClaim,
-  scale,
-}: {
-  boost: FacilityBoostBalance;
-  disabled: boolean;
-  onClaim: (type: FacilityBoostType) => void;
-  scale: GameScale;
-}) {
-  const image = boostImageByType[boost.type];
-
-  return (
-    <Pressable
-      accessibilityLabel={`Récupérer ${boost.label} +${boost.pending}`}
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={() => onClaim(boost.type)}
-      style={({ pressed }) => [
-        styles.generatedBoostButton,
-        { minHeight: scale.s(23), paddingHorizontal: scale.s(7) },
-        pressed && styles.pressedSoft,
-        disabled && styles.disabled,
-      ]}>
-      <Image
-        resizeMode="contain"
-        source={image}
-        style={[styles.generatedBoostIconImage, { height: scale.s(15), width: scale.s(15) }]}
-        testID={`club-generated-boost-icon-${boost.type}`}
-      />
-      <AppText numberOfLines={1} style={[styles.generatedBoostLabel, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>
-        {boost.label}
-      </AppText>
-      <AppText style={[styles.generatedBoostValue, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>+{boost.pending}</AppText>
-    </Pressable>
-  );
-}
-
 function BrandTitle({ scale }: { scale: GameScale }) {
   return (
     <View style={[styles.brandArea, { height: scale.s(47) }]}>
@@ -744,7 +642,7 @@ function InstallationButton({ data, scale }: { data: InstallationButtonData; sca
       </View>
 
       <Pressable
-        accessibilityLabel={`Améliorer ${data.title}`}
+        accessibilityLabel={`Voir ${data.title}`}
         accessibilityRole="button"
         onPress={() => router.push(installationRoute(data.id))}
         style={({ pressed }) => [
@@ -752,8 +650,8 @@ function InstallationButton({ data, scale }: { data: InstallationButtonData; sca
           { minHeight: scale.s(23), paddingHorizontal: scale.s(8) },
           pressed && styles.pressedSoft,
         ]}>
-        <Wrench color="#0A2408" size={scale.s(12)} strokeWidth={3} />
-        <AppText style={[styles.improveButtonText, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>Améliorer</AppText>
+        <Eye color="#0A2408" size={scale.s(12)} strokeWidth={3} />
+        <AppText style={[styles.improveButtonText, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>Voir</AppText>
       </Pressable>
     </View>
   );
@@ -901,13 +799,6 @@ const styles = StyleSheet.create({
   crestBottom: { color: '#5DB4FF', fontWeight: '900', marginTop: -1 },
   crestTop: { color: '#FFFFFF', fontWeight: '900', textTransform: 'uppercase' },
   disabled: { opacity: 0.48 },
-  generatedBoostButton: { alignItems: 'center', backgroundColor: 'rgba(3,18,30,0.78)', borderColor: 'rgba(153,230,0,0.48)', borderRadius: 6, borderWidth: 1, flex: 1, flexDirection: 'row', gap: 4, minWidth: 0 },
-  generatedBoostIconImage: { borderRadius: 4 },
-  generatedBoostLabel: { color: '#EAF3FF', flex: 1, fontWeight: '900' },
-  generatedBoostsBar: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: 'rgba(4,20,34,0.86)', borderColor: 'rgba(145,185,225,0.32)', borderRadius: 8, borderWidth: 1, flexDirection: 'row', flexShrink: 0 },
-  generatedBoostsList: { flex: 1, flexDirection: 'row', minWidth: 0 },
-  generatedBoostsTitle: { color: '#AFC0D0', fontWeight: '900', textTransform: 'uppercase' },
-  generatedBoostValue: { color: '#99E600', fontWeight: '900' },
   improveButton: { alignItems: 'center', alignSelf: 'stretch', backgroundColor: '#99E600', borderColor: 'rgba(226,255,189,0.7)', borderRadius: 6, borderWidth: 1, flexDirection: 'row', gap: 5, justifyContent: 'center' },
   improveButtonText: { color: '#0A2408', fontWeight: '900', textTransform: 'uppercase' },
   installationButton: { backgroundColor: 'rgba(4,20,34,0.9)', borderColor: 'rgba(153,230,0,0.56)', borderRadius: 8, borderWidth: 1, flex: 1, gap: 6, justifyContent: 'space-between', minWidth: 0 },

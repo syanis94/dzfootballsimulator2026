@@ -26,6 +26,18 @@ export function AuthBootstrapScreen() {
           router.replace('/club-gate');
           return;
         }
+
+        const guestToken = await authTokenStorage.getGuest();
+        if (!isMounted) {
+          return;
+        }
+
+        if (guestToken) {
+          await authTokenStorage.set(guestToken);
+          shouldShowLogin = false;
+          router.replace('/club-gate');
+          return;
+        }
       } finally {
         if (isMounted && shouldShowLogin) {
           setIsCheckingSession(false);

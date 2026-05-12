@@ -23,7 +23,6 @@ import { getMyClub } from '@/features/clubs/api/clubs-api';
 import { getMyClubFinance } from '@/features/finances/api/finances-api';
 import { AppText } from '@/shared/components/app-text';
 import { type GameScale, useGameScale } from '@/shared/layout/game-scale';
-import { GAME_TAB_BAR_RESERVED_SPACE } from '@/shared/navigation/tab-bar-metrics';
 
 const stadiumBackground = require('../../../../assets/backgroundnologo.png');
 
@@ -82,7 +81,7 @@ const officeModules: OfficeModule[] = [
     id: 'contracts',
     meta: 'Dossiers',
     route: '/club/manager-office/contracts' as Href,
-    title: 'Négociations',
+    title: 'Négociation contrat',
   },
   {
     accent: '#D7FF73',
@@ -137,6 +136,10 @@ export function ClubManagerOfficeScreen() {
   const finance = financeQuery.data?.finance;
   const budgetMinor = finance?.accounting.budgetMinor ?? club?.economySummary?.budgetMinor ?? club?.budgetMinor ?? 0;
   const projectedNetMinor = finance?.accounting.projectedNetBeforeSalaryMinor ?? club?.economySummary?.netBalanceMinor ?? 0;
+  const horizontalPadding = scale.sx(34);
+  const commandGap = scale.s(6);
+  const commandCardHeight = Math.max(scale.s(82), Math.min(scale.s(92), Math.floor(scale.height * 0.24)));
+  const moduleRows = [officeModules.slice(0, 4), officeModules.slice(4, 8)];
 
   const selectModule = (module: OfficeModule) => {
     router.push(module.route);
@@ -145,11 +148,11 @@ export function ClubManagerOfficeScreen() {
   return (
     <ImageBackground resizeMode="cover" source={stadiumBackground} style={styles.background}>
       <View style={styles.backdrop} />
-      <SafeAreaView edges={['top','left','right']} style={[styles.screen, { paddingBottom: GAME_TAB_BAR_RESERVED_SPACE }]}>
-        <View style={[styles.content, { gap: scale.s(8), paddingHorizontal: scale.sx(34), paddingTop: scale.sy(8) }]}>
+      <SafeAreaView edges={['top','left','right']} style={[styles.screen, { paddingBottom: 0 }]} testID="manager-office-safe-area">
+        <View style={[styles.content, { gap: scale.s(6), paddingHorizontal: horizontalPadding, paddingTop: scale.sy(6) }]}>
           <Header clubName={club?.name ?? 'Mon club'} scale={scale} />
 
-          <View style={[styles.summaryBar, { gap: scale.s(8), minHeight: scale.s(56), padding: scale.s(8) }]}>
+          <View style={[styles.summaryBar, { gap: scale.s(6), minHeight: scale.s(46), padding: scale.s(6) }]}>
             <SummaryTile
               icon={ShieldCheck}
               label="Club"
@@ -183,8 +186,8 @@ export function ClubManagerOfficeScreen() {
             />
           </View>
 
-          <View style={[styles.officeGrid, { gap: scale.s(9) }]}>
-            <View style={[styles.leftColumn, { gap: scale.s(7) }]}>
+          <View style={styles.officeGrid}>
+            <View style={[styles.commandPanel, { gap: commandGap }]} testID="manager-office-command-panel">
               <View style={styles.sectionTitleRow}>
                 <AppText style={[styles.sectionTitle, { fontSize: scale.fs(12), lineHeight: scale.fs(15) }]}>
                   Choisir un bureau
@@ -193,14 +196,19 @@ export function ClubManagerOfficeScreen() {
                   Ouverture directe
                 </AppText>
               </View>
-              <View testID="manager-office-command-grid" style={[styles.commandGrid, { gap: scale.s(7) }]}>
-                {officeModules.map((module) => (
-                  <OfficeCommandCard
-                    key={module.id}
-                    module={module}
-                    onPress={() => selectModule(module)}
-                    scale={scale}
-                  />
+              <View testID="manager-office-command-grid" style={[styles.commandGrid, { gap: commandGap }]}>
+                {moduleRows.map((row, rowIndex) => (
+                  <View key={`manager-office-row-${rowIndex}`} testID={`manager-office-command-row-${rowIndex}`} style={[styles.commandRow, { gap: commandGap }]}>
+                    {row.map((module) => (
+                      <OfficeCommandCard
+                        cardHeight={commandCardHeight}
+                        key={module.id}
+                        module={module}
+                        onPress={() => selectModule(module)}
+                        scale={scale}
+                      />
+                    ))}
+                  </View>
                 ))}
               </View>
             </View>
@@ -213,25 +221,25 @@ export function ClubManagerOfficeScreen() {
 
 function Header({ clubName, scale }: { clubName: string; scale: GameScale }) {
   return (
-    <View style={[styles.header, { minHeight: scale.s(42) }]}>
+    <View style={[styles.header, { minHeight: scale.s(36) }]}>
       <Pressable
         accessibilityLabel="Retour au club"
         accessibilityRole="button"
         onPress={() => router.back()}
         style={({ pressed }) => [
           styles.backButton,
-          { height: scale.s(34), width: scale.s(34) },
+          { height: scale.s(30), width: scale.s(30) },
           pressed && styles.pressedSoft,
         ]}>
-        <ArrowLeft color="#EAF3FF" size={scale.s(17)} strokeWidth={2.8} />
+        <ArrowLeft color="#EAF3FF" size={scale.s(15)} strokeWidth={2.8} />
       </Pressable>
       <View style={styles.headerText}>
         <AppText style={[styles.eyebrow, { fontSize: scale.fs(8), lineHeight: scale.fs(10) }]}>Direction</AppText>
-        <AppText numberOfLines={1} style={[styles.title, { fontSize: scale.fs(22), lineHeight: scale.fs(25) }]}>
+        <AppText numberOfLines={1} style={[styles.title, { fontSize: scale.fs(19), lineHeight: scale.fs(22) }]}>
           Bureau de manager
         </AppText>
       </View>
-      <View style={[styles.clubBadge, { paddingHorizontal: scale.s(10), paddingVertical: scale.s(6) }]}>
+      <View style={[styles.clubBadge, { paddingHorizontal: scale.s(9), paddingVertical: scale.s(4) }]}>
         <AppText numberOfLines={1} style={[styles.clubBadgeText, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
           {clubName}
         </AppText>
@@ -254,9 +262,9 @@ function SummaryTile({
   value: string;
 }) {
   return (
-    <View style={[styles.summaryTile, { gap: scale.s(6) }]}>
-      <View style={[styles.summaryIcon, { height: scale.s(29), width: scale.s(29) }]}>
-        <Icon color={tone} size={scale.s(15)} strokeWidth={2.6} />
+    <View style={[styles.summaryTile, { gap: scale.s(5) }]}>
+      <View style={[styles.summaryIcon, { height: scale.s(25), width: scale.s(25) }]}>
+        <Icon color={tone} size={scale.s(13)} strokeWidth={2.6} />
       </View>
       <View style={styles.summaryText}>
         <AppText numberOfLines={1} style={[styles.summaryLabel, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
@@ -275,10 +283,12 @@ function SummaryDivider() {
 }
 
 function OfficeCommandCard({
+  cardHeight,
   module,
   onPress,
   scale,
 }: {
+  cardHeight: number;
   module: OfficeModule;
   onPress: () => void;
   scale: GameScale;
@@ -293,12 +303,12 @@ function OfficeCommandCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.commandCard,
-        { borderColor: 'rgba(145,185,225,0.28)', minHeight: scale.s(86), padding: scale.s(8) },
+        { borderColor: 'rgba(145,185,225,0.28)', height: cardHeight, padding: scale.s(6) },
         pressed && styles.pressedSoft,
       ]}>
       <View style={styles.commandHeader}>
-        <View style={[styles.commandIcon, { borderColor: module.accent, height: scale.s(28), width: scale.s(28) }]}>
-          <Icon color={module.accent} size={scale.s(15)} strokeWidth={2.8} />
+        <View style={[styles.commandIcon, { borderColor: module.accent, height: scale.s(24), width: scale.s(24) }]}>
+          <Icon color={module.accent} size={scale.s(13)} strokeWidth={2.8} />
         </View>
         <View style={[styles.commandMetaBadge, { borderColor: module.accent }]}>
           <AppText numberOfLines={1} style={[styles.commandMetaText, { color: module.accent, fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
@@ -306,10 +316,10 @@ function OfficeCommandCard({
           </AppText>
         </View>
       </View>
-      <AppText numberOfLines={2} style={[styles.commandTitle, { fontSize: scale.fs(10), lineHeight: scale.fs(12) }]}>
+      <AppText numberOfLines={1} style={[styles.commandTitle, { fontSize: scale.fs(9), lineHeight: scale.fs(11) }]}>
         {module.title}
       </AppText>
-      <AppText numberOfLines={2} style={[styles.commandDescription, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
+      <AppText numberOfLines={1} style={[styles.commandDescription, { fontSize: scale.fs(7), lineHeight: scale.fs(9) }]}>
         {module.description}
       </AppText>
       <View style={styles.commandOpenRow}>
@@ -345,16 +355,18 @@ const styles = StyleSheet.create({
   backButton: { alignItems: 'center', backgroundColor: 'rgba(3,18,30,0.74)', borderColor: 'rgba(220,235,255,0.45)', borderRadius: 999, borderWidth: 1, justifyContent: 'center' },
   clubBadge: { backgroundColor: 'rgba(4,20,34,0.86)', borderColor: 'rgba(153,230,0,0.42)', borderRadius: 999, borderWidth: 1, maxWidth: 180 },
   clubBadgeText: { color: '#99E600', fontWeight: '900' },
-  commandCard: { backgroundColor: 'rgba(4,20,34,0.9)', borderRadius: 8, borderWidth: 1, flexBasis: '23%', flexGrow: 1, gap: 5, justifyContent: 'space-between', minWidth: 0 },
+  commandCard: { backgroundColor: 'rgba(4,20,34,0.9)', borderRadius: 8, borderWidth: 1, flex: 1, gap: 5, justifyContent: 'space-between', minWidth: 0 },
   commandCardSelected: { backgroundColor: 'rgba(7,31,44,0.96)' },
   commandDescription: { color: '#AFC0D0', fontWeight: '700' },
-  commandGrid: { alignSelf: 'stretch', flexDirection: 'row', flexWrap: 'wrap' },
+  commandGrid: { alignSelf: 'stretch' },
   commandHeader: { alignItems: 'center', flexDirection: 'row', gap: 5, justifyContent: 'space-between' },
   commandIcon: { alignItems: 'center', backgroundColor: 'rgba(3,18,30,0.72)', borderRadius: 8, borderWidth: 1, justifyContent: 'center' },
   commandMetaBadge: { backgroundColor: 'rgba(3,18,30,0.72)', borderRadius: 999, borderWidth: 1, maxWidth: 76, paddingHorizontal: 6, paddingVertical: 2 },
   commandMetaText: { fontWeight: '900' },
   commandOpenRow: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 2 },
   commandOpenText: { fontWeight: '900', textTransform: 'uppercase' },
+  commandPanel: { alignSelf: 'stretch', flex: 1, justifyContent: 'flex-start', minHeight: 0 },
+  commandRow: { alignSelf: 'stretch', flexDirection: 'row' },
   commandTitle: { color: '#FFFFFF', fontWeight: '900' },
   content: { flex: 1, width: '100%' },
   eyebrow: { color: '#99E600', fontWeight: '900', textTransform: 'uppercase' },
@@ -372,7 +384,6 @@ const styles = StyleSheet.create({
   focusTitle: { color: '#FFFFFF', fontWeight: '900' },
   header: { alignItems: 'center', flexDirection: 'row', gap: 9 },
   headerText: { flex: 1, minWidth: 0 },
-  leftColumn: { flex: 1.28, minWidth: 0 },
   officeGrid: { flex: 1, flexDirection: 'row', minHeight: 0 },
   pressedSoft: { opacity: 0.72 },
   screen: { flex: 1, overflow: 'hidden' },

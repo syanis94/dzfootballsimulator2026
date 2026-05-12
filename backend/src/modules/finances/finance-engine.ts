@@ -17,8 +17,11 @@ export type FinanceTransactionType =
   | 'PROMOTION_REWARD'
   | 'SEASON_REWARD'
   | 'SEASON_SALARY'
+  | 'SIGNING_BONUS'
   | 'SPONSOR'
-  | 'TICKET_REVENUE';
+  | 'TICKET_REVENUE'
+  | 'TRANSFER_FEE'
+  | 'TRANSFER_INCOME';
 
 export type FinanceTransactionDraft = {
   amountMinor: number;

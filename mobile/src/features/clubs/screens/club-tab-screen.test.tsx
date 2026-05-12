@@ -278,7 +278,8 @@ describe('ClubTabScreen', () => {
     expect(screen.getByText('Centre de formation')).toBeTruthy();
     expect(screen.getByText("Centre d'entraînement")).toBeTruthy();
     expect(screen.queryByText('Transfert et recrutement')).toBeNull();
-    expect(screen.getAllByText('Améliorer')).toHaveLength(4);
+    expect(screen.getAllByText('Voir')).toHaveLength(4);
+    expect(screen.queryByTestId('club-generated-boosts')).toBeNull();
     expect(screen.queryByTestId('club-stadium-photo')).toBeNull();
     expect(screen.queryByTestId('club-facility-photo')).toBeNull();
   });
@@ -293,7 +294,7 @@ describe('ClubTabScreen', () => {
     expect(screen.getByText('Infirmerie')).toBeTruthy();
     expect(screen.getByText('Centre de formation')).toBeTruthy();
     expect(screen.getByText("Centre d'entraînement")).toBeTruthy();
-    expect(screen.getAllByText('Améliorer')).toHaveLength(4);
+    expect(screen.getAllByText('Voir')).toHaveLength(4);
   });
 
   it('shows facility stat graphs inside each installation card', async () => {
@@ -344,27 +345,15 @@ describe('ClubTabScreen', () => {
     expect(screen.getByTestId('club-installation-stats-training-first-upgrade')).toBeTruthy();
   });
 
-  it('shows generated boosts at the top and claims them into the home balance', async () => {
+  it('keeps generated boosts hidden from the club overview so they are claimed inside installation details', async () => {
     render(<ClubTabScreen />, { wrapper: TestProviders });
 
-    expect(await screen.findByTestId('club-generated-boosts')).toBeTruthy();
-    expect(screen.getByText('Boost attribut')).toBeTruthy();
-    expect(screen.getByText('+5')).toBeTruthy();
-    expect(screen.getByText('Boost soins')).toBeTruthy();
-    expect(screen.getAllByText('+3').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('Boost fatigue')).toBeTruthy();
-    expect(screen.getByText('Boost moral')).toBeTruthy();
-    expect(screen.getByTestId('club-generated-boost-icon-ATTRIBUTE').props.source).toBeTruthy();
-    expect(screen.getByTestId('club-generated-boost-icon-CARE').props.source).toBeTruthy();
-    expect(screen.getByTestId('club-generated-boost-icon-FATIGUE').props.source).toBeTruthy();
-    expect(screen.getByTestId('club-generated-boost-icon-MORALE').props.source).toBeTruthy();
-
-    fireEvent.press(screen.getByRole('button', { name: 'Récupérer Boost soins +3' }));
-
-    await waitFor(() => {
-      expect(claimGeneratedBoost).toHaveBeenCalled();
-    });
-    expect(jest.mocked(claimGeneratedBoost).mock.calls[0][0]).toBe('CARE');
+    expect(await screen.findByText('Stade')).toBeTruthy();
+    expect(screen.queryByTestId('club-generated-boosts')).toBeNull();
+    expect(screen.queryByTestId('club-installation-generated-boosts-training')).toBeNull();
+    expect(screen.queryByTestId('club-installation-generated-boosts-infirmary')).toBeNull();
+    expect(screen.queryByTestId('club-installation-generated-boosts-academy')).toBeNull();
+    expect(claimGeneratedBoost).not.toHaveBeenCalled();
   });
 
   it('places the manager office first in the grid with a professional image', async () => {
@@ -393,10 +382,10 @@ describe('ClubTabScreen', () => {
     expect(screen.queryByTestId('club-manager-office-drawn-image')).toBeNull();
   });
 
-  it('opens the active installation screen from each improve button', async () => {
+  it('opens the active installation screen from each view button', async () => {
     render(<ClubTabScreen />, { wrapper: TestProviders });
 
-    fireEvent.press(await screen.findByLabelText('Améliorer Stade'));
+    fireEvent.press(await screen.findByLabelText('Voir Stade'));
 
     expect(router.push).toHaveBeenCalledWith('/club/installations/stadium');
   });

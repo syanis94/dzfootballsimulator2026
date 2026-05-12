@@ -127,8 +127,79 @@ export class FacilitiesService {
 
     if (updates.length > 0) {
       await this.repository.incrementPendingBoosts(club.id, updates);
+      await Promise.all(
+        updates
+          .filter((update) => update.amount > 0)
+          .map((update) => this.repository.notifyBoostGenerated(buildBoostGeneratedMail(club.id, update))),
+      );
     }
   }
+}
+
+function buildBoostGeneratedMail(
+  clubId: string,
+  update: {
+    amount: number;
+    generatedAt: Date;
+    type: ClubBoostType;
+  },
+) {
+  const presentation = boostMailPresentationByType[update.type];
+  const amountLabel = `+${update.amount}`;
+
+  return {
+    actionLabel: 'Voir',
+    body: `${presentation.label} ${amountLabel} est prêt dans ${presentation.installationLabel}. Ouvrez l'installation pour récupérer le stock et l'ajouter à vos ressources disponibles.`,
+    clubId,
+    createdAt: update.generatedAt,
+    fingerprint: `facility-boost:${update.type}:${getAlgeriaDateKey(update.generatedAt)}`,
+    metadata: {
+      amount: update.amount,
+      boostType: update.type,
+      installationId: presentation.installationId,
+      route: presentation.route,
+      source: 'FACILITY_BOOST' as const,
+    },
+    priority: 'MEDIUM' as const,
+    summary: `${presentation.label} ${amountLabel} généré. Récupération disponible dans ${presentation.installationLabel}.`,
+    title: `${presentation.label} disponible`,
+  };
+}
+
+const boostMailPresentationByType: Record<ClubBoostType, {
+  installationId: string;
+  installationLabel: string;
+  label: string;
+  route: string;
+}> = {
+  ATTRIBUTE: {
+    installationId: 'training',
+    installationLabel: "le centre d'entraînement",
+    label: 'Boost attribut',
+    route: '/club/installations/training',
+  },
+  CARE: {
+    installationId: 'infirmary',
+    installationLabel: "l'infirmerie",
+    label: 'Boost soins',
+    route: '/club/installations/infirmary',
+  },
+  FATIGUE: {
+    installationId: 'infirmary',
+    installationLabel: "l'infirmerie",
+    label: 'Boost fatigue',
+    route: '/club/installations/infirmary',
+  },
+  MORALE: {
+    installationId: 'academy',
+    installationLabel: 'le centre de formation',
+    label: 'Boost moral',
+    route: '/club/installations/academy',
+  },
+};
+
+function getAlgeriaDateKey(date: Date) {
+  return new Date(date.getTime() + 3_600_000).toISOString().slice(0, 10);
 }
 
 export function buildFacilitiesOffice(club: FacilitiesClubRecord): FacilitiesOffice {

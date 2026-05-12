@@ -1,5 +1,5 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { router, type Href } from 'expo-router';
 import {
   Bell,
   CheckCircle2,
@@ -205,8 +205,12 @@ export function ManagerNotificationsButton({
       })
       .catch(() => undefined);
     closeAll();
-    if (item.category === 'PRESS') {
-      router.push('/(tabs)/match');
+    const route = getNotificationRoute(item);
+    if (isTransferNegotiationInboxItem(item)) {
+      invalidateTransferNegotiationQueries(queryClient);
+    }
+    if (route) {
+      router.push(route);
     }
   };
 
@@ -473,7 +477,7 @@ function ManagerInboxMessageModal({
             </ScrollView>
 
             <View style={[styles.messageActionRow, { gap: scale.s(6) }]}>
-              {choices.map((choice) => {
+              {choices.map((choice, index) => {
                 const tone = choice.navigate ? 'positive' as ActionTone : (ACTION_TONES[choice.action] ?? 'neutral');
                 const toneStyle = ACTION_TONE_STYLES[tone];
                 return (
@@ -481,7 +485,7 @@ function ManagerInboxMessageModal({
                     accessibilityLabel={choice.label}
                     accessibilityRole="button"
                     disabled={responding}
-                    key={choice.action}
+                    key={`${choice.action}-${choice.label}-${index}`}
                     onPress={() => {
                       if (!item) return;
                       if (choice.navigate && onNavigate) {
@@ -631,6 +635,16 @@ function getNotificationResponseChoices(item: ManagerInboxItem): InboxResponseCh
   const metadata = item.metadata as Record<string, unknown> | null | undefined;
   const subType = metadata?.subType as string | undefined;
 
+  if (metadata?.source === 'FACILITY_BOOST') {
+    return [{ action: 'ARCHIVE', label: item.actionLabel ?? 'Voir', navigate: true }];
+  }
+  if (isTransferNegotiationInboxItem(item)) {
+    return [
+      { action: 'ARCHIVE', label: item.actionLabel ?? 'Ouvrir négociation', navigate: true },
+      { action: 'ARCHIVE', label: 'Plus tard' },
+    ];
+  }
+
   switch (category) {
     case 'PLAYER_MORALE': {
       if (subType === 'promise_kept') {
@@ -691,6 +705,36 @@ function getNotificationResponseChoices(item: ManagerInboxItem): InboxResponseCh
         { action: 'ARCHIVE', label: 'Classer' },
       ];
   }
+}
+
+function getNotificationRoute(item: ManagerInboxItem): Href | null {
+  const metadata = item.metadata as Record<string, unknown> | null | undefined;
+  const route = metadata?.route;
+
+  if (typeof route === 'string' && route.startsWith('/')) {
+    return route as Href;
+  }
+
+  if (item.category === 'PRESS') {
+    return '/(tabs)/match';
+  }
+  if (isTransferNegotiationInboxItem(item)) {
+    return '/club/manager-office/transfers';
+  }
+
+  return null;
+}
+
+function isTransferNegotiationInboxItem(item: ManagerInboxItem) {
+  const metadata = item.metadata as Record<string, unknown> | null | undefined;
+  return item.source === 'Marché des transferts' ||
+    item.fingerprint.startsWith('transfer-negotiation:') ||
+    metadata?.source === 'TRANSFER_NEGOTIATION';
+}
+
+function invalidateTransferNegotiationQueries(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ['transfer-negotiations'] });
+  void queryClient.invalidateQueries({ queryKey: ['transfer-market'] });
 }
 
 const styles = StyleSheet.create({

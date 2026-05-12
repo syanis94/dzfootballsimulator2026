@@ -49,6 +49,23 @@ export type FacilitiesRepository = {
       type: ClubBoostType;
     }>,
   ) => Promise<void>;
+  notifyBoostGenerated: (input: {
+    actionLabel: string;
+    body: string;
+    clubId: string;
+    createdAt: Date;
+    fingerprint: string;
+    metadata: {
+      amount: number;
+      boostType: ClubBoostType;
+      installationId: string;
+      route: string;
+      source: 'FACILITY_BOOST';
+    };
+    priority: 'HIGH' | 'LOW' | 'MEDIUM';
+    summary: string;
+    title: string;
+  }) => Promise<void>;
   upgradeFacility: (
     club: FacilitiesClubRecord,
     input: {

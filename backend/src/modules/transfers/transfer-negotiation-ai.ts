@@ -45,6 +45,7 @@ export type PlayerNegotiationResponse = {
   decision: NegotiationDecision;
   message: string;
   patienceDelta: number;
+  responseDelayHours: number;
 };
 
 export type ClubNegotiationResponse = {
@@ -81,6 +82,7 @@ export function evaluatePlayerContractOffer(input: {
       decision: 'ACCEPT',
       message: buildPlayerMessage('ACCEPT', input.player),
       patienceDelta: 4,
+      responseDelayHours: estimatePlayerResponseDelayHours(input.currentRound, acceptanceScore, input.player.personality),
     };
   }
 
@@ -92,6 +94,7 @@ export function evaluatePlayerContractOffer(input: {
       decision: 'WALK_AWAY',
       message: buildPlayerMessage('WALK_AWAY', input.player),
       patienceDelta: Math.min(-18, patienceDelta),
+      responseDelayHours: estimatePlayerResponseDelayHours(input.currentRound, acceptanceScore, input.player.personality),
     };
   }
 
@@ -102,6 +105,7 @@ export function evaluatePlayerContractOffer(input: {
       decision: 'COUNTER',
       message: buildPlayerMessage('COUNTER', input.player),
       patienceDelta: Math.min(-1, patienceDelta),
+      responseDelayHours: estimatePlayerResponseDelayHours(input.currentRound, acceptanceScore, input.player.personality),
     };
   }
 
@@ -111,6 +115,7 @@ export function evaluatePlayerContractOffer(input: {
     decision: 'REJECT',
     message: buildPlayerMessage('REJECT', input.player),
     patienceDelta: Math.min(-8, patienceDelta),
+    responseDelayHours: estimatePlayerResponseDelayHours(input.currentRound, acceptanceScore, input.player.personality),
   };
 }
 
@@ -193,6 +198,13 @@ export function estimateClubAskingPriceMinor(
 function estimateExpectedSigningBonusMinor(player: NegotiationPlayerProfile) {
   const personalityMultiplier = player.personality === 'STAR' ? 0.14 : player.personality === 'AMBITIOUS' ? 0.11 : 0.075;
   return roundMoney(Math.max(35_000, player.marketValueMinor * personalityMultiplier));
+}
+
+function estimatePlayerResponseDelayHours(round: number, acceptanceScore: number, personality: NegotiationPersonality) {
+  const baseHours = acceptanceScore >= 82 ? 2 : acceptanceScore >= 62 ? 4 : 6;
+  const personalityHours = personality === 'STAR' || personality === 'AMBITIOUS' ? 2 : personality === 'REBEL' ? 3 : 0;
+  const roundDiscount = Math.max(0, round - 1);
+  return Math.max(2, Math.min(12, baseHours + personalityHours - roundDiscount));
 }
 
 function resolveExpectedRole(player: NegotiationPlayerProfile): NegotiationRole {

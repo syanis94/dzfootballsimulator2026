@@ -1,9 +1,11 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
+import { createFinanceTransaction } from '../finances/finance.repository.js';
 import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
 import { normalizePlayerRatings } from '../squad/player-rating-balance.js';
 import { normalizePlayerValueMinor } from '../squad/player-valuation.js';
 import { resolveTransferWindow } from './transfer-market.service.js';
+import { isBlockingNegotiationStatus } from './transfer-negotiation.service.js';
 import type {
   NegotiationClubRecord,
   NegotiationPlayerRecord,
@@ -12,6 +14,36 @@ import type {
   TransferNegotiationRecord,
   TransferNegotiationRepository,
 } from './transfer-negotiation.service.js';
+
+type AcceptedNegotiationFinancePlanInput = {
+  buyerClubId: string;
+  cashAddonMinor: number;
+  kind: TransferNegotiationRecord['kind'];
+  negotiationId: string;
+  playerId: string;
+  playerName: string;
+  seasonId: string | null;
+  sellerClubId: string | null;
+  signingBonusMinor: number;
+  transferFeeMinor: number;
+};
+
+type AcceptedNegotiationFinancePlan = {
+  budgetAdjustments: Array<{
+    amountMinor: number;
+    clubId: string;
+  }>;
+  signingBonusMinor: number;
+  transactions: Array<{
+    amountMinor: number;
+    clubId: string;
+    label: string;
+    metadata: Record<string, unknown>;
+    seasonId: string | null;
+    type: 'SIGNING_BONUS' | 'TRANSFER_FEE' | 'TRANSFER_INCOME';
+  }>;
+  transferCostMinor: number;
+};
 
 const negotiationInclude = {
   buyerClub: {
@@ -132,6 +164,9 @@ export function createTransferNegotiationRepository(prisma: PrismaClient): Trans
               },
             },
             {
+              NOT: {
+                stage: 'PLAYER',
+              },
               sellerClub: {
                 ownerId: userId,
               },
@@ -241,6 +276,29 @@ export function createTransferNegotiationRepository(prisma: PrismaClient): Trans
 
       return negotiations.map(mapNegotiation);
     },
+    async findBlockingNegotiationForPlayer(userId, playerId) {
+      const negotiation = await prisma.transferNegotiation.findFirst({
+        include: negotiationInclude,
+        orderBy: {
+          updatedAt: 'desc',
+        },
+        where: {
+          buyerClub: {
+            ownerId: userId,
+          },
+          playerId,
+          status: {
+            in: ['ACCEPTED', 'CLUB_COUNTERED', 'PLAYER_COUNTERED', 'WAITING_CLUB', 'WAITING_PLAYER'],
+          },
+        },
+      });
+
+      if (!negotiation || !isBlockingNegotiationStatus(negotiation.status as TransferNegotiationRecord['status'])) {
+        return null;
+      }
+
+      return mapNegotiation(negotiation);
+    },
     async notifyNegotiationInbox(input) {
       await prisma.managerInboxMessage.upsert({
         create: {
@@ -294,6 +352,7 @@ export function createTransferNegotiationRepository(prisma: PrismaClient): Trans
           return negotiation;
         }
 
+        const metadataWithFinance = await applyAcceptedNegotiationFinance(tx, negotiation, currentMetadata, now);
         const window = negotiation.buyerClub.division?.season
           ? resolveTransferWindow(negotiation.buyerClub.division.season, now)
           : { isOpen: true, nextWindowOpensAt: now.toISOString() };
@@ -301,7 +360,7 @@ export function createTransferNegotiationRepository(prisma: PrismaClient): Trans
           return tx.transferNegotiation.update({
             data: {
               metadata: {
-                ...currentMetadata,
+                ...metadataWithFinance,
                 arrivalMode: 'NEXT_WINDOW',
                 joinsAt: window.nextWindowOpensAt,
               },
@@ -318,7 +377,7 @@ export function createTransferNegotiationRepository(prisma: PrismaClient): Trans
         return tx.transferNegotiation.update({
           data: {
             metadata: {
-              ...currentMetadata,
+              ...metadataWithFinance,
               arrivalMode: 'IMMEDIATE',
               joinedAt: now.toISOString(),
             },
@@ -369,6 +428,133 @@ export function createTransferNegotiationRepository(prisma: PrismaClient): Trans
 
 type TransactionClient = Prisma.TransactionClient;
 
+export function buildAcceptedNegotiationFinancePlan(input: AcceptedNegotiationFinancePlanInput): AcceptedNegotiationFinancePlan {
+  const transferCostMinor = input.kind === 'TRANSFER'
+    ? Math.max(0, input.transferFeeMinor + input.cashAddonMinor)
+    : 0;
+  const signingBonusMinor = Math.max(0, input.signingBonusMinor);
+  const baseMetadata = {
+    negotiationId: input.negotiationId,
+    playerId: input.playerId,
+    source: 'TRANSFER_NEGOTIATION',
+  };
+  const budgetAdjustments: AcceptedNegotiationFinancePlan['budgetAdjustments'] = [];
+  const transactions: AcceptedNegotiationFinancePlan['transactions'] = [];
+
+  if (transferCostMinor > 0) {
+    budgetAdjustments.push({
+      amountMinor: -transferCostMinor,
+      clubId: input.buyerClubId,
+    });
+    transactions.push({
+      amountMinor: -transferCostMinor,
+      clubId: input.buyerClubId,
+      label: `Achat ${input.playerName}`,
+      metadata: {
+        ...baseMetadata,
+        sellerClubId: input.sellerClubId,
+      },
+      seasonId: input.seasonId,
+      type: 'TRANSFER_FEE',
+    });
+
+    if (input.sellerClubId) {
+      budgetAdjustments.push({
+        amountMinor: transferCostMinor,
+        clubId: input.sellerClubId,
+      });
+      transactions.push({
+        amountMinor: transferCostMinor,
+        clubId: input.sellerClubId,
+        label: `Vente ${input.playerName}`,
+        metadata: {
+          ...baseMetadata,
+          buyerClubId: input.buyerClubId,
+        },
+        seasonId: input.seasonId,
+        type: 'TRANSFER_INCOME',
+      });
+    }
+  }
+
+  if (signingBonusMinor > 0) {
+    budgetAdjustments.push({
+      amountMinor: -signingBonusMinor,
+      clubId: input.buyerClubId,
+    });
+    transactions.push({
+      amountMinor: -signingBonusMinor,
+      clubId: input.buyerClubId,
+      label: `Prime signature ${input.playerName}`,
+      metadata: baseMetadata,
+      seasonId: input.seasonId,
+      type: 'SIGNING_BONUS',
+    });
+  }
+
+  return {
+    budgetAdjustments,
+    signingBonusMinor,
+    transactions,
+    transferCostMinor,
+  };
+}
+
+async function applyAcceptedNegotiationFinance(
+  tx: TransactionClient,
+  negotiation: NegotiationWithRelations,
+  currentMetadata: Record<string, unknown>,
+  now: Date,
+) {
+  if (typeof currentMetadata.financeAppliedAt === 'string') {
+    return currentMetadata;
+  }
+
+  const plan = buildAcceptedNegotiationFinancePlan({
+    buyerClubId: negotiation.buyerClubId,
+    cashAddonMinor: negotiation.cashAddonMinor,
+    kind: negotiation.kind as TransferNegotiationRecord['kind'],
+    negotiationId: negotiation.id,
+    playerId: negotiation.playerId,
+    playerName: negotiation.player.displayName,
+    seasonId: negotiation.seasonId ?? negotiation.buyerClub.division?.seasonId ?? null,
+    sellerClubId: negotiation.sellerClubId,
+    signingBonusMinor: negotiation.signingBonusMinor,
+    transferFeeMinor: negotiation.transferFeeMinor,
+  });
+
+  for (const adjustment of plan.budgetAdjustments) {
+    await tx.club.update({
+      data: {
+        budgetMinor: {
+          increment: adjustment.amountMinor,
+        },
+      },
+      where: {
+        id: adjustment.clubId,
+      },
+    });
+  }
+
+  for (const transaction of plan.transactions) {
+    await createFinanceTransaction(tx, {
+      amountMinor: transaction.amountMinor,
+      clubId: transaction.clubId,
+      label: transaction.label,
+      metadata: transaction.metadata as Prisma.InputJsonValue,
+      seasonId: transaction.seasonId,
+      type: transaction.type,
+    });
+  }
+
+  return {
+    ...currentMetadata,
+    financeAppliedAt: now.toISOString(),
+    signingBonusMinor: plan.signingBonusMinor,
+    transferCostMinor: plan.transferCostMinor,
+  };
+}
+
 async function applyAcceptedNegotiationEffects(
   tx: TransactionClient,
   negotiation: NegotiationWithRelations,
@@ -395,38 +581,13 @@ async function applyAcceptedNegotiationEffects(
         id: negotiation.playerId,
       },
     });
+    await refreshClubSalaryBill(tx, negotiation.buyerClubId);
     return;
   }
 
   await detachPlayerFromClubControls(tx, negotiation.playerId);
   if (negotiation.exchangePlayerId) {
     await detachPlayerFromClubControls(tx, negotiation.exchangePlayerId);
-  }
-
-  const transferFeeMinor = Math.max(0, negotiation.transferFeeMinor + negotiation.cashAddonMinor);
-  if (negotiation.kind === 'TRANSFER' && transferFeeMinor > 0) {
-    await tx.club.update({
-      data: {
-        budgetMinor: {
-          decrement: transferFeeMinor,
-        },
-      },
-      where: {
-        id: negotiation.buyerClubId,
-      },
-    });
-    if (negotiation.sellerClubId) {
-      await tx.club.update({
-        data: {
-          budgetMinor: {
-            increment: transferFeeMinor,
-          },
-        },
-        where: {
-          id: negotiation.sellerClubId,
-        },
-      });
-    }
   }
 
   await tx.player.update({
@@ -462,6 +623,33 @@ async function applyAcceptedNegotiationEffects(
       },
     });
   }
+
+  await refreshClubSalaryBill(tx, negotiation.buyerClubId);
+  if (negotiation.sellerClubId) {
+    await refreshClubSalaryBill(tx, negotiation.sellerClubId);
+  }
+}
+
+async function refreshClubSalaryBill(tx: TransactionClient, clubId: string) {
+  const payroll = await tx.playerContract.aggregate({
+    _sum: {
+      salaryMinor: true,
+    },
+    where: {
+      player: {
+        clubId,
+      },
+    },
+  });
+
+  await tx.club.update({
+    data: {
+      monthlySalaryBill: payroll._sum.salaryMinor ?? 0,
+    },
+    where: {
+      id: clubId,
+    },
+  });
 }
 
 async function detachPlayerFromClubControls(tx: TransactionClient, playerId: string) {

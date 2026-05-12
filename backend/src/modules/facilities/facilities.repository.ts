@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { createFinanceTransaction } from '../finances/finance.repository.js';
 import { BOOST_INITIAL_BALANCE, BOOST_TYPES, FACILITY_TYPES, getFacilityDefinition, type ClubBoostType, type FacilityType } from './facilities-engine.js';
@@ -84,6 +84,42 @@ export function createFacilitiesRepository(prisma: PrismaClient): FacilitiesRepo
           `,
         ),
       );
+    },
+    async notifyBoostGenerated(input) {
+      await prisma.managerInboxMessage.upsert({
+        create: {
+          actionLabel: input.actionLabel,
+          body: input.body,
+          category: 'TEAM_MORALE',
+          clubId: input.clubId,
+          createdAt: input.createdAt,
+          fingerprint: input.fingerprint,
+          generatedBy: 'FACILITY_BOOST',
+          metadata: input.metadata as Prisma.InputJsonValue,
+          priority: input.priority,
+          source: 'Installations',
+          summary: input.summary,
+          title: input.title,
+          updatedAt: input.createdAt,
+        },
+        update: {
+          actionLabel: input.actionLabel,
+          body: input.body,
+          metadata: input.metadata as Prisma.InputJsonValue,
+          priority: input.priority,
+          readAt: null,
+          resolvedAt: null,
+          summary: input.summary,
+          title: input.title,
+          updatedAt: input.createdAt,
+        },
+        where: {
+          clubId_fingerprint: {
+            clubId: input.clubId,
+            fingerprint: input.fingerprint,
+          },
+        },
+      });
     },
     async upgradeFacility(club, input) {
       const definition = getFacilityDefinition(input.type);

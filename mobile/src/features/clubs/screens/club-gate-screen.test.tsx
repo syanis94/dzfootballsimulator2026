@@ -22,8 +22,11 @@ jest.mock('expo-router', () => ({
 
 jest.mock('@/core/storage/auth-token-storage', () => ({
   authTokenStorage: {
+    get: jest.fn(),
+    getGuest: jest.fn(),
     remove: jest.fn(),
     removeGuest: jest.fn(),
+    set: jest.fn(),
   },
 }));
 
@@ -72,6 +75,8 @@ const clubFixture = {
 describe('ClubGateScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(authTokenStorage.get).mockResolvedValue('active-token');
+    jest.mocked(authTokenStorage.getGuest).mockResolvedValue(null);
     jest.mocked(getCurrentUser).mockResolvedValue({
       user: {
         createdAt: '2026-04-30T00:00:00.000Z',
@@ -125,19 +130,36 @@ describe('ClubGateScreen', () => {
     expect(screen.getByText('Chargement')).toBeTruthy();
   });
 
-  it('logs out when the stored session is rejected', async () => {
+  it('logs out without deleting the remembered guest token when the stored session is rejected', async () => {
     jest.mocked(getMyClub).mockRejectedValue(new ApiError('Unauthorized', 401));
 
     render(<ClubGateScreen />, { wrapper: Wrapper });
 
     await waitFor(() => {
       expect(authTokenStorage.remove).toHaveBeenCalled();
-      expect(authTokenStorage.removeGuest).toHaveBeenCalled();
+      expect(authTokenStorage.removeGuest).not.toHaveBeenCalled();
       expect(router.replace).toHaveBeenCalledWith('/login');
     });
   });
 
+  it('falls back to a remembered guest token when a registered active token is rejected', async () => {
+    jest.mocked(authTokenStorage.get).mockResolvedValue('registered-token');
+    jest.mocked(authTokenStorage.getGuest).mockResolvedValue('guest-token');
+    jest.mocked(getMyClub).mockRejectedValue(new ApiError('Unauthorized', 401));
+
+    render(<ClubGateScreen />, { wrapper: Wrapper });
+
+    await waitFor(() => {
+      expect(authTokenStorage.remove).toHaveBeenCalled();
+      expect(authTokenStorage.set).toHaveBeenCalledWith('guest-token');
+      expect(authTokenStorage.removeGuest).not.toHaveBeenCalled();
+      expect(router.replace).toHaveBeenCalledWith('/club-gate');
+    });
+  });
+
   it('forgets stale guest sessions when the stored token points to a deleted user', async () => {
+    jest.mocked(authTokenStorage.get).mockResolvedValue('guest-token');
+    jest.mocked(authTokenStorage.getGuest).mockResolvedValue('guest-token');
     jest.mocked(getCurrentUser).mockRejectedValue(new ApiError('Utilisateur introuvable.', 404));
     jest.mocked(getMyClub).mockResolvedValue({ club: null });
 

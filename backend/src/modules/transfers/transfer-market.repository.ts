@@ -1,9 +1,11 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 import type {
+  TransferMarketClubRecord,
   TransferClubKind,
   TransferMarketPlayerRecord,
   TransferMarketRepository,
+  TransferMarketSector,
   TransferPreferredFoot,
   TransferPlayerPosition,
 } from './transfer-market.service.js';
@@ -11,7 +13,19 @@ import { resolveCrestUrl } from '../clubs/club-assets.js';
 import type { DivisionLevelCode } from '../gameplay/gameplay.constants.js';
 
 const playerInclude = {
-  club: true,
+  club: {
+    include: {
+      division: {
+        select: {
+          id: true,
+          level: true,
+          regionId: true,
+          sector: true,
+          wilayaId: true,
+        },
+      },
+    },
+  },
   contract: true,
 } satisfies Prisma.PlayerInclude;
 
@@ -42,51 +56,90 @@ export function createTransferMarketRepository(prisma: PrismaClient): TransferMa
 
       return {
         budgetMinor: club.budgetMinor,
+        divisionId: club.divisionId,
         divisionLevel: club.division.level as DivisionLevelCode,
         id: club.id,
         name: club.name,
+        regionId: club.regionId ?? club.division.regionId,
         season: {
           endsAt: club.division.season.endsAt,
           id: club.division.season.id,
           name: club.division.season.name,
           startsAt: club.division.season.startsAt,
         },
+        sector: (club.sector ?? club.division.sector) as TransferMarketSector | null,
         transferPressure: club.transferPressure,
+        wilayaId: club.wilayaId ?? club.division.wilayaId,
       };
     },
-    async listMarketPlayers(clubId) {
+    async listMarketPlayers(club) {
+      const blockingNegotiations = await prisma.transferNegotiation.findMany({
+        select: {
+          playerId: true,
+          status: true,
+        },
+        where: {
+          buyerClubId: club.id,
+          status: {
+            in: ['ACCEPTED', 'CLUB_COUNTERED', 'PLAYER_COUNTERED', 'WAITING_CLUB', 'WAITING_PLAYER'],
+          },
+        },
+      });
+      const negotiationStatusByPlayerId = new Map(
+        blockingNegotiations.map((negotiation) => [
+          negotiation.playerId,
+          negotiation.status === 'ACCEPTED' ? 'AGREEMENT' as const : 'ACTIVE' as const,
+        ]),
+      );
+      const acceptedPlayerIds = blockingNegotiations
+        .filter((negotiation) => negotiation.status === 'ACCEPTED')
+        .map((negotiation) => negotiation.playerId);
       const players = await prisma.player.findMany({
         include: playerInclude,
         orderBy: [
+          { isTransferListed: 'desc' },
           { potential: 'desc' },
           { overallCurrent: 'desc' },
           { age: 'asc' },
         ],
-        take: 80,
+        take: 160,
         where: {
+          id: acceptedPlayerIds.length ? { notIn: acceptedPlayerIds } : undefined,
           NOT: {
-            clubId,
+            clubId: club.id,
           },
           OR: [
             { clubId: null },
             {
-              club: {
-                is: {
-                  kind: 'BOT',
+              AND: [
+                {
+                  OR: [
+                    {
+                      club: {
+                        is: {
+                          kind: 'BOT',
+                        },
+                      },
+                    },
+                    { isTransferListed: true },
+                  ],
                 },
-              },
+                buildMarketClubScopeWhere(club),
+              ],
             },
-            { isTransferListed: true },
           ],
         },
       });
 
-      return players.map(mapMarketPlayer);
+      return players.map((player) => mapMarketPlayer(player, negotiationStatusByPlayerId.get(player.id) ?? null));
     },
   };
 }
 
-function mapMarketPlayer(player: PlayerWithRelations): TransferMarketPlayerRecord {
+function mapMarketPlayer(
+  player: PlayerWithRelations,
+  negotiationStatus: TransferMarketPlayerRecord['negotiationStatus'] = null,
+): TransferMarketPlayerRecord {
   return {
     attributes: {
       agility: player.agility,
@@ -112,8 +165,13 @@ function mapMarketPlayer(player: PlayerWithRelations): TransferMarketPlayerRecor
     age: player.age,
     clubId: player.clubId,
     clubCrestUrl: resolveCrestUrl(player.club?.crestId),
+    clubDivisionId: player.club?.divisionId ?? player.club?.division?.id ?? null,
+    clubDivisionLevel: (player.club?.division?.level ?? null) as DivisionLevelCode | null,
     clubKind: (player.club?.kind ?? null) as TransferClubKind,
     clubName: player.club?.name ?? null,
+    clubRegionId: player.club?.regionId ?? player.club?.division?.regionId ?? null,
+    clubSector: (player.club?.sector ?? player.club?.division?.sector ?? null) as TransferMarketSector | null,
+    clubWilayaId: player.club?.wilayaId ?? player.club?.division?.wilayaId ?? null,
     contract: player.contract
       ? {
           expiresAt: player.contract.expiresAt,
@@ -126,9 +184,69 @@ function mapMarketPlayer(player: PlayerWithRelations): TransferMarketPlayerRecor
     id: player.id,
     askingPriceMinor: player.askingPriceMinor,
     isTransferListed: player.isTransferListed,
+    negotiationStatus,
     overall: player.overallCurrent,
     position: player.position as TransferPlayerPosition,
     preferredFoot: player.preferredFoot as TransferPreferredFoot,
     potential: player.potential,
   };
+}
+
+function buildMarketClubScopeWhere(club: TransferMarketClubRecord): Prisma.PlayerWhereInput {
+  if (isNationalMarket(club.divisionLevel)) {
+    return {};
+  }
+
+  const clubFilters: Prisma.ClubWhereInput[] = [];
+  if (club.divisionId) {
+    clubFilters.push({ divisionId: club.divisionId });
+    clubFilters.push({ division: { is: { id: club.divisionId } } });
+  }
+  if (club.wilayaId) {
+    clubFilters.push({ wilayaId: club.wilayaId });
+    clubFilters.push({ division: { is: { wilayaId: club.wilayaId } } });
+  }
+  if (club.regionId) {
+    clubFilters.push({ regionId: club.regionId });
+    clubFilters.push({ division: { is: { regionId: club.regionId } } });
+  }
+  if (club.sector && club.divisionLevel !== 'WILAYA') {
+    clubFilters.push({ sector: club.sector });
+    clubFilters.push({ division: { is: { sector: club.sector } } });
+  }
+
+  if (!clubFilters.length) {
+    return {};
+  }
+
+  const allowedLevels = resolveRepositoryAllowedLevels(club.divisionLevel);
+  return {
+    club: {
+      is: {
+        AND: [
+          { OR: clubFilters },
+          {
+            OR: [
+              { division: { is: { level: { in: allowedLevels } } } },
+              { division: null },
+            ],
+          },
+        ],
+      },
+    },
+  };
+}
+
+function resolveRepositoryAllowedLevels(level: DivisionLevelCode): DivisionLevelCode[] {
+  if (level === 'WILAYA') {
+    return ['WILAYA', 'REGIONAL'];
+  }
+  if (level === 'REGIONAL') {
+    return ['WILAYA', 'REGIONAL', 'SECTOR', 'NATIONAL3'];
+  }
+  return ['WILAYA', 'REGIONAL', 'SECTOR', 'NATIONAL3', 'NATIONAL2', 'NATIONAL1', 'D2', 'D1'];
+}
+
+function isNationalMarket(level: DivisionLevelCode) {
+  return level === 'NATIONAL2' || level === 'NATIONAL1' || level === 'D2' || level === 'D1';
 }

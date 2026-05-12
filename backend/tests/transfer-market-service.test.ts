@@ -98,6 +98,57 @@ describe('TransferMarketService', () => {
     assert.equal(office.summary.safeTransferBudgetMinor, 8_400_000);
   });
 
+  it('keeps a human listed player visible even when many free agents are available', () => {
+    const freeAgents = Array.from({ length: 70 }, (_, index) =>
+      marketPlayer(
+        `free-${index + 1}`,
+        `Joueur Libre ${index + 1}`,
+        null,
+        null,
+        20 + (index % 9),
+        58,
+        76,
+        'CM',
+        1_500_000,
+        140_000,
+      ),
+    );
+
+    const office = buildTransferMarketOffice({
+      club: {
+        budgetMinor: 24_000_000,
+        divisionId: 'division-bej-1',
+        divisionLevel: 'WILAYA',
+        id: 'club-1',
+        name: 'Bejaia FC',
+        regionId: 'region-centre',
+        sector: 'NORD',
+        transferPressure: 14,
+        wilayaId: 'wilaya-bejaia',
+      },
+      players: [
+        ...freeAgents,
+        marketPlayer('human-listed-1', 'Ali Vendeur', 'seller-human-1', 'US Akbou', 24, 56, 68, 'ST', 1_900_000, 150_000, 'HUMAN', null, {
+          clubDivisionId: 'division-bej-1',
+          clubDivisionLevel: 'WILAYA',
+          clubRegionId: 'region-centre',
+          clubSector: 'NORD',
+          clubWilayaId: 'wilaya-bejaia',
+          isTransferListed: true,
+        }),
+      ],
+      now: new Date('2026-05-20T12:00:00.000Z'),
+      season: {
+        endsAt: new Date('2026-07-30T00:00:00.000Z'),
+        startsAt: new Date('2026-05-01T00:00:00.000Z'),
+      },
+    });
+
+    assert.equal(office.players.length, 48);
+    assert.equal(office.players.some((player) => player.id === 'human-listed-1'), true);
+    assert.equal(office.summary.listedByClub, 1);
+  });
+
   it('normalizes old oversized contract values for beginner market display', () => {
     const office = buildTransferMarketOffice({
       club: {
@@ -122,6 +173,131 @@ describe('TransferMarketService', () => {
     assert.ok(player.valueMinor <= office.summary.safeTransferBudgetMinor);
     assert.ok(player.releaseClauseMinor !== null);
     assert.ok(player.releaseClauseMinor <= Math.round(player.valueMinor * 1.8));
+  });
+
+  it('labels active negotiations and hides already accepted targets from the market', () => {
+    const office = buildTransferMarketOffice({
+      club: {
+        budgetMinor: 24_000_000,
+        divisionLevel: 'WILAYA',
+        id: 'club-1',
+        name: 'Bejaia FC',
+        transferPressure: 14,
+      },
+      players: [
+        marketPlayer('active-1', 'Fares Bellil', 'bot-1', 'NC Bordj', 27, 64, 69, 'CB', 2_400_000, 210_000, 'BOT', 'ACTIVE'),
+        marketPlayer('accepted-1', 'Nadir Aouali', null, null, 24, 61, 72, 'CM', 1_600_000, 160_000, null, 'AGREEMENT'),
+        marketPlayer('free-1', 'Islam Cherifi', null, null, 22, 58, 75, 'LW', null, null),
+      ],
+      now: new Date('2026-05-20T12:00:00.000Z'),
+      season: {
+        endsAt: new Date('2026-07-30T00:00:00.000Z'),
+        startsAt: new Date('2026-05-01T00:00:00.000Z'),
+      },
+    });
+
+    assert.equal(office.players.some((player) => player.id === 'accepted-1'), false);
+    assert.equal(office.players.find((player) => player.id === 'active-1')?.negotiationStatusLabel, 'Déjà en négociation');
+    assert.equal(office.summary.availablePlayers, 2);
+  });
+
+  it('limits a Wilaya club market to free agents and local or nearby clubs', () => {
+    const office = buildTransferMarketOffice({
+      club: {
+        budgetMinor: 24_000_000,
+        divisionId: 'division-bej-1',
+        divisionLevel: 'WILAYA',
+        id: 'club-1',
+        name: 'Bejaia FC',
+        regionId: 'region-centre',
+        sector: 'NORD',
+        transferPressure: 14,
+        wilayaId: 'wilaya-bejaia',
+      },
+      players: [
+        marketPlayer('free-1', 'Nadir Aouali', null, null, 24, 61, 72, 'CM', 1_600_000, 160_000),
+        marketPlayer('same-wilaya', 'Fares Bejaoui', 'bot-bej', 'NC Bordj', 27, 64, 69, 'CB', 2_400_000, 210_000, 'BOT', null, {
+          clubDivisionId: 'division-bej-2',
+          clubDivisionLevel: 'WILAYA',
+          clubRegionId: 'region-centre',
+          clubSector: 'NORD',
+          clubWilayaId: 'wilaya-bejaia',
+        }),
+        marketPlayer('near-region', 'Walid Bouiri', 'bot-bouira', 'IB Bouira', 23, 60, 72, 'LW', 1_900_000, 150_000, 'BOT', null, {
+          clubDivisionId: 'division-bouira-1',
+          clubDivisionLevel: 'WILAYA',
+          clubRegionId: 'region-centre',
+          clubSector: 'NORD',
+          clubWilayaId: 'wilaya-bouira',
+        }),
+        marketPlayer('far-wilaya', 'Sofiane Orani', 'bot-oran', 'MC Oran B', 22, 60, 74, 'CM', 1_800_000, 150_000, 'BOT', null, {
+          clubDivisionId: 'division-oran-1',
+          clubDivisionLevel: 'WILAYA',
+          clubRegionId: 'region-ouest',
+          clubSector: 'OUEST',
+          clubWilayaId: 'wilaya-oran',
+        }),
+        marketPlayer('too-high', 'Nassim National', 'bot-nat', 'US Nationale', 25, 66, 76, 'ST', 4_800_000, 340_000, 'BOT', null, {
+          clubDivisionId: 'division-national-3',
+          clubDivisionLevel: 'NATIONAL3',
+          clubRegionId: null,
+          clubSector: null,
+          clubWilayaId: null,
+        }),
+      ],
+      now: new Date('2026-05-20T12:00:00.000Z'),
+      season: {
+        endsAt: new Date('2026-07-30T00:00:00.000Z'),
+        startsAt: new Date('2026-05-01T00:00:00.000Z'),
+      },
+    });
+
+    assert.deepEqual(
+      office.players.map((player) => player.id).sort(),
+      ['free-1', 'near-region', 'same-wilaya'],
+    );
+  });
+
+  it('opens the transfer market nationally once the club reaches a national level', () => {
+    const office = buildTransferMarketOffice({
+      club: {
+        budgetMinor: 80_000_000,
+        divisionId: 'division-n2',
+        divisionLevel: 'NATIONAL2',
+        id: 'club-1',
+        name: 'Bejaia FC',
+        regionId: 'region-centre',
+        sector: 'NORD',
+        transferPressure: 8,
+        wilayaId: 'wilaya-bejaia',
+      },
+      players: [
+        marketPlayer('far-wilaya', 'Sofiane Orani', 'bot-oran', 'MC Oran B', 22, 60, 74, 'CM', 1_800_000, 150_000, 'BOT', null, {
+          clubDivisionId: 'division-oran-1',
+          clubDivisionLevel: 'WILAYA',
+          clubRegionId: 'region-ouest',
+          clubSector: 'OUEST',
+          clubWilayaId: 'wilaya-oran',
+        }),
+        marketPlayer('national-1', 'Nassim National', 'bot-nat', 'US Nationale', 25, 66, 76, 'ST', 4_800_000, 340_000, 'BOT', null, {
+          clubDivisionId: 'division-national-3',
+          clubDivisionLevel: 'NATIONAL3',
+          clubRegionId: null,
+          clubSector: null,
+          clubWilayaId: null,
+        }),
+      ],
+      now: new Date('2026-05-20T12:00:00.000Z'),
+      season: {
+        endsAt: new Date('2026-07-30T00:00:00.000Z'),
+        startsAt: new Date('2026-05-01T00:00:00.000Z'),
+      },
+    });
+
+    assert.deepEqual(
+      office.players.map((player) => player.id).sort(),
+      ['far-wilaya', 'national-1'],
+    );
   });
 
   it('compresses old high Wilaya ratings for beginner market display', () => {
@@ -177,6 +353,10 @@ function marketPlayer(
   valueMinor: number | null,
   salaryMinor: number | null,
   clubKind: TransferMarketPlayerRecord['clubKind'] = null,
+  negotiationStatus: TransferMarketPlayerRecord['negotiationStatus'] = null,
+  overrides: Partial<Pick<TransferMarketPlayerRecord,
+    'clubDivisionId' | 'clubDivisionLevel' | 'clubRegionId' | 'clubSector' | 'clubWilayaId' | 'isTransferListed'
+  >> = {},
 ): TransferMarketPlayerRecord {
   return {
     attributes: {
@@ -202,8 +382,13 @@ function marketPlayer(
     },
     age,
     clubId,
+    clubDivisionId: overrides.clubDivisionId ?? null,
+    clubDivisionLevel: overrides.clubDivisionLevel ?? null,
     clubKind,
     clubName,
+    clubRegionId: overrides.clubRegionId ?? null,
+    clubSector: overrides.clubSector ?? null,
+    clubWilayaId: overrides.clubWilayaId ?? null,
     contract: valueMinor === null && salaryMinor === null
       ? null
       : {
@@ -214,6 +399,8 @@ function marketPlayer(
         },
     displayName,
     id,
+    isTransferListed: overrides.isTransferListed,
+    negotiationStatus,
     overall,
     position,
     preferredFoot: id === 'free-1' ? 'LEFT' : id === 'listed-1' ? 'RIGHT' : 'BOTH',
@@ -228,16 +415,20 @@ function createMemoryTransferMarketRepository(): TransferMarketRepository {
 
       return {
         budgetMinor: 24_000_000,
+        divisionId: 'division-bej-1',
         divisionLevel: 'WILAYA',
         id: 'club-1',
         name: 'Bejaia FC',
+        regionId: 'region-centre',
         season: {
           endsAt: new Date('2026-07-30T00:00:00.000Z'),
           id: 'season-1',
           name: 'Saison 2026',
           startsAt: new Date('2026-05-01T00:00:00.000Z'),
         },
+        sector: 'NORD',
         transferPressure: 14,
+        wilayaId: 'wilaya-bejaia',
       };
     },
     async listMarketPlayers() {

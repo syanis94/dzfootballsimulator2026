@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { AppError } from '../src/http/app-error.js';
 import {
   TransferNegotiationService,
   type NegotiationOfferInput,
@@ -9,11 +10,12 @@ import {
 } from '../src/modules/transfers/transfer-negotiation.service.js';
 
 describe('TransferNegotiationService', () => {
-  it('accepts a fair free-agent negotiation directly with the player', async () => {
+  it('keeps a fair free-agent negotiation pending until the player response due date', async () => {
     const repository = createMemoryNegotiationRepository();
-    const service = new TransferNegotiationService(repository, () => new Date('2026-05-06T10:00:00.000Z'));
+    let now = new Date('2026-05-06T10:00:00.000Z');
+    const service = new TransferNegotiationService(repository, () => now);
 
-    const view = await service.createNegotiation('manager-1', {
+    const created = await service.createNegotiation('manager-1', {
       playerId: 'free-1',
       terms: {
         releaseClauseMinor: 2_800_000,
@@ -24,12 +26,21 @@ describe('TransferNegotiationService', () => {
       },
     });
 
-    assert.equal(view.negotiation.kind, 'FREE_AGENT');
-    assert.equal(view.negotiation.status, 'ACCEPTED');
-    assert.equal(view.negotiation.stage, 'COMPLETED');
-    assert.equal(view.timeline.at(-1)?.actor, 'PLAYER_AGENT');
-    assert.equal(view.timeline.at(-1)?.decision, 'ACCEPT');
-    assert.deepEqual(repository.appliedNegotiationIds, [view.negotiation.id]);
+    assert.equal(created.negotiation.kind, 'FREE_AGENT');
+    assert.equal(created.negotiation.status, 'WAITING_PLAYER');
+    assert.equal(created.negotiation.stage, 'PLAYER');
+    assert.ok(created.negotiation.responseDueAt);
+    assert.equal(created.timeline.some((item) => item.actor === 'PLAYER_AGENT'), false);
+    assert.deepEqual(repository.appliedNegotiationIds, []);
+
+    now = new Date(created.negotiation.responseDueAt!);
+    const advanced = await service.getNegotiation('manager-1', created.negotiation.id);
+
+    assert.equal(advanced.negotiation.status, 'ACCEPTED');
+    assert.equal(advanced.negotiation.stage, 'COMPLETED');
+    assert.equal(advanced.timeline.at(-1)?.actor, 'PLAYER_AGENT');
+    assert.equal(advanced.timeline.at(-1)?.decision, 'ACCEPT');
+    assert.deepEqual(repository.appliedNegotiationIds, [created.negotiation.id]);
   });
 
   it('keeps a bot-club transfer pending until the response due date then counters a low fee', async () => {
@@ -64,7 +75,7 @@ describe('TransferNegotiationService', () => {
     assert.ok((advanced.timeline.at(-1)?.transferFeeMinor ?? 0) > 1_100_000);
   });
 
-  it('opens the player negotiation only after the selling club accepts a transfer', async () => {
+  it('opens the player negotiation only after the selling club accepts a transfer and waits for buyer terms', async () => {
     const repository = createMemoryNegotiationRepository();
     let now = new Date('2026-05-06T10:00:00.000Z');
     const service = new TransferNegotiationService(repository, () => now);
@@ -86,16 +97,23 @@ describe('TransferNegotiationService', () => {
 
     assert.equal(advanced.timeline.some((item) => item.actor === 'SELLER_CLUB' && item.decision === 'ACCEPT'), true);
     assert.equal(advanced.negotiation.stage, 'PLAYER');
-    assert.equal(advanced.negotiation.status, 'WAITING_PLAYER');
+    assert.equal(advanced.negotiation.status, 'PLAYER_COUNTERED');
+    assert.equal(advanced.negotiation.responseDueAt, null);
     assert.equal(advanced.timeline.some((item) => item.actor === 'PLAYER_AGENT'), false);
 
-    const playerResponse = await service.sendOffer('manager-1', created.negotiation.id, {
+    const waitingPlayer = await service.sendOffer('manager-1', created.negotiation.id, {
       releaseClauseMinor: 4_200_000,
       role: 'IMPORTANT',
       salaryMinor: 260_000,
-      signingBonusMinor: 140_000,
+      signingBonusMinor: 180_000,
       years: 3,
     });
+
+    assert.equal(waitingPlayer.negotiation.status, 'WAITING_PLAYER');
+    assert.ok(waitingPlayer.negotiation.responseDueAt);
+
+    now = new Date(waitingPlayer.negotiation.responseDueAt!);
+    const playerResponse = await service.getNegotiation('manager-1', created.negotiation.id);
 
     assert.equal(playerResponse.timeline.some((item) => item.actor === 'PLAYER_AGENT'), true);
     assert.equal(['ACCEPTED', 'PLAYER_COUNTERED', 'REJECTED'].includes(playerResponse.negotiation.status), true);
@@ -118,10 +136,57 @@ describe('TransferNegotiationService', () => {
     });
 
     assert.equal(created.negotiation.status, 'WAITING_CLUB');
-    assert.equal(repository.notifications.length, 1);
-    assert.equal(repository.notifications[0].clubId, 'human-seller');
-    assert.equal(repository.notifications[0].metadata.negotiationId, created.negotiation.id);
-    assert.match(repository.notifications[0].title, /Offre reçue/);
+    const sellerNotification = repository.notifications.find((message) => message.clubId === 'human-seller');
+    assert.ok(sellerNotification);
+    assert.equal(sellerNotification.metadata.negotiationId, created.negotiation.id);
+    assert.match(sellerNotification.title, /Offre reçue/);
+  });
+
+  it('notifies the buyer manager when a negotiation starts', async () => {
+    const repository = createMemoryNegotiationRepository();
+    const service = new TransferNegotiationService(repository, () => new Date('2026-05-06T10:00:00.000Z'));
+
+    const created = await service.createNegotiation('manager-1', {
+      playerId: 'free-1',
+      terms: {
+        releaseClauseMinor: 2_800_000,
+        role: 'IMPORTANT',
+        salaryMinor: 210_000,
+        signingBonusMinor: 160_000,
+        years: 3,
+      },
+    });
+
+    assert.equal(created.negotiation.status, 'WAITING_PLAYER');
+    assert.equal(repository.notifications.some((message) => message.clubId === 'club-1' && /Négociation lancée/.test(message.title)), true);
+    assert.equal(repository.notifications.some((message) => message.clubId === 'club-1' && /Accord trouvé/.test(message.title)), false);
+  });
+
+  it('blocks a second active or accepted negotiation for the same player', async () => {
+    const repository = createMemoryNegotiationRepository();
+    const service = new TransferNegotiationService(repository, () => new Date('2026-05-06T10:00:00.000Z'));
+
+    await service.createNegotiation('manager-1', {
+      playerId: 'listed-1',
+      terms: {
+        transferFeeMinor: 1_100_000,
+      },
+    });
+
+    await assert.rejects(
+      () => service.createNegotiation('manager-1', {
+        playerId: 'listed-1',
+        terms: {
+          transferFeeMinor: 1_300_000,
+        },
+      }),
+      (error) => {
+        assert.ok(error instanceof AppError);
+        assert.equal(error.statusCode, 409);
+        assert.equal(error.code, 'NEGOTIATION_ALREADY_EXISTS');
+        return true;
+      },
+    );
   });
 
   it('lets a human seller counter an offer and notifies the buyer club', async () => {
@@ -151,11 +216,98 @@ describe('TransferNegotiationService', () => {
     assert.match(repository.notifications.at(-1)?.title ?? '', /Contre-proposition/);
   });
 
-  it('renews an existing squad player through player negotiation only', async () => {
+  it('blocks a human seller from acting again after sending a counter offer', async () => {
     const repository = createMemoryNegotiationRepository();
     const service = new TransferNegotiationService(repository, () => new Date('2026-05-06T10:00:00.000Z'));
 
-    const view = await service.createNegotiation('manager-1', {
+    const created = await service.createNegotiation('manager-1', {
+      playerId: 'human-listed-1',
+      terms: {
+        transferFeeMinor: 2_100_000,
+      },
+    });
+
+    await service.respondAsSellerClub('seller-manager', created.negotiation.id, {
+      decision: 'COUNTER',
+      terms: {
+        transferFeeMinor: 3_000_000,
+      },
+    });
+
+    await assert.rejects(
+      () => service.respondAsSellerClub('seller-manager', created.negotiation.id, {
+        decision: 'COUNTER',
+        terms: {
+          transferFeeMinor: 3_400_000,
+        },
+      }),
+      (error) => {
+        assert.ok(error instanceof AppError);
+        assert.equal(error.statusCode, 409);
+        assert.equal(error.code, 'NEGOTIATION_WAITING_RESPONSE');
+        return true;
+      },
+    );
+  });
+
+  it('keeps the seller sale visible in history while the buyer negotiates with the player', async () => {
+    const repository = createMemoryNegotiationRepository();
+    const service = new TransferNegotiationService(repository, () => new Date('2026-05-06T10:00:00.000Z'));
+
+    const created = await service.createNegotiation('manager-1', {
+      playerId: 'human-listed-1',
+      terms: {
+        transferFeeMinor: 2_700_000,
+      },
+    });
+
+    const playerStage = await service.respondAsSellerClub('seller-manager', created.negotiation.id, {
+      decision: 'ACCEPT',
+    });
+
+    assert.equal(playerStage.negotiation.stage, 'PLAYER');
+    assert.equal(playerStage.negotiation.status, 'PLAYER_COUNTERED');
+
+    const buyerNegotiations = await service.listNegotiations('manager-1');
+    const sellerNegotiations = await service.listNegotiations('seller-manager');
+
+    assert.equal(buyerNegotiations.some((item) => item.negotiation.id === created.negotiation.id), true);
+    assert.equal(sellerNegotiations.some((item) => item.negotiation.id === created.negotiation.id), true);
+
+    await assert.rejects(
+      () => service.getNegotiation('seller-manager', created.negotiation.id),
+      (error) => {
+        assert.ok(error instanceof AppError);
+        assert.equal(error.statusCode, 404);
+        assert.equal(error.code, 'NEGOTIATION_NOT_FOUND');
+        return true;
+      },
+    );
+
+    const waitingPlayer = await service.sendOffer('manager-1', created.negotiation.id, {
+      releaseClauseMinor: 4_400_000,
+      role: 'IMPORTANT',
+      salaryMinor: 270_000,
+      signingBonusMinor: 190_000,
+      years: 3,
+    });
+
+    assert.equal(waitingPlayer.negotiation.status, 'WAITING_PLAYER');
+    assert.ok(waitingPlayer.negotiation.responseDueAt);
+
+    const sellerWaitingHistory = await service.listNegotiations('seller-manager');
+    const sellerSale = sellerWaitingHistory.find((item) => item.negotiation.id === created.negotiation.id);
+    assert.ok(sellerSale);
+    assert.equal(sellerSale.negotiation.stage, 'PLAYER');
+    assert.equal(sellerSale.negotiation.status, 'WAITING_PLAYER');
+  });
+
+  it('renews an existing squad player through delayed player negotiation only', async () => {
+    const repository = createMemoryNegotiationRepository();
+    let now = new Date('2026-05-06T10:00:00.000Z');
+    const service = new TransferNegotiationService(repository, () => now);
+
+    const created = await service.createNegotiation('manager-1', {
       playerId: 'own-1',
       terms: {
         releaseClauseMinor: 1_500_000,
@@ -166,17 +318,25 @@ describe('TransferNegotiationService', () => {
       },
     });
 
-    assert.equal(view.negotiation.kind, 'CONTRACT_RENEWAL');
-    assert.equal(view.negotiation.stage, 'PLAYER');
-    assert.equal(view.negotiation.status, 'PLAYER_COUNTERED');
-    assert.equal(view.timeline.at(-1)?.actor, 'PLAYER_AGENT');
+    assert.equal(created.negotiation.kind, 'CONTRACT_RENEWAL');
+    assert.equal(created.negotiation.stage, 'PLAYER');
+    assert.equal(created.negotiation.status, 'WAITING_PLAYER');
+    assert.ok(created.negotiation.responseDueAt);
+    assert.equal(created.timeline.some((item) => item.actor === 'PLAYER_AGENT'), false);
+
+    now = new Date(created.negotiation.responseDueAt!);
+    const advanced = await service.getNegotiation('manager-1', created.negotiation.id);
+
+    assert.equal(advanced.negotiation.status, 'PLAYER_COUNTERED');
+    assert.equal(advanced.timeline.at(-1)?.actor, 'PLAYER_AGENT');
   });
 
-  it('applies accepted squad player renewal terms immediately', async () => {
+  it('applies accepted squad player renewal terms after the player response delay', async () => {
     const repository = createMemoryNegotiationRepository();
-    const service = new TransferNegotiationService(repository, () => new Date('2026-05-06T10:00:00.000Z'));
+    let now = new Date('2026-05-06T10:00:00.000Z');
+    const service = new TransferNegotiationService(repository, () => now);
 
-    const view = await service.createNegotiation('manager-1', {
+    const created = await service.createNegotiation('manager-1', {
       playerId: 'own-1',
       terms: {
         releaseClauseMinor: 4_800_000,
@@ -187,8 +347,14 @@ describe('TransferNegotiationService', () => {
       },
     });
 
-    assert.equal(view.negotiation.kind, 'CONTRACT_RENEWAL');
-    assert.equal(view.negotiation.status, 'ACCEPTED');
+    assert.equal(created.negotiation.kind, 'CONTRACT_RENEWAL');
+    assert.equal(created.negotiation.status, 'WAITING_PLAYER');
+    assert.deepEqual(repository.appliedRenewals, []);
+
+    now = new Date(created.negotiation.responseDueAt!);
+    const accepted = await service.getNegotiation('manager-1', created.negotiation.id);
+
+    assert.equal(accepted.negotiation.status, 'ACCEPTED');
     assert.deepEqual(repository.appliedRenewals, [
       {
         playerId: 'own-1',
@@ -248,7 +414,7 @@ function createMemoryNegotiationRepository(): MemoryNegotiationRepository {
       const negotiation = negotiations.get(negotiationId) ?? null;
       if (!negotiation) return null;
       if (userId === 'manager-1' && negotiation.buyerClubId === 'club-1') return negotiation;
-      if (userId === 'seller-manager' && negotiation.sellerClubId === 'human-seller') return negotiation;
+      if (userId === 'seller-manager' && negotiation.sellerClubId === 'human-seller' && negotiation.stage !== 'PLAYER') return negotiation;
       return null;
     },
     async findNegotiationForSellerUser(userId, negotiationId) {
@@ -304,6 +470,12 @@ function createMemoryNegotiationRepository(): MemoryNegotiationRepository {
         return Array.from(negotiations.values()).filter((negotiation) => negotiation.sellerClubId === 'human-seller');
       }
       return Array.from(negotiations.values()).filter((negotiation) => negotiation.buyerClubId === 'club-1');
+    },
+    async findBlockingNegotiationForPlayer(userId, playerId) {
+      const userNegotiations = userId === 'seller-manager'
+        ? Array.from(negotiations.values()).filter((negotiation) => negotiation.sellerClubId === 'human-seller')
+        : Array.from(negotiations.values()).filter((negotiation) => negotiation.buyerClubId === 'club-1');
+      return userNegotiations.find((negotiation) => negotiation.playerId === playerId && ['ACCEPTED', 'CLUB_COUNTERED', 'PLAYER_COUNTERED', 'WAITING_CLUB', 'WAITING_PLAYER'].includes(negotiation.status)) ?? null;
     },
     async notifyNegotiationInbox(input) {
       notifications.push(input);

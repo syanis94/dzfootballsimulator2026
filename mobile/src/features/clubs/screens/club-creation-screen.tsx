@@ -31,7 +31,7 @@ import {
 import { AppText } from '@/shared/components/app-text';
 import { useViewportLayout } from '@/shared/layout/orientation-layout';
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 const clubCreateBackground = require('../../../../assets/background.png');
 
 const initialForm: CreateClubInput = {
@@ -300,8 +300,8 @@ export function ClubCreationScreen() {
                   <View style={styles.stepContent}>
                     <SectionHeader
                       icon={<Shirt color="#8DFF1A" size={18} />}
-                      subtitle="Choisis les tenues domicile et extérieur."
-                      title="Maillots"
+                      subtitle="Choisis d'abord la tenue utilisée à domicile."
+                      title="Maillot domicile"
                     />
                     <AppText style={styles.choiceLabel}>Domicile</AppText>
                     <ScrollView
@@ -319,7 +319,16 @@ export function ClubCreationScreen() {
                         />
                       ))}
                     </ScrollView>
+                  </View>
+                )}
 
+                {step === 4 && (
+                  <View style={styles.stepContent}>
+                    <SectionHeader
+                      icon={<Shirt color="#8DFF1A" size={18} />}
+                      subtitle="Choisis maintenant la tenue extérieure."
+                      title="Maillot extérieur"
+                    />
                     <AppText style={styles.choiceLabel}>Extérieur</AppText>
                     <ScrollView
                       testID="club-create-away-kit-scroller"
@@ -339,7 +348,7 @@ export function ClubCreationScreen() {
                   </View>
                 )}
 
-                {step === 4 && (
+                {step === 5 && (
                   <View style={styles.stepContent}>
                     <SectionHeader
                       icon={<Check color="#8DFF1A" size={18} />}
@@ -608,10 +617,13 @@ function validateStep(step: number, form: CreateClubInput) {
   if (step === 2 && !form.crestId) {
     return 'Choisis un écusson.';
   }
-  if (step === 3 && (!form.homeKitId || !form.awayKitId)) {
-    return 'Choisis un maillot domicile et un maillot extérieur.';
+  if (step === 3 && !form.homeKitId) {
+    return 'Choisis un maillot domicile.';
   }
-  if (step === 4) {
+  if (step === 4 && !form.awayKitId) {
+    return 'Choisis un maillot extérieur.';
+  }
+  if (step === 5) {
     const everyValueFilled = Object.values(form).every((value) => value.trim().length > 0);
     if (!everyValueFilled) return 'Complète toutes les étapes avant de valider.';
   }

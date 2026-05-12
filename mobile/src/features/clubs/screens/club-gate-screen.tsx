@@ -84,6 +84,27 @@ export function ClubGateScreen() {
     }).start();
   }, [animatedProgress]);
 
+  const recoverMissingSession = useCallback(async (error: unknown) => {
+    const [activeToken, guestToken] = await Promise.all([
+      authTokenStorage.get(),
+      authTokenStorage.getGuest(),
+    ]);
+
+    await authTokenStorage.remove();
+
+    if (guestToken && activeToken !== guestToken) {
+      await authTokenStorage.set(guestToken);
+      router.replace('/club-gate');
+      return;
+    }
+
+    if (error instanceof ApiError && error.status === 404 && (!guestToken || activeToken === guestToken)) {
+      await authTokenStorage.removeGuest();
+    }
+
+    router.replace('/login');
+  }, []);
+
   const checkClub = useCallback(async () => {
     if (isCheckingRef.current) {
       return;
@@ -162,9 +183,7 @@ export function ClubGateScreen() {
       router.replace('/(tabs)');
     } catch (error) {
       if (isMissingSession(error)) {
-        await authTokenStorage.remove();
-        await authTokenStorage.removeGuest();
-        router.replace('/login');
+        await recoverMissingSession(error);
         return;
       }
       setErrorMessage(error instanceof ApiError ? error.message : 'Impossible de vérifier ton club.');
@@ -174,7 +193,7 @@ export function ClubGateScreen() {
         isCheckingRef.current = false;
       }
     }
-  }, [advanceProgress, finishProgress, queryClient]);
+  }, [advanceProgress, finishProgress, queryClient, recoverMissingSession]);
 
   useEffect(() => {
     checkClub();
